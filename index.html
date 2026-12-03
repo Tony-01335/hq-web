@@ -114,6 +114,9 @@ document.addEventListener("DOMContentLoaded",()=>{
 #pg-trade #list .txrow .q .dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--warn);margin-left:6px;vertical-align:2px}
 #pg-trade #list .txrow .a{font:500 1.1rem/1 var(--t-hero);font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
 #pg-trade #list .txrow .pl{grid-column:1/-1;text-align:right;margin-top:-12px;line-height:1.1;font-style:normal;font-size:.76rem;font-weight:500;font-family:var(--font-num,inherit);color:var(--muted)}
+#pg-trade #list .txrow .pl b{font-weight:600;margin-right:6px;padding:1px 6px;border-radius:5px;font-size:.7rem;color:var(--muted);background:var(--t-soft)}
+#pg-trade #list .tx.gone .txrow .d,#pg-trade #list .tx.gone .txrow .q,#pg-trade #list .tx.gone .txrow .a{opacity:.5}
+#pg-trade #list .tx.gone .txrow .k{opacity:.45}
 #pg-trade #list .txrow .pl.up{color:var(--buy)} #pg-trade #list .txrow .pl.down{color:var(--sell)}
 #pg-trade #list .txrow .a small{font-size:.74rem;color:var(--muted);margin-left:2px;font-family:var(--font-ui,inherit)}
 #pg-trade #list .tx.open{background:var(--t-soft);margin:0 -10px;padding:0 10px 10px;border-radius:12px;border-top-color:transparent}
@@ -1170,28 +1173,36 @@ function detailShort(t){
   if (t.type==="sdiv") return `配發 ${fmtSh(t.shares)} 股`;
   return `${fmtSh(t.shares)} 股 <small>× ${t.type==="div"?"息 ":""}${fmt(t.price)}</small>`;
 }
-// 每筆損益：買進＝這筆到現在賺賠（現價 × 股數 − 實付，股數含之後的分割/合併）；賣出＝已實現（入帳 − FIFO 成本）
+// 每筆損益（賣出照先進先出沖掉最早的買進）：
+// 買進還在手上＝現價 × 剩餘股數 − 剩餘成本；買進已全部賣掉＝這筆實際賺賠（已賣出）；賣出＝已實現（入帳 − FIFO 成本）
 function tradePL(){
   const out = {}, L = {}, F = {};
   [...trades].sort((a,b)=>a.date.localeCompare(b.date) || (ORDER[a.type]-ORDER[b.type])).forEach(t=>{
     const lots = L[t.symbol] ||= [];
-    if (t.type==="buy"){ const l = {sh:t.shares, cost:t.amount, f:1}; lots.push(l); if (t.amount>0) F[t.id] = l; }
-    else if (t.type==="sdiv"){ lots.push({sh:t.shares, cost:0, f:1}); }
+    if (t.type==="buy"){ const l = {sh:t.shares, cost:t.amount, real:0, sold:0}; lots.push(l); if (t.amount>0 && t.shares>0) F[t.id] = l; }
+    else if (t.type==="sdiv"){ lots.push({sh:t.shares, cost:0, real:0, sold:0}); }
     else if (t.type==="sell"){
-      let q=t.shares, c=0;
-      while (q>1e-9 && lots.length){ const l=lots[0], take=Math.min(q,l.sh), u=l.cost/l.sh; c+=u*take; l.sh-=take; l.cost-=u*take; q-=take; if (l.sh<1e-9) lots.shift(); }
+      let q=t.shares, c=0; const px = t.shares>0 ? t.amount/t.shares : 0;
+      while (q>1e-9 && lots.length){ const l=lots[0], take=Math.min(q,l.sh), u=l.cost/l.sh; c+=u*take; l.real+=take*px-u*take; l.sold+=take; l.sh-=take; l.cost-=u*take; q-=take; if (l.sh<1e-9){ l.sh=0; lots.shift(); } }
       if (c>0) out[t.id] = {pl:t.amount-c, pct:(t.amount-c)/c, real:true};
     }
-    else if ((t.type==="split"||t.type==="merge") && t.ratioFrom>0){ const k=t.ratioTo/t.ratioFrom; lots.forEach(l=>{ l.sh*=k; }); Object.values(F).forEach(l=>{ if (!l.done) l.f*=k; }); }
+    else if ((t.type==="split"||t.type==="merge") && t.ratioFrom>0){ const k=t.ratioTo/t.ratioFrom; lots.forEach(l=>{ l.sh*=k; }); }
   });
-  trades.forEach(t=>{ const l=F[t.id]; if (!l) return; let lc=null; try{ lc=lastClose(t.symbol); }catch(e){}
-    if (lc && lc.close>0){ const pl = t.shares*l.f*lc.close - t.amount; out[t.id] = {pl, pct:pl/t.amount}; } });
+  trades.forEach(t=>{ const l=F[t.id]; if (!l) return;
+    if (l.sh<=0){ out[t.id] = {pl:l.real, pct:l.real/t.amount, gone:true}; return; }
+    let lc=null; try{ lc=lastClose(t.symbol); }catch(e){}
+    const x = {left: l.sold>1e-9 ? l.sh : 0};
+    if (lc && lc.close>0 && l.cost>0){ x.pl = l.sh*lc.close - l.cost; x.pct = x.pl/l.cost; }
+    if (x.pl!=null || x.left) out[t.id] = x; });
   return out;
 }
 function plCell(x){
   if (!x) return "";
-  const d = isUS() ? 2 : 0, sg = x.pl>0 ? "+" : x.pl<0 ? "-" : "";
-  return `<em class="pl ${x.pl>0?"up":x.pl<0?"down":""}">${x.real?"已實現 ":""}${sg}${fmt(Math.abs(x.pl),d)} / ${sg}${(Math.abs(x.pct)*100).toFixed(1)}%</em>`;
+  const d = isUS() ? 2 : 0;
+  const pre = x.gone ? `<b class="gone">已賣出</b>` : x.left ? `<b class="left">剩 ${fmtSh(x.left)} 股</b>` : x.real ? "已實現 " : "";
+  if (x.pl==null) return `<em class="pl">${pre}</em>`;
+  const sg = x.pl>0 ? "+" : x.pl<0 ? "-" : "";
+  return `<em class="pl ${x.pl>0?"up":x.pl<0?"down":""}">${pre}${sg}${fmt(Math.abs(x.pl),d)} / ${sg}${(Math.abs(x.pct)*100).toFixed(1)}%</em>`;
 }
 function amtShort(t){
   if (t.type==="buy") return fmtAmt(t.amount);
@@ -1309,7 +1320,7 @@ function render(){
     if (m!==mo){ mo = m; const hd = document.createElement("div"); hd.className = "mo num"; hd.textContent = `${m.slice(0,4)} 年 ${+m.slice(5)} 月`; list.appendChild(hd); }
     const confirming = pendingDelete===t.id, open = confirming || openTx===t.id;
     const cls = TYPE_NAME[t.type] ? t.type : "";
-    const d = document.createElement("div"); d.className = "tx" + (open ? " open" : "");
+    const d = document.createElement("div"); d.className = "tx" + (open ? " open" : "") + (PLm[t.id]?.gone ? " gone" : "");
     d.innerHTML = `<button type="button" class="txrow" aria-expanded="${open}"><span class="d num">${esc(t.date.slice(5).replace("-","/"))}</span><span class="k ${cls}">${TYPE_CH[t.type]||"?"}</span>
       <span class="q num">${filterSym?"":`<b>${esc(t.symbol)}</b> `}${detailShort(t)}${t.check?`<i class="dot"></i>`:""}</span><span class="a">${amtShort(t)}</span>${plCell(PLm[t.id])}</button>` + (open ? `
       ${t.note?`<div class="note${t.check?" flag":""}">${esc(t.note)}</div>`:""}
