@@ -2497,12 +2497,12 @@ $("liveBtn").addEventListener("click", ()=>fetchLive(true));
   mcpNS = await window.claude?.use?.("mcp");
   if (!mcpNS){ $("liveBox").hidden = true; return; }
   // 更新報價列不顯示（Tony 2026-12-01）；開頁自動抓，每 5 分鐘內用快取
-  const tryAuto = ()=>{ if (!$("pg-board").hidden && db && allTrades.length && Object.keys(strategy).length) { fetchLive(false); return true; } return false; };
+  const tryAuto = ()=>{ if ((!$("pg-board").hidden || ($("pg-home") && !$("pg-home").hidden) || ($("pg-ret") && !$("pg-ret").hidden)) && db && allTrades.length && Object.keys(strategy).length) { fetchLive(false); return true; } return false; };
   let tries = 0; const t = setInterval(()=>{ if (tryAuto() || ++tries>20) clearInterval(t); }, 500);
   // 之前只在開頁前 10 秒抓一次；先停在總覽再切到股票就不會更新。改成：每分鐘檢查一次，股票頁開著就抓（快取 5 分鐘）；切回前景也抓（Tony 2026-12-03）
   setInterval(tryAuto, 60000);
   document.addEventListener("visibilitychange", ()=>{ if (!document.hidden) tryAuto(); });
-  document.querySelectorAll('.tabs [data-page="board"]').forEach(b=>b.addEventListener("click", ()=>setTimeout(tryAuto, 50)));
+  document.querySelectorAll('.tabs [data-page="board"],.tabs [data-page="home"],.tabs [data-page="ret"]').forEach(b=>b.addEventListener("click", ()=>setTimeout(tryAuto, 50)));
 })();
 
 // ================= 記帳 (ported from Tony 記帳本; ids prefixed x-) =================
