@@ -1941,22 +1941,29 @@ function renderDist(priced, totMV, rr, usd, unreal){
   const top = priced.map(r=>({k:r.s, v:r.mv}));
   // 新版：墨色圓環（Tony 2026-12-03）。內外半徑比 0.618（黃金比例）；代號＋佔比放在各自的環段裡，太小的放到環外
   const NS="http://www.w3.org/2000/svg", el=(n,a)=>{ const e=document.createElementNS(NS,n); for(const k in a) e.setAttribute(k,a[k]); return e; };
-  const W=340, cx=W/2, cy=W/2, R=128, r=R*0.618, rm=(R+r)/2, sw=R-r, C=2*Math.PI*rm, gap=2, n=top.length;
+  const W=340, cx=W/2, cy=W/2, R=128, r=R*0.618, rm=(R+r)/2, C=2*Math.PI*rm, gap=3, CR=4, n=top.length;   // gap＝環段間隙、CR＝環段圓角半徑（單位約等於手機上的 1 點）
   const list=document.createElement("div"); list.className="dbars dring";
   const svg=el("svg",{viewBox:`0 ${cy-R-26} ${W} ${2*R+44}`, role:"img", "aria-label":top.map(t=>`${symLabel(t.k)} ${Math.round(t.v/totMV*100)}%`).join("、")});
-  const g=el("g",{transform:`rotate(-90 ${cx} ${cy})`, fill:"none", "stroke-width":sw});
+  const g=el("g",{});
+  const pt=(rad,a)=>`${(cx+rad*Math.cos(a)).toFixed(2)} ${(cy+rad*Math.sin(a)).toFixed(2)}`;
+  // 一段圓環（角度 s→e，順時針），四個角各帶半徑 cr 的圓角；太窄的段自動縮小圓角
+  const seg=(s,e)=>{ const cr= n>1 ? Math.max(0, Math.min(CR, (e-s)*r/2-0.2)) : 0;
+    if (cr<0.6) return `M${pt(R,s)}A${R} ${R} 0 ${e-s>Math.PI?1:0} 1 ${pt(R,e)}L${pt(r,e)}A${r} ${r} 0 ${e-s>Math.PI?1:0} 0 ${pt(r,s)}Z`;
+    const dO=Math.asin(cr/(R-cr)), dI=Math.asin(cr/(r+cr)), lO=Math.sqrt((R-cr)**2-cr*cr), lI=Math.sqrt((r+cr)**2-cr*cr);
+    return `M${pt(lO,s)}A${cr} ${cr} 0 0 1 ${pt(R,s+dO)}A${R} ${R} 0 ${e-s-2*dO>Math.PI?1:0} 1 ${pt(R,e-dO)}A${cr} ${cr} 0 0 1 ${pt(lO,e)}L${pt(lI,e)}A${cr} ${cr} 0 0 1 ${pt(r,e-dI)}A${r} ${r} 0 ${e-s-2*dI>Math.PI?1:0} 0 ${pt(r,s+dI)}A${cr} ${cr} 0 0 1 ${pt(lI,s)}Z`; };
   const labs=el("g",{}); let off=0; const outs=[];
   top.forEach((t,i)=>{
     const f=t.v/totMV, len=f*C, vis=Math.max(len-gap,1), shade = n>1 ? 1-0.84*i/(n-1) : 1;
-    const c=el("circle",{cx,cy,r:rm,"stroke-dasharray":`${vis} ${C-vis}`,"stroke-dashoffset":-(off+gap/2)});
-    c.style.stroke=`color-mix(in srgb,var(--fg) ${Math.round(shade*100)}%,var(--panel))`; g.appendChild(c);
+    const a0=(off+len/2-vis/2)/C*2*Math.PI - Math.PI/2, a1=a0+vis/C*2*Math.PI;
+    const c=el("path",{d:seg(a0, n>1?a1:a0+2*Math.PI-0.0001)});
+    c.style.fill=`color-mix(in srgb,var(--fg) ${Math.round(shade*100)}%,var(--panel))`; g.appendChild(c);
     const mid=(off+len/2)/C*2*Math.PI - Math.PI/2; off+=len;
     const name=showNames ? symLabel(t.k).slice(0,6) : t.k, pct=Math.round(f*100)+"%";
     if (len>=36){
       // 字不縮小：超出環段就讓它超出，外緣描一圈跟環段同色的邊，壓到背景也看得清楚（Tony 2026-12-03）
       const x=cx+rm*Math.cos(mid), y=cy+rm*Math.sin(mid), col = shade>=0.5 ? "var(--panel)" : "var(--fg)";
-      const t1=el("text",{x,y:y-3,"text-anchor":"middle","class":"dl1"+(showNames?" nm":"")}); t1.textContent=name; t1.style.fill=col; t1.style.stroke=c.style.stroke;
-      const t2=el("text",{x,y:y+16,"text-anchor":"middle","class":"dl2"}); t2.textContent=pct; t2.style.fill=col; t2.style.stroke=c.style.stroke;
+      const t1=el("text",{x,y:y-3,"text-anchor":"middle","class":"dl1"+(showNames?" nm":"")}); t1.textContent=name; t1.style.fill=col; t1.style.stroke=c.style.fill;
+      const t2=el("text",{x,y:y+16,"text-anchor":"middle","class":"dl2"}); t2.textContent=pct; t2.style.fill=col; t2.style.stroke=c.style.fill;
       labs.append(t1,t2);
     } else outs.push({mid, text:`${name} ${pct}`});
   });
