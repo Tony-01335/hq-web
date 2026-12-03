@@ -751,6 +751,16 @@ body{-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
 /* 分頁列鎖在上方後，跳到表單時不要被它蓋住 */
 #aPanel,#aform,#form{scroll-margin-top:calc(var(--tabsH,41px) + 10px)}
 .ledger-head .flagonly{flex-direction:row}
+
+/* ---- 市值分佈：墨色圓環 ---- */
+.dring{display:block}
+.dring svg{display:block;width:100%;max-width:360px;height:auto;margin:-6px auto -8px;overflow:visible}
+.dring text{font-family:var(--font-num);font-variant-numeric:tabular-nums}
+.dring .dl1{font-size:12.5px;font-weight:700} .dring .dl1.nm{font-size:10.5px;font-family:var(--font-ui)}
+.dring .dl2{font-size:13px;font-weight:800}
+.dring .dlo{font-size:11px;font-weight:700;fill:var(--muted)}
+.dring .dc1{font-size:13px;font-weight:600;fill:var(--muted);font-family:var(--font-ui)}
+.dring .dc2{font-size:27px;fill:var(--fg);font-family:var(--font-hero);font-weight:600}
 </style>
 
 <div class="wrap">
@@ -1928,21 +1938,34 @@ function renderDist(priced, totMV, rr, usd, unreal){
   box.classList.toggle("collapsed", collapsed); $("bDistTog").setAttribute("aria-expanded", !collapsed);
   priced = [...priced].sort((a,b)=>b.mv-a.mv);
   const top = priced.map(r=>({k:r.s, v:r.mv}));
-  const cols=["#3b82d6","#a052d0","#4caf63","#e0893a","#d9485a","#36b3ad","#c9a227","#6b7fd7","#d46aa5","#5aa469","#8d6e63","#7a8a99"];
-  const max = Math.max(...top.map(t=>t.v));
-  const list=document.createElement("div"); list.className="dbars"+(showNames?" nm":"");
-  list.setAttribute("role","list");
+  // 新版：墨色圓環（Tony 2026-12-03）。內外半徑比 0.618（黃金比例）；代號＋佔比放在各自的環段裡，太小的放到環外
+  const NS="http://www.w3.org/2000/svg", el=(n,a)=>{ const e=document.createElementNS(NS,n); for(const k in a) e.setAttribute(k,a[k]); return e; };
+  const W=340, cx=W/2, cy=W/2, R=150, r=R*0.618, rm=(R+r)/2, sw=R-r, C=2*Math.PI*rm, gap=2, n=top.length;
+  const list=document.createElement("div"); list.className="dbars dring";
+  const svg=el("svg",{viewBox:`0 0 ${W} ${W}`, role:"img", "aria-label":top.map(t=>`${symLabel(t.k)} ${Math.round(t.v/totMV*100)}%`).join("、")});
+  const g=el("g",{transform:`rotate(-90 ${cx} ${cy})`, fill:"none", "stroke-width":sw});
+  const labs=el("g",{}); let off=0; const outs=[];
   top.forEach((t,i)=>{
-    const f=t.v/totMV;
-    const row=document.createElement("div"); row.className="dbar"; row.setAttribute("role","listitem");
-    const k=document.createElement("span"); k.className="dk"+(showNames?" nm":""); k.textContent=t.k==="其他"?t.k:symLabel(t.k);
-    const tr=document.createElement("span"); tr.className="dt";
-    const fill=document.createElement("i"); fill.style.width=Math.max(t.v/max*100,2)+"%"; fill.style.background=cols[i%cols.length];
-    tr.appendChild(fill);
-    const p=document.createElement("b"); p.className="dp"; p.textContent=Math.round(f*100)+"%";
-    const v=document.createElement("span"); v.className="dv"; v.textContent=money(t.v,usd);
-    row.append(k,tr,p,v); list.appendChild(row);
+    const f=t.v/totMV, len=f*C, vis=Math.max(len-gap,1), shade = n>1 ? 1-0.84*i/(n-1) : 1;
+    const c=el("circle",{cx,cy,r:rm,"stroke-dasharray":`${vis} ${C-vis}`,"stroke-dashoffset":-(off+gap/2)});
+    c.style.stroke=`color-mix(in srgb,var(--fg) ${Math.round(shade*100)}%,var(--panel))`; g.appendChild(c);
+    const mid=(off+len/2)/C*2*Math.PI - Math.PI/2; off+=len;
+    const name=showNames ? symLabel(t.k).slice(0,6) : t.k, pct=Math.round(f*100)+"%";
+    if (len>=40){
+      const x=cx+rm*Math.cos(mid), y=cy+rm*Math.sin(mid), col = shade>=0.5 ? "var(--panel)" : "var(--fg)";
+      const t1=el("text",{x,y:y-2,"text-anchor":"middle","class":"dl1"+(showNames?" nm":"")}); t1.textContent=name; t1.style.fill=col;
+      const t2=el("text",{x,y:y+14,"text-anchor":"middle","class":"dl2"}); t2.textContent=pct; t2.style.fill=col;
+      labs.append(t1,t2);
+    } else outs.push({mid, text:`${name} ${pct}`});
   });
+  // 環外標籤：從 12 點鐘往回排，彼此至少隔 13 度，不互相疊到
+  let lim=Math.PI*1.5 - 0.06;
+  outs.reverse().forEach(o=>{ const a=Math.min(o.mid, lim); lim=a-0.23;
+    const x=cx+(R+8)*Math.cos(a), y=cy+(R+8)*Math.sin(a);
+    const tx=el("text",{x,y:y+4,"text-anchor":Math.cos(a)<-0.25?"end":Math.cos(a)>0.25?"start":"middle","class":"dlo"}); tx.textContent=o.text; labs.appendChild(tx); });
+  const c1=el("text",{x:cx,y:cy-12,"text-anchor":"middle","class":"dc1"}); c1.textContent="持股市值";
+  const c2=el("text",{x:cx,y:cy+20,"text-anchor":"middle","class":"dc2"}); c2.textContent=money(totMV,usd);
+  svg.append(g,labs,c1,c2); list.appendChild(svg);
   const ds=document.createElement("div"); ds.className="dsum";
   const totCost=priced.reduce((x,r)=>x+(r.h.cost||0),0), uc=unreal>0?"up":unreal<0?"down":"";
   const rrv=totCost>0?unreal/totCost:0;
