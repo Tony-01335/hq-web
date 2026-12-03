@@ -711,7 +711,7 @@ section:has(> #hold){display:none!important}
 .hm-th{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px}
 .hm-th .hm-tt{margin:0;white-space:nowrap}
 .hm-rg{display:flex;gap:2px;background:transparent;border-radius:8px;padding:2px}
-.hm-rg button{font:inherit;font-size:.72rem;border:0;background:none;color:var(--muted);padding:3px 7px;border-radius:6px;cursor:pointer;min-height:26px}
+.hm-rg button{font:inherit;font-size:.72rem;border:0;background:none;color:var(--muted);padding:3px 5px;border-radius:6px;cursor:pointer;min-height:26px}
 .hm-rg button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink);font-weight:600}
 .hm-proj{font-size:.78rem;color:var(--muted);text-align:center;margin-top:6px;line-height:1.4}
 .hm-proj b{color:var(--fg);font-family:var(--font-num)}
@@ -3094,7 +3094,7 @@ function renderHome(){
 // 線色：總淨值用墨色，其餘取圓環配色（墨色深淺在細線上分不出來）
 const H_LINE = {stock:"#587086", cash:"#c18c5c", pension:"#879a78"};
 // 區間按鈕（Tony 2026-12-04）：迄今、季、年、三年、五年。資料不夠長時，後段用虛線畫推估值
-const H_RANGES = [{k:"all", n:"迄今", m:0}, {k:"q", n:"季", m:3}, {k:"y", n:"年", m:12}, {k:"3y", n:"三年", m:36}, {k:"5y", n:"五年", m:60}];
+const H_RANGES = [{k:"all", n:"迄今", m:0}, {k:"w", n:"週", m:0.25}, {k:"m", n:"月", m:1}, {k:"q", n:"季", m:3}, {k:"y", n:"年", m:12}, {k:"3y", n:"三年", m:36}, {k:"5y", n:"五年", m:60}];
 let hRange = "y"; try { hRange = localStorage.getItem("home-range") || "y"; } catch(e){}
 // 點圖例開關各條線（Tony 12/04），至少留一條；存 localStorage home-lines-off
 let hLinesOff = new Set(); try { hLinesOff = new Set(JSON.parse(localStorage.getItem("home-lines-off")||"[]")); } catch(e){}
@@ -3106,7 +3106,8 @@ function hPartsOf(x){
   return r;
 }
 const hDay = d => Date.parse(d+"T00:00:00Z"), hIso = t => new Date(t).toISOString().slice(0,10);
-function hAddMonths(d, m){ const x = new Date(hDay(d)); x.setUTCMonth(x.getUTCMonth()+m); return hIso(x.getTime()); }
+function hAddMonths(d, m){ if (Math.abs(m)<1) return hIso(hDay(d)+Math.round(m*28)*864e5);   // 週＝7 天（Tony 12/04 加週、月）
+  const x = new Date(hDay(d)); x.setUTCMonth(x.getUTCMonth()+m); return hIso(x.getTime()); }
 // 推估：
 //  Tony：總淨值照退休計劃年底里程碑的增加幅度走（從今天實際值起算）；現金每月＋現金淨存（計劃 11,196）；
 //        勞退每月＋18,000（估：月提繳工資上限 15 萬 × 自提 6%＋雇主 6%，未含收益）；股票＝總淨值−現金−勞退。
