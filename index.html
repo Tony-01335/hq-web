@@ -2786,9 +2786,9 @@ function renderHome(){
     const complete = me.total>0 && !me.warn.some(w=>/缺/.test(w));
     if (db && complete){
       const d = today(), id = o==="tony" ? d : `${o}_${d}`, cur = hNet.find(x=>x.id===id), key = id+":"+Math.round(me.total);
-      if ((!cur || !cur.byAcct || Math.abs(cur.total-me.total)>=1) && hLastSaved[o]!==key){
+      if ((!cur || !cur.byAcct || (me.byAcct && me.byAcct['ctbc-pocket']!=null && !(cur.parts && cur.parts.stockPocket!=null)) || Math.abs(cur.total-me.total)>=1) && hLastSaved[o]!==key){
         hLastSaved[o] = key;
-        const parts = {}; Object.keys(me.g).forEach(k=>parts[k]=Math.round(me.g[k].v));
+        const parts = {}; Object.keys(me.g).forEach(k=>parts[k]=Math.round(me.g[k].v)); if (me.byAcct && me.byAcct['ctbc-pocket']!=null) parts.stockPocket=Math.round(me.byAcct['ctbc-pocket']);
         const byAcct = {}; Object.keys(me.byAcct||{}).forEach(k=>byAcct[k]=Math.round(me.byAcct[k]));
         const rec = {date:d, total:Math.round(me.total), parts, byAcct, rate:rate||null, updatedAt:new Date().toISOString()};
         if (o!=="tony") rec.owner = o;
