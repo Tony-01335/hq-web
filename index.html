@@ -3051,7 +3051,7 @@ function renderHome(){
     sec.appendChild(sub);
     const keys = (o==="tony" ? ["stock","cash","pension"] : ["stock","cash"]).filter(k=>me.g[k] && me.g[k].v>0);
     const st = hEl("div", "hm-stack"); st.setAttribute("aria-hidden","true");
-    keys.forEach(k=>{ const i=document.createElement("i"); i.style.flex = String(me.g[k].v); i.style.background = H_COLS[k]; st.appendChild(i); });
+    keys.slice().sort((a,b)=>me.g[b].v-me.g[a].v).forEach(k=>{ const i=document.createElement("i"); i.style.flex = String(me.g[k].v); i.style.background = H_COLS[k]; st.appendChild(i); });
     if (keys.length) sec.appendChild(st);
     const rows = hEl("div");
     keys.slice().sort((a,b)=>me.g[b].v-me.g[a].v).forEach(k=>{
