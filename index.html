@@ -702,8 +702,10 @@ section:has(> #hold){display:none!important}
 .hm-tt{font-size:.8rem;font-weight:600;color:var(--muted);margin-bottom:2px}
 .hm-trend svg{display:block;width:100%;height:auto}
 .hm-trend text{fill:var(--muted);font-size:10px;font-family:var(--font-num)}
-.hm-lg{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 12px;font-size:.75rem;color:var(--muted);margin-top:4px}
-.hm-lg span{display:inline-flex;align-items:center;gap:4px}
+.hm-lg{display:flex;flex-wrap:wrap;justify-content:center;gap:4px;font-size:.75rem;color:var(--muted);margin-top:4px}
+.hm-lg button{display:inline-flex;align-items:center;gap:5px;font:inherit;color:inherit;background:none;border:1px solid var(--line);border-radius:999px;padding:3px 7px;min-height:28px;cursor:pointer;font-size:.72rem;white-space:nowrap}
+.hm-lg button[aria-pressed="false"]{opacity:.4;border-style:dashed}
+.hm-lg button[aria-pressed="false"] i{background:var(--muted)!important}
 .hm-lg i{width:12px;height:2px;border-radius:1px}
 .hm-lg i.tot{height:3px}
 .hm-th{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px}
@@ -3094,6 +3096,8 @@ const H_LINE = {stock:"#587086", cash:"#c18c5c", pension:"#879a78"};
 // 區間按鈕（Tony 2026-12-04）：迄今、季、年、三年、五年。資料不夠長時，後段用虛線畫推估值
 const H_RANGES = [{k:"all", n:"迄今", m:0}, {k:"q", n:"季", m:3}, {k:"y", n:"年", m:12}, {k:"3y", n:"三年", m:36}, {k:"5y", n:"五年", m:60}];
 let hRange = "y"; try { hRange = localStorage.getItem("home-range") || "y"; } catch(e){}
+// 點圖例開關各條線（Tony 12/04），至少留一條；存 localStorage home-lines-off
+let hLinesOff = new Set(); try { hLinesOff = new Set(JSON.parse(localStorage.getItem("home-lines-off")||"[]")); } catch(e){}
 function hPartsOf(x){
   const p = x.parts || {}, r = {total:x.total};
   if (p.stock!=null || p.us!=null || p.tw!=null || p.trust!=null) r.stock = p.stock!=null ? p.stock : (p.us||0)+(p.tw||0)+(p.trust||0);
@@ -3150,7 +3154,8 @@ function renderHomeTrend(box, list, now, keys, o){
       proj.push({d:last.d, ...last}); for (let i=1;i<=n;i++){ const d = hIso(t0+(t1-t0)*i/n); proj.push({d, ...f(d)}); } }
   }
   if (pts.length<2 && !proj.length){ box.appendChild(hEl("div", "hm-empty", "每天打開總覽會記一筆淨值，累積兩天以上就會畫出走勢；選季、年可看推估。")); return; }
-  const series = ["total", ...keys];
+  const allSeries = ["total", ...keys];
+  let series = allSeries.filter(k=>!hLinesOff.has(k)); if (!series.length) series = allSeries;
   const vals = []; [...pts, ...proj].forEach(p=>series.forEach(k=>{ if (typeof p[k]==="number") vals.push(p[k]); }));
   const W=360, Hh=150, L=44, Rr=8, T=10, B=20, pw=W-L-Rr, ph=Hh-T-B;
   let lo = Math.min(0, ...vals), hi = Math.max(...vals);
@@ -3179,7 +3184,11 @@ function renderHomeTrend(box, list, now, keys, o){
   box.appendChild(svg);
   const lg = hEl("div", "hm-lg");
   const lv = k => { const p = pts.filter(p=>typeof p[k]==="number").at(-1); return p ? p[k] : -1; };   // 圖例照目前金額大小排（Tony 12/04）
-  series.slice().sort((a,b)=>lv(b)-lv(a)).forEach(k=>{ const s = hEl("span"), i = hEl("i"); i.style.background = col(k); if (k==="total") i.className="tot"; s.append(i, k==="total"?"總淨值":H_LAB[k]); lg.appendChild(s); });
+  allSeries.slice().sort((a,b)=>lv(b)-lv(a)).forEach(k=>{ const s = hEl("button"), i = hEl("i"); s.type = "button"; s.setAttribute("aria-pressed", series.includes(k));
+    i.style.background = col(k); if (k==="total") i.className="tot"; s.append(i, k==="total"?"總淨值":H_LAB[k]);
+    s.addEventListener("click", ()=>{ const on = series.includes(k); if (on && series.length===1) return;
+      if (on) hLinesOff.add(k); else hLinesOff.delete(k); try { localStorage.setItem("home-lines-off", JSON.stringify([...hLinesOff])); } catch(e){} homeSoon(); });
+    lg.appendChild(s); });
   box.appendChild(lg);
   if (proj.length){
     const e = proj.at(-1), note = hEl("div", "hm-proj");
