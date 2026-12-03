@@ -504,6 +504,9 @@ input:focus-visible,button:focus-visible,select:focus-visible{outline:2px solid 
 #pg-exp .xmeta input{height:38px;min-height:38px}
 #pg-exp .xsave{padding:9px}
 
+#pg-exp .xview{touch-action:pan-y}
+#pg-exp .xview.xin-l{animation:pgInL .24s cubic-bezier(.2,.8,.2,1)} #pg-exp .xview.xin-r{animation:pgInR .24s cubic-bezier(.2,.8,.2,1)}
+@media (prefers-reduced-motion: reduce){#pg-exp .xview.xin-l,#pg-exp .xview.xin-r{animation:none}}
 /* ---- 股票頁：再擠緊 ---- */
 .wrap:has(#pg-board:not([hidden])){gap:8px;padding-top:6px}
 #pg-board{gap:8px}
@@ -2827,9 +2830,39 @@ $("eDel").onclick=async()=>{const b=$("eDel"); if(!b.dataset.armed){b.dataset.ar
   try{await db.collection("entries").doc(editing.id).delete();closeEdit()}catch(err){$("eHint").className="hint err";$("eHint").textContent="刪除失敗："+(err&&err.message||"")}};
 
 /* ---------- tabs ---------- */
-$("subnav").onclick=e=>{const v=e.target.dataset.v;if(!v)return;
-  ["add","list","chart"].forEach(k=>{const s=$("v-"+k);s.hidden=k!==v});
-  [...$("subnav").children].forEach(b=>b.classList.toggle("sel",b.dataset.v===v)); const pg=document.getElementById("pg-exp"); const y=pg.getBoundingClientRect().top; if(y<0) (document.scrollingElement||document.documentElement).scrollBy(0,y); document.body.scrollTop+=Math.min(0,y); };
+const XV=["add","list","chart"]; let xCur="add";
+function showView(v,dir){
+  xCur=v;
+  XV.forEach(k=>{const s=$("v-"+k);s.hidden=k!==v; s.classList.remove("xin-l","xin-r"); if(k===v){s.style.transform="";if(dir){void s.offsetWidth;s.classList.add(dir>0?"xin-l":"xin-r")}}});
+  [...$("subnav").children].forEach(b=>b.classList.toggle("sel",b.dataset.v===v));
+  const pg=document.getElementById("pg-exp"); const y=pg.getBoundingClientRect().top; if(y<0) (document.scrollingElement||document.documentElement).scrollBy(0,y); document.body.scrollTop+=Math.min(0,y);
+}
+$("subnav").onclick=e=>{const v=e.target.dataset.v;if(!v||v===xCur)return; showView(v, XV.indexOf(v)>XV.indexOf(xCur)?1:-1)};
+
+/* ---------- 左右滑切換 記一筆／明細／圖表（卡片跟著手指走，放開超過 50px 換頁） ---------- */
+(()=>{
+  const pg=document.getElementById("pg-exp"); let sx=0,sy=0,dx=0,mode=null,el=null;
+  pg.addEventListener("touchstart",e=>{
+    if(e.touches.length!==1||e.target.closest(".xtop,.sheet,.chart,input,select,textarea")){mode="off";return}
+    el=$("v-"+xCur); sx=e.touches[0].clientX; sy=e.touches[0].clientY; dx=0; mode=null;
+  },{passive:true});
+  pg.addEventListener("touchmove",e=>{
+    if(mode==="off"||!el) return;
+    const x=e.touches[0].clientX-sx, y=e.touches[0].clientY-sy;
+    if(!mode){ if(Math.abs(x)<8&&Math.abs(y)<8) return; mode=Math.abs(x)>Math.abs(y)*1.2?"h":"off"; if(mode==="off") return; }
+    const i=XV.indexOf(xCur), edge=(x>0&&i===0)||(x<0&&i===XV.length-1);
+    dx=edge?x*0.25:x; el.style.transition="none"; el.style.transform=`translateX(${dx}px)`;
+    if(e.cancelable) e.preventDefault();
+  },{passive:false});
+  pg.addEventListener("touchend",()=>{
+    if(mode!=="h"||!el){mode=null;return}
+    const i=XV.indexOf(xCur), n=dx<-50?i+1:dx>50?i-1:i;
+    el.style.transition="transform .18s ease-out";
+    if(n!==i&&n>=0&&n<XV.length){ el.style.transform=""; el.style.transition=""; showView(XV[n], n>i?1:-1); }
+    else { el.style.transform=""; setTimeout(()=>{if(el)el.style.transition=""},200); }
+    mode=null;
+  });
+})();
 
 /* ---------- data ---------- */
 renderAll();
