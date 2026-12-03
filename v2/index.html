@@ -602,7 +602,8 @@ section:has(> #hold){display:none!important}
 .dsum > div:last-child{text-align:right}
 .dsum small{display:block;font-family:var(--font-num);font-size:.85rem;font-weight:600;color:var(--muted);white-space:nowrap;margin-top:2px}
 .dsum small.up{color:var(--buy)} .dsum small.down{color:var(--sell)}
-.accts.bt6 .ic img{display:block;height:1.55rem;width:auto;margin:0 auto;pointer-events:none;-webkit-user-drag:none}
+.accts.bt6 .ic img{display:block;height:auto;width:auto;max-height:1.55rem;max-width:2.7rem;margin:0 auto;pointer-events:none;-webkit-user-drag:none}
+.accts.bt6 .ic:has(img){display:flex;align-items:center;justify-content:center;min-height:1.55rem}
 
 /* ---- 今日損益：漲跌到或接近 ±10% 亮燈 ---- */
 .trow .lim{width:fit-content;margin-left:auto;padding:1px 6px;border-radius:5px;color:#fff!important}
@@ -1054,7 +1055,7 @@ function setAcct(a){
   if (parsed.length){ parsed.forEach(r=>{ r.dup=isDup(r); }); renderPreview(); }
 }
 const BOARD_TABS = [
-  {id:"ctbc-4545", icon:"🏢", label:"信託", title:"Tony持股信託-中國信託"},
+  {id:"ctbc-4545", icon:"🏢", img:"../icons/map.png", label:"信託", title:"Tony持股信託-中國信託"},
   {id:"cathay-us", icon:"🇺🇸", label:"複委託", title:"Tony美股-國泰複委託"},
   {id:"ctbc-pocket", icon:"👛", img:"../icons/ctbc.png", label:"口袋", title:"Tony台股-口袋證券"},
   {id:"fubon-sec", icon:"👨", label:"富邦", title:"Tony台股-富邦證券"},
