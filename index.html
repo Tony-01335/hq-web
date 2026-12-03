@@ -923,6 +923,24 @@ body{-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
 .tabs [data-page="ret"] .rt-dot{position:absolute;top:6px;right:calc(50% - 1.6em);width:7px;height:7px;border-radius:50%;background:var(--buy)}
 #pg-ret .rt-foot{font-size:.72rem;color:var(--muted);text-align:center;padding:2px 0 8px}
 </style>
+<style id="today-css">
+.hm-td{border-top:1px solid var(--line);margin-top:12px;padding-top:10px}
+.hm-td .td-h{display:flex;align-items:center;gap:8px;font-weight:700;font-size:1.02rem}
+.hm-td .td-h small{font-weight:500;color:var(--muted);font-size:.8rem}
+.hm-td .td-h b{margin-left:auto;background:var(--warn);color:#fff;border-radius:999px;font-size:.72rem;padding:2px 9px}
+.hm-td .td-s{font-size:.72rem;color:var(--muted);letter-spacing:.08em;margin:12px 0 0}
+.hm-td .td-r{display:flex;align-items:center;gap:10px;padding:9px 0;border-top:1px solid var(--line)}
+.hm-td .td-s+.td-r{border-top:0}
+.hm-td .td-i{width:28px;height:28px;border-radius:9px;background:var(--accent-soft);display:grid;place-items:center;font-size:.9rem;flex:none}
+.hm-td .td-m{flex:1;min-width:0}
+.hm-td .td-m div{font-weight:650;font-size:.9rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hm-td .td-m>span{display:block;font-size:.76rem;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hm-td .td-go{flex:none;border:1px solid var(--fg);border-radius:999px;padding:5px 12px;font:inherit;font-size:.8rem;font-weight:650;background:none;color:var(--fg);text-decoration:none;cursor:pointer}
+.hm-td .td-go.f{background:var(--fg);color:var(--panel)}
+.hm-td .td-ok{flex:none;font-size:.78rem;color:var(--muted)}
+.hm-td .up{color:var(--buy)}.hm-td .down{color:var(--sell)}.hm-td .wn{color:var(--warn)}
+.hm-td .td-none{color:var(--muted);font-size:.88rem;padding:8px 0 2px}
+</style>
 <div class="wrap">
   <header>
     <h1 class="vh">財務總部</h1>
@@ -2879,6 +2897,81 @@ function ownerAssets(owner, rate){
 const hMoney = v => (v<0?"-":"")+"$ "+fmt(Math.abs(v),0);
 const hOwnerOf = x => x.owner || "tony";
 function hEl(tag, cls, text){ const e=document.createElement(tag); if (cls) e.className=cls; if (text!=null) e.textContent=text; return e; }
+// ===== 今日（Tony 2026-12-03）：放在淨值走勢下方；Tony／小C／小金庫各看各的 =====
+// 內容：今買賣的單（orders）、今天的定期定額（playbooks 的 dca.days，遇週末順延到週一）、扣款日過了沒登錄的、固定提醒
+const TD_START = "2026-12-04";   // 這天以前的定期定額不追「沒登錄」
+const tdYmd = d => new Date(d.getTime()-d.getTimezoneOffset()*6e4).toISOString().slice(0,10);
+function tdEff(y, m, day){ const d = new Date(y, m, day); if (d.getMonth()!==m) return null; const w = d.getDay(); if (w===6) d.setDate(d.getDate()+2); else if (w===0) d.setDate(d.getDate()+1); return tdYmd(d); }
+function tdBooks(o){ const l = books.filter(b=>b.symbols && (b.owner||"tony")===o); if (usBook && (usBook.owner||"tony")===o) l.push({id:"tony-us", ...usBook}); return l; }
+function tdAcctFor(bk, sym){
+  const as = (bk.accounts||[]).filter(a=>acctById(a));
+  if (sym==="4545" && as.includes("ctbc-4545")) return "ctbc-4545";
+  return as.find(a=>allTrades.some(t=>acctOf(t)===a && t.symbol===sym)) || as.find(a=>a!=="ctbc-4545" && a!=="ctbc-pocket") || as[0];
+}
+function tdName(bk, sym){ const n = bk.symbols?.[sym]?.name; return n && n!==sym ? `${sym} ${n}` : sym; }
+function homeToday(o){
+  const box = hEl("div", "hm-td"), t = today(), now = new Date(), items = [];
+  const row = (icon, title, sub, btn, cls) => { const r = hEl("div", "td-r"), m = hEl("div", "td-m"); const tt = hEl("div", cls||""); if (title instanceof Node) tt.append(title); else tt.textContent = title; m.append(tt, hEl("span", "", sub)); r.append(hEl("div", "td-i", icon), m); if (btn) r.append(btn); return r; };
+  const goBtn = (label, acctId, sym) => { const b = hEl("button", "td-go", label); b.type = "button"; b.addEventListener("click", ()=>{ bAcct = acctId; try{ localStorage.setItem("board-acct", acctId); }catch(e){} goTrade(sym); }); return b; };
+  const sec = (label, rows) => { if (!rows.length) return; box.append(hEl("div", "td-s", label)); rows.forEach(r=>box.append(r)); items.push(...rows); };
+  const bks = tdBooks(o);
+  // 1) 今買賣的單
+  const oRows = []; let oDate = null;
+  orders.forEach(od=>{
+    const bk = bks.find(b=>b.id===od.id); const a0 = (od.accounts||[])[0];
+    if (!bk && acctById(a0)?.owner!==o) return;
+    [["買", od.buys], ["賣", od.sells]].forEach(([side, list])=>(list||[]).forEach(x=>{
+      const a = bk ? tdAcctFor(bk, x.symbol) : a0, app = TRADE_APP[a], usd = acctById(a)?.currency==="USD";
+      const f = document.createDocumentFragment(); f.append(hEl("span", side==="買"?"up":"down", side), ` ${x.symbol}　${[x.qty, x.price!=null?"@ "+fmt(x.price, x.price<1000?2:0):""].filter(Boolean).join(" ")}`);
+      let btn = null; if (app){ btn = hEl("a", "td-go f", "下單"); btn.href = app.url; btn.title = `開啟 ${app.name}`; }
+      oRows.push(row(acctById(a)?.currency==="USD"?"🇺🇸":"📈", f, [bk?.symbols?.[x.symbol]?.name, acctName(a), x.condition||x.type].filter(Boolean).join("・"), btn));
+      if (od.date && (!oDate || od.date>oDate)) oDate = od.date;
+    }));
+  });
+  sec(oDate && oDate!==t ? `買賣單（${oDate.slice(5).replace("-","/")} 今買賣）` : "今天的買賣單", oRows);
+  // 2) 今天的定期定額　3) 扣款日過了還沒登錄
+  const dRows = [], mRows = [];
+  bks.forEach(bk=>Object.keys(bk.symbols||{}).forEach(sym=>{
+    const dca = bk.symbols[sym].dca; if (!dca || !Array.isArray(dca.days) || !(dca.amount>0)) return;
+    const a = tdAcctFor(bk, sym); if (!a) return;
+    const usd = acctById(a)?.currency==="USD", amt = (usd?"US$ ":"")+fmt(dca.amount, usd?2:0)+(usd?"":" 元");
+    const bought = (from, to) => allTrades.some(x=>x.symbol===sym && x.type==="buy" && (bk.accounts||[]).includes(acctOf(x)) && x.date>=from && x.date<=to);
+    const shift = (ds, n) => { const d = new Date(ds+"T12:00:00"); d.setDate(d.getDate()+n); return tdYmd(d); };
+    [-1, 0].forEach(mo=>{ const y = now.getFullYear(), m = now.getMonth()+mo; dca.days.forEach(day=>{
+      const e = tdEff(y, m, day); if (!e) return;
+      if (e===t){
+        if (sym==="4545") dRows.push(row("📅", `${tdName(bk,sym)}　${amt}`, `${acctName(a)}・信託自動買入，月底由顧問登錄`, null));
+        else dRows.push(row("📅", `${tdName(bk,sym)}　${amt}`, `${acctName(a)}・自動扣款，成交後記一筆`, bought(t, t) ? hEl("span", "td-ok", "✓ 已登錄") : goBtn("記帳", a, sym)));
+      } else if (sym!=="4545" && e<shift(t,-1) && e>=shift(t,-14) && e>=TD_START && !bought(shift(e,-1), shift(e,4))){
+        const days = Math.round((Date.parse(t)-Date.parse(e))/864e5);
+        mRows.push(row("✏️", `${e.slice(5).replace("-","/")} 的 ${sym} 定期定額`, `${acctName(a)}・過了 ${days} 天還沒有紀錄`, goBtn("補登", a, sym), "wn"));
+      }
+    }); });
+  }));
+  sec("今天的定期定額", dRows); sec("還沒登錄", mRows);
+  // 4) 提醒（只有 Tony）
+  const rRows = [];
+  if (o==="tony"){
+    const ym = t.slice(0,7), dd = +t.slice(8), lastDay = new Date(now.getFullYear(), now.getMonth()+1, 0).getDate();
+    if (dd>=21){
+      const need = [];
+      if (acctById("ctbc-4545") && !allTrades.some(x=>acctOf(x)==="ctbc-4545" && (x.date||"").slice(0,7)===ym)) need.push("4545 信託截圖");
+      const pb = lastBal("tony-pension"); if (acctById("tony-pension") && !(pb && (pb.date||"").slice(0,7)===ym)) need.push("勞退餘額");
+      if (need.length) rRows.push(row("📷", need.join("、"), "每月 21 日・交給 Tony台股 顧問", null));
+    }
+    if (dd===lastDay) rRows.push(row("🗓️", "本月退休檢討", "每月最後一天・退休金計劃對話", null));
+    const ret = books.find(b=>b.id==="tony-retirement"), cap = ret?.usAssetCap;
+    if (cap && acctById("cathay-us")){ const mv = acctMV("cathay-us").mv;
+      if (cap.capUsd && mv>=cap.capUsd) rRows.push(row("🔔", "美國註冊證券超過上限", `US$ ${fmt(mv,0)}／上限 ${fmt(cap.capUsd,0)}・年底賣出超出部分`, null, "wn"));
+      else if (cap.stopBuyUsd && mv>=cap.stopBuyUsd) rRows.push(row("🔔", "美國註冊證券到停買線", `US$ ${fmt(mv,0)}／停買 ${fmt(cap.stopBuyUsd,0)}・美股停止買進`, null, "wn")); }
+  }
+  sec("提醒", rRows);
+  const wd = "日一二三四五六"[now.getDay()], head = hEl("div", "td-h");
+  head.append("今日", hEl("small", "", `${t.slice(5).replace("-","/")}（${wd}）`)); if (items.length) head.append(hEl("b", "", items.length+" 件"));
+  box.prepend(head);
+  if (!items.length) box.append(hEl("div", "td-none", "今天沒有要做的事。"));
+  return box;
+}
 function renderHome(){
   const page_ = $("pg-home"); if (page_.hidden) return;
   const rate = usdRate();
@@ -2944,7 +3037,7 @@ function renderHome(){
     tw.appendChild(hEl("div", "hm-tt", "淨值走勢"));
     renderHomeTrend(tw, mine, complete ? me.total : null);
     sec.appendChild(tw);
-    if (o===hSel){ if (hSwipe){ sec.classList.add(hSwipe); hSwipe=null; } page_.appendChild(sec);
+    if (o===hSel){ try { sec.appendChild(homeToday(o)); } catch(e){ console.error(e); } if (hSwipe){ sec.classList.add(hSwipe); hSwipe=null; } page_.appendChild(sec);
       const dots = hEl("div", "hm-dots"); dots.setAttribute("aria-hidden","true"); H_OWNERS.forEach(x=>{ const d=hEl("i"); if (x.o===o) d.className="on"; dots.appendChild(d); }); page_.appendChild(dots); }
   });
 }
