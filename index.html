@@ -3178,7 +3178,8 @@ function renderHomeTrend(box, list, now, keys, o){
   [start, end].forEach((d,i)=>{ const t=el("text",{x:X(d),y:Hh-5,"text-anchor":i?"end":"start"}); t.textContent=lab(d); svg.appendChild(t); });
   box.appendChild(svg);
   const lg = hEl("div", "hm-lg");
-  series.forEach(k=>{ const s = hEl("span"), i = hEl("i"); i.style.background = col(k); if (k==="total") i.className="tot"; s.append(i, k==="total"?"總淨值":H_LAB[k]); lg.appendChild(s); });
+  const lv = k => { const p = pts.filter(p=>typeof p[k]==="number").at(-1); return p ? p[k] : -1; };   // 圖例照目前金額大小排（Tony 12/04）
+  series.slice().sort((a,b)=>lv(b)-lv(a)).forEach(k=>{ const s = hEl("span"), i = hEl("i"); i.style.background = col(k); if (k==="total") i.className="tot"; s.append(i, k==="total"?"總淨值":H_LAB[k]); lg.appendChild(s); });
   box.appendChild(lg);
   if (proj.length){
     const e = proj.at(-1), note = hEl("div", "hm-proj");
