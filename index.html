@@ -722,6 +722,57 @@ section:has(> #hold){display:none!important}
 .dring .dc2{font-size:21px;fill:var(--fg);font-weight:800}
 </style>
 
+<style id="ret-css">
+/* ==== 退休分頁（2026-12-03）：資料只讀 playbooks/tony-retirement ＋ networth；兩版共用，用 token 退回值 ==== */
+:root{--ret1:var(--ink1,var(--c3,#3d6fb6));--ret2:var(--ink2,var(--c1,#1f7a5a));--ret3:var(--ink3,var(--c2,#d08a2c));--ret4:var(--line,#dde3e0)}
+#pg-ret{gap:10px}
+#pg-ret .panel{border-radius:16px;padding:12px 14px}
+#pg-ret .sh{font-size:1rem;margin:0 0 6px;gap:6px}
+#pg-ret .rt-st{margin-left:auto;font-size:.78rem;font-weight:800;padding:2px 9px;border-radius:999px;color:var(--on-color,#fff)}
+#pg-ret .rt-st.ok{background:var(--buy)} #pg-ret .rt-st.lag{background:var(--warn)} #pg-ret .rt-st.bad{background:var(--sell)}
+#pg-ret .rt-bar{position:relative;height:12px;border-radius:6px;background:var(--line);margin:14px 0 4px}
+#pg-ret .rt-bar i{position:absolute;left:0;top:0;bottom:0;border-radius:6px;background:var(--ret1)}
+#pg-ret .rt-bar s{position:absolute;top:-5px;width:2px;height:22px;background:var(--buy);text-decoration:none}
+#pg-ret .rt-bl{display:flex;justify-content:space-between;font-size:.78rem;color:var(--muted)}
+#pg-ret .rt-bl b{color:var(--buy);font-weight:600}
+#pg-ret .rt-kv{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:8px 2px;border-bottom:1px solid var(--line);font-size:.92rem}
+#pg-ret .rt-kv:last-child{border-bottom:0}
+#pg-ret .rt-kv b{font-family:var(--font-num);font-weight:700;white-space:nowrap}
+#pg-ret .rt-kv small{color:var(--muted);font-weight:500}
+#pg-ret .rt-note{font-size:.78rem;color:var(--muted);margin-top:6px;line-height:1.45}
+#pg-ret svg{display:block;width:100%;height:auto}
+#pg-ret svg text{font-size:10px;fill:var(--muted)}
+#pg-ret svg .lb{font-size:11px;font-weight:700;fill:var(--fg)}
+#pg-ret .rt-lg{display:flex;flex-wrap:wrap;gap:12px;font-size:.75rem;color:var(--muted);margin-top:4px}
+#pg-ret .rt-lg i{display:inline-block;vertical-align:middle;margin-right:4px}
+#pg-ret .rt-sc{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:10px}
+#pg-ret .rt-sc div{background:var(--bg);border-radius:10px;padding:7px 4px;text-align:center}
+#pg-ret .rt-sc small{display:block;font-size:.72rem;color:var(--muted)}
+#pg-ret .rt-sc b{font-family:var(--font-hero,var(--font-num));font-size:1.05rem}
+#pg-ret .rt-sc .m{background:var(--accent);color:var(--accent-ink)} #pg-ret .rt-sc .m small{color:inherit;opacity:.75}
+#pg-ret table{width:100%;border-collapse:collapse;font-size:.84rem;font-variant-numeric:tabular-nums}
+#pg-ret th{font-size:.72rem;color:var(--muted);font-weight:600;text-align:right;padding:2px 2px 4px}
+#pg-ret td{text-align:right;padding:7px 2px;border-top:1px solid var(--line);white-space:nowrap}
+#pg-ret th:first-child,#pg-ret td:first-child{text-align:left}
+#pg-ret tr.fut td{color:var(--muted);opacity:.75} #pg-ret tr.cur td{font-weight:700}
+#pg-ret td .rt-st{font-size:.68rem;padding:1px 7px}
+#pg-ret .rt-mc{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:10px;align-items:center;padding:8px 2px;border-bottom:1px solid var(--line);font-size:.92rem}
+#pg-ret .rt-mc:last-child{border-bottom:0}
+#pg-ret .rt-mc small{display:block;font-size:.74rem;color:var(--muted)}
+#pg-ret .rt-mc b{font-family:var(--font-num);font-weight:700}
+#pg-ret .rt-ck{width:22px;height:22px;border-radius:50%;border:1.5px solid var(--muted);display:flex;align-items:center;justify-content:center;font-size:.7rem;font-weight:800;color:var(--muted)}
+#pg-ret .rt-ck.d{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+#pg-ret .rt-ck.na{border-style:dashed;opacity:.5}
+#pg-ret .rt-dn{display:flex;align-items:center;gap:8px}
+#pg-ret .rt-dn svg{width:46%;flex:none}
+#pg-ret .rt-lr{display:flex;align-items:center;gap:8px;padding:5px 0;font-size:.88rem}
+#pg-ret .rt-lr i{width:11px;height:11px;border-radius:3px;flex:none}
+#pg-ret .rt-lr span{flex:1} #pg-ret .rt-lr b{font-family:var(--font-num)}
+#pg-ret .rt-li{padding:7px 2px;border-bottom:1px solid var(--line);font-size:.88rem;line-height:1.45}
+#pg-ret .rt-li:last-child{border-bottom:0}
+#pg-ret .rt-q{border:1.5px dashed var(--warn);background:var(--warn-bg)}
+#pg-ret .rt-foot{font-size:.72rem;color:var(--muted);text-align:center;padding:2px 0 8px}
+</style>
 <div class="wrap">
   <header>
     <h1 class="vh">財務總部</h1>
@@ -733,9 +784,12 @@ section:has(> #hold){display:none!important}
     <button type="button" role="tab" data-page="board" aria-selected="false">股票</button>
     <button type="button" role="tab" data-page="acct" aria-selected="false">銀行</button>
     <button type="button" role="tab" data-page="exp" aria-selected="false">記帳</button>
+    <button type="button" role="tab" data-page="ret" aria-selected="false">退休</button>
   </nav>
 
   <div class="page" id="pg-home" hidden></div>
+
+  <div class="page" id="pg-ret" hidden></div>
 
   <div class="page" id="pg-exp" hidden>
     <div class="xtop"><div class="xtabs" id="x-subnav"><button type="button" data-v="add" class="sel">記一筆</button><button type="button" data-v="list">明細</button><button type="button" data-v="chart">圖表</button></div><span class="status" id="x-status"></span></div>
@@ -1379,12 +1433,12 @@ render();
 
 // ---------- Page tabs ----------
 let page = "home";
-try { const p = localStorage.getItem("hq-page"); if (["acct","exp","board","home"].includes(p)) page = p; } catch(e){}
+try { const p = localStorage.getItem("hq-page"); if (["acct","exp","board","home","ret"].includes(p)) page = p; } catch(e){}
 function showPage(p){
   page = p;
   try { localStorage.setItem("hq-page", p); } catch(e){}
   document.querySelectorAll(".tabs button").forEach(b=>b.setAttribute("aria-selected", b.dataset.page===(p==="trade"?"board":p)));
-  ["trade","acct","exp","board","home"].forEach(k=>{ $("pg-"+k).hidden = p!==k; });
+  ["trade","acct","exp","board","home","ret"].forEach(k=>{ $("pg-"+k).hidden = p!==k; });
   if (p==="home" && typeof homeSoon==="function") homeSoon();
   if (p==="board") renderBoard();
   $("accts").hidden = p!=="trade";
@@ -2815,6 +2869,227 @@ if (page==="home") homeSoon();
   const all = () => document.querySelectorAll('input[type="date"]').forEach(wrap);
   all();
   setInterval(()=>{ all(); document.querySelectorAll('input[type="date"]').forEach(i=>i._dsync&&i._dsync()); }, 400);
+})();
+</script>
+<script>
+// ================= 退休（2026-12-03 Tony 確認樣稿 v1） =================
+// 計劃內容只讀 db playbooks 的 tony-retirement（由「退休金計劃」對話維護，這裡不寫入）；
+// 目前資產用總覽同一套 ownerAssets("tony")，所以範圍和總覽一致（股票＋現金＋勞退）。
+// 狀態：當年底里程碑 達標（≥0）／落後（差距 ≤10%）／警示（>10%）。
+// 三種劇本只在計劃有 goal.scenarios（{conservative, base, optimistic}，數字或 {年: 金額}）時才畫，不自行推算。
+(function(){
+  let plan = null, tw = null, us = null, nets = [], timer = null;
+  const $r = id => document.getElementById(id);
+  const soon = () => { clearTimeout(timer); timer = setTimeout(render, 80); };
+  const M = v => (v<0?"-":"")+"$ "+Math.round(Math.abs(v)).toLocaleString("en-US");
+  const N = v => Math.round(v).toLocaleString("en-US");
+  const W = v => (v/1e4).toLocaleString("en-US",{maximumFractionDigits:0})+"萬";
+  const WA = v => v>=1e8 ? (v/1e8)+"億" : (v/1e6)+"百萬";
+  const P = (x,d=1) => (x>=0?"+":"")+(x*100).toFixed(d)+"%";
+  const el = (tag, cls, text) => { const e=document.createElement(tag); if (cls) e.className=cls; if (text!=null) e.textContent=text; return e; };
+  const panel = (icon, title, extra) => { const s=el("section","panel"), h=el("span","sh"); h.append(icon+" "+title); if (extra) h.append(extra); s.appendChild(h); return s; };
+  const kv = (k, v, cls) => { const r=el("div","rt-kv"); r.append(el("span","",k)); const b=el("b",cls||""); if (v instanceof Node) b.append(v); else b.textContent=v; r.append(b); return r; };
+  const status = gap => gap>=0 ? ["ok","達標"] : gap>=-0.10 ? ["lag","落後"] : ["bad","警示"];
+  const chip = gap => { const [c,t]=status(gap); return el("span","rt-st "+c,t); };
+  const ymOf = s => { const [y,m]=String(s).split("-").map(Number); return {y, m:m||12}; };
+  // 里程碑：{"2026":…, "2038-07":…} → [{key, y(小數年, 月底), v}]
+  const milestones = g => Object.entries(g.yearEndMilestones||{}).map(([k,v])=>{ const {y,m}=ymOf(k); return {key:k, label:k.includes("-")?k.replace("-","/"):k, y:y+m/12, yr:y, v}; }).sort((a,b)=>a.y-b.y);
+  const decYear = d => { const t=new Date(d+"T00:00:00"); return t.getFullYear() + (t.getMonth() + t.getDate()/31)/12; };
+
+  function render(){
+    const pg = $r("pg-ret"); if (!pg || pg.hidden) return;
+    pg.textContent = "";
+    if (!plan){ const s=el("section","panel"); s.append(el("div","hm-empty", typeof db!=="undefined" && db ? "找不到退休計劃資料（playbooks／tony-retirement）。" : "正在讀取資料…")); pg.appendChild(s); return; }
+    const g = plan.goal||{}, target = g.targetAt65||0, ms = milestones(g);
+    const rate = typeof usdRate==="function" ? usdRate() : null;
+    const me = typeof ownerAssets==="function" ? ownerAssets("tony", rate) : {g:{}, total:0, warn:[]};
+    const now = me.total, nowY = decYear(today()), curYr = new Date().getFullYear();
+    const msCur = ms.find(m=>m.yr===curYr) || ms.find(m=>m.y>=nowY);
+    const gap = msCur && now>0 ? (now-msCur.v)/msCur.v : null;
+    const {y:ry, m:rm} = ymOf(g.retireDate||"2038-08");
+    const t0 = new Date(), monthsLeft = (ry-t0.getFullYear())*12 + (rm-1-t0.getMonth());
+
+    // ① 退休進度
+    const s1 = panel("🏁", "退休進度", el("span","cchip","TWD"));
+    if (gap!=null) s1.querySelector(".sh").append(chip(gap));
+    s1.append(el("b","hm-big", now>0 ? M(now) : "—"));
+    s1.append(el("span","hm-sub", `目標 ${g.retireAge||65} 歲（${ry}/${String(rm).padStart(2,"0")}）${M(target)}・還有 ${Math.floor(monthsLeft/12)} 年 ${monthsLeft%12} 個月`));
+    if (target && now>0){
+      const bar = el("div","rt-bar"), fill = el("i"); fill.style.width = Math.min(100, now/target*100)+"%"; bar.append(fill);
+      if (msCur){ const mk = el("s"); mk.style.left = Math.min(99.5, msCur.v/target*100)+"%"; bar.append(mk); }
+      const bl = el("div","rt-bl"); bl.append(el("span","",`已完成 ${(now/target*100).toFixed(1)}%`));
+      if (msCur) bl.append(el("b","",`▏${msCur.label} 年底里程碑 ${(msCur.v/target*100).toFixed(1)}%`));
+      s1.append(bar, bl);
+    }
+    if (msCur && now>0){
+      const box = el("div"); box.style.marginTop = "8px";
+      box.append(kv(`${msCur.label} 年底里程碑`, M(msCur.v)));
+      const d = now-msCur.v;
+      box.append(kv(d>=0?"目前超前":"目前落後", `${d>=0?"+":"-"}$ ${N(Math.abs(d))}（${P(gap)}）`, d>=0?"up":"down"));
+      box.append(kv("距年底里程碑", d>=0 ? "已達成 ✓" : "還差 "+M(-d)));
+      s1.append(box);
+    }
+    if (me.warn && me.warn.length) s1.append(el("div","hm-warn","⚠ "+me.warn.join("；")));
+    pg.appendChild(s1);
+
+    // ② 退休路徑
+    const s2 = panel("📈", "退休路徑");
+    s2.append(pathChart(ms, target, now, nowY, g));
+    const lg = el("div","rt-lg");
+    lg.innerHTML = '<span><i style="width:16px;border-top:2px dashed var(--fg)"></i>年底里程碑</span><span><i style="width:16px;border-top:2px solid var(--accent)"></i>實際淨值</span>' + (g.scenarios ? '<span><i style="width:14px;height:8px;background:var(--fg);opacity:.12"></i>保守～樂觀</span>' : "");
+    s2.append(lg);
+    const sc = scen(g.scenarios);
+    if (sc){
+      const box = el("div","rt-sc");
+      [["保守",sc.conservative],["基準",sc.base,"m"],["樂觀",sc.optimistic]].forEach(([n,v,c])=>{ const d=el("div",c||""); d.append(el("small","",n), el("b","",v!=null?W(v):"—")); box.append(d); });
+      s2.append(box, el("div","rt-note",`${g.retireAge||65} 歲時預估資產（數字來自退休計劃）`));
+    } else s2.append(el("div","rt-note","保守／基準／樂觀三種劇本：等退休計劃提供數字後會自動顯示。"));
+    pg.appendChild(s2);
+
+    // ③ 計入範圍
+    const s3 = panel("🧩", "計入範圍");
+    const LAB = {stock:"股票（台股＋美股）", pension:"勞退新制", cash:"現金"}, COL = {stock:"var(--ret1)", pension:"var(--ret2)", cash:"var(--ret3)"};
+    const keys = ["stock","pension","cash"].filter(k=>me.g[k] && me.g[k].v>0);
+    const st = el("div","hm-stack"); keys.forEach(k=>{ const i=el("i"); i.style.flex=String(me.g[k].v); i.style.background=COL[k]; st.append(i); }); if (keys.length) s3.append(st);
+    keys.forEach(k=>{ const r=el("div","hm-row"); r.style.cursor="default"; const dot=el("span","dot"); dot.style.background=COL[k]; r.append(dot, el("span","lab",LAB[k]), el("span","amt",M(me.g[k].v)), el("span","pct", Math.round(me.g[k].v/now*100)+"%")); s3.append(r); });
+    s3.append(el("div","rt-note", g.scope ? "計劃範圍："+g.scope : ""));
+    pg.appendChild(s3);
+
+    // ④ 年底里程碑表
+    const s4 = panel("🗓", "年底里程碑");
+    const tb = el("table"); tb.innerHTML = "<tr><th>年底</th><th>里程碑</th><th>實際</th><th>差距</th><th></th></tr>";
+    const tonyNets = nets.filter(x=>!x.owner && x.total>0);
+    ms.forEach(m=>{
+      let act = null;
+      if (m.yr===curYr) act = now>0 ? now : null;
+      else if (m.yr<curYr){ const last = tonyNets.filter(x=>x.date.startsWith(String(m.yr))).sort((a,b)=>b.date.localeCompare(a.date))[0]; act = last ? last.total : null; }
+      const tr = el("tr", m.yr===curYr ? "cur" : m.yr>curYr ? "fut" : "");
+      const gp = act!=null ? (act-m.v)/m.v : null;
+      [m.label, N(m.v), act!=null ? N(act) : "—"].forEach(t=>tr.append(el("td","",t)));
+      tr.append(el("td", gp==null?"":gp>=0?"up":"down", gp==null?"":P(gp)));
+      const c = el("td"); if (gp!=null) c.append(chip(gp)); tr.append(c);
+      tb.append(tr);
+    });
+    s4.append(tb, el("div","rt-note","達標＝超過里程碑；落後＝差距 10% 以內；警示＝差距超過 10%。"));
+    pg.appendChild(s4);
+
+    // ⑤ 每月投入（從交易紀錄看本月買了幾次）
+    const mc = plan.monthlyContribution||{};
+    const ym = today().slice(0,7), dd = Number(today().slice(8,10));
+    const s5 = panel("💰", "每月投入", el("span","cchip", Number(ym.slice(5))+" 月"));
+    const tonyAccts = new Set((typeof acctList==="function"?acctList():[]).filter(a=>a.owner==="tony").map(a=>a.id));
+    const buys = sym => (typeof allTrades!=="undefined"?allTrades:[]).filter(t=>t.type==="buy" && t.symbol===sym && (t.date||"").startsWith(ym) && (!tonyAccts.size || tonyAccts.has(acctOf(t)))).length;
+    const days = (pb, sym) => pb?.symbols?.[sym]?.dca?.days || [];
+    const row = (name, sub, amt, n, due, total) => {
+      const r = el("div","rt-mc"), ck = el("span","rt-ck");
+      if (total==null){ ck.classList.add("na"); ck.textContent=""; }
+      else if (n>=total || (due>0 && n>=due)){ ck.classList.add("d"); ck.textContent="✓"; }
+      else ck.textContent = n ? String(n) : "";
+      const nm = el("span"); nm.append(name); nm.append(el("small","", total==null ? sub : `${sub}・本月 ${n}／${total} 次`));
+      r.append(ck, nm, el("b","",amt)); return r;
+    };
+    const dca = mc.dca||{};
+    [["0050","0050"],["4545","4545 信託"]].forEach(([sym,name])=>{ if (dca[sym]==null) return; const ds=days(tw,sym); s5.append(row(name, ds.length?ds.join("、")+" 日":"", N(dca[sym]), buys(sym), ds.filter(x=>x<=dd).length, ds.length||null)); });
+    const hd = ["0056","00878","00919"].filter(s=>dca[s]!=null);
+    if (hd.length){ const tot = hd.reduce((a,s)=>a+days(tw,s).length,0), due = hd.reduce((a,s)=>a+days(tw,s).filter(x=>x<=dd).length,0), n = hd.reduce((a,s)=>a+buys(s),0);
+      s5.append(row("高股息三檔", hd.map(s=>`${s} ${N(dca[s])}`).join("／"), N(hd.reduce((a,s)=>a+dca[s],0)), n, due, tot||null)); }
+    if (dca.VT_USD!=null){ const ds=days(us,"VT"); s5.append(row("VT", "US$ "+dca.VT_USD+(ds.length?"・"+ds.join("、")+" 日":""), "US$ "+N(dca.VT_USD), buys("VT"), ds.filter(x=>x<=dd).length, ds.length||null)); }
+    if (mc.extraStock!=null) s5.append(row("加碼", "標的未定，無法自動判斷", N(mc.extraStock), 0, 0, null));
+    if (mc.cashNetSaving!=null) s5.append(row("現金淨存", "無法自動判斷", N(mc.cashNetSaving), 0, 0, null));
+    const sum = Object.entries(dca).reduce((a,[k,v])=>a+(k==="VT_USD"?(rate?v*rate:0):v),0) + (mc.extraStock||0) + (mc.cashNetSaving||0);
+    s5.append(el("div","rt-note", `每月合計約 ${M(sum)}${rate?"（VT 以匯率 "+rate.toFixed(2)+" 換算）":""}。圓圈打勾＝到今天該買的次數都已在交易紀錄裡。`));
+    pg.appendChild(s5);
+
+    // ⑥ 65 歲配置
+    const al = plan.allocationAt65;
+    if (al){
+      const s6 = panel("🎯", `${g.retireAge||65} 歲配置`);
+      const segs = [["美債階梯",al.usTreasuryLadderPct,"var(--ret1)"],["009826 全球",al.global009826Pct,"var(--ret2)"],["0050",al.etf0050Pct,"var(--ret3)"],["現金",al.cashPct,"var(--ret4)"]].filter(x=>x[1]>0);
+      const wrap = el("div","rt-dn"); wrap.append(donut(segs, (al.plan||"").split("：")[0]||"配置"));
+      const lgd = el("div"); lgd.style.flex="1";
+      segs.forEach(([n,p,c])=>{ const r=el("div","rt-lr"), i=el("i"); i.style.background=c; r.append(i, el("span","",n), el("b","",p+"%")); lgd.append(r); });
+      wrap.append(lgd); s6.append(wrap);
+      if (al.ladder) s6.append(el("div","rt-note", al.ladder));
+      if (al.buyBondRule) s6.append(el("div","rt-note", al.buyBondRule));
+      pg.appendChild(s6);
+    }
+
+    // ⑦ 退休後每月
+    const sp = plan.spending||{}, inc = plan.income||{};
+    if (sp.monthlyTodayMoney){
+      const s7 = panel("🧾", "退休後每月");
+      const yrs = Math.max(0, monthsLeft/12), nominal = sp.monthlyTodayMoney*Math.pow(1+(sp.inflation||0), yrs);
+      s7.append(kv("生活費（今日幣值）", M(sp.monthlyTodayMoney)));
+      s7.append(kv(`換成 ${ry} 年約`, M(nominal), ""));
+      if (inc.laborInsuranceAt65Monthly) s7.append(kv("勞保年金", "+"+M(inc.laborInsuranceAt65Monthly), "up"));
+      if (inc.laborInsuranceAt65Monthly) s7.append(kv("每月要從資產拿", M(nominal-inc.laborInsuranceAt65Monthly)));
+      const sv = al && al.survivalTo95;
+      if (sv && sv.normal){ const b = document.createDocumentFragment(); b.append(sv.normal); if (sv.crash) b.append(el("small",""," （崩盤 "+sv.crash+"）")); s7.append(kv(`撐到 ${g.planToAge||95} 歲機率`, b)); }
+      s7.append(el("div","rt-note", `通膨以每年 ${((sp.inflation||0)*100).toFixed(1)}% 換算。${inc.laborPension?"勞退："+inc.laborPension+"。":""}`));
+      pg.appendChild(s7);
+    }
+
+    // ⑧ 65 歲要做的事 ⑨ 待決定
+    if ((plan.rulesAffectingDailyStrategy||[]).length){ const s8 = panel("📌", "退休前後要做的事"); plan.rulesAffectingDailyStrategy.forEach(t=>s8.append(el("div","rt-li","• "+t))); pg.appendChild(s8); }
+    if ((plan.openItems||[]).length){ const s9 = panel("❓", "待 Tony 決定"); s9.classList.add("rt-q"); plan.openItems.forEach(t=>s9.append(el("div","rt-li","• "+t))); pg.appendChild(s9); }
+    pg.append(el("div","rt-foot", `計劃更新於 ${(plan.updatedAt||"").slice(0,10).replace(/-/g,"/")}・來源：${plan.source||"退休金計劃"}（這裡只讀）`));
+  }
+
+  function scen(s){
+    if (!s) return null;
+    const end = v => v==null ? null : typeof v==="number" ? v : Object.entries(v).sort((a,b)=>a[0].localeCompare(b[0])).at(-1)?.[1];
+    return {conservative:end(s.conservative), base:end(s.base), optimistic:end(s.optimistic)};
+  }
+  function donut(segs, label){
+    const NS="http://www.w3.org/2000/svg", mk=(n,a)=>{ const e=document.createElementNS(NS,n); for (const k in a) e.setAttribute(k,a[k]); return e; };
+    const svg = mk("svg",{viewBox:"0 0 220 220",role:"img","aria-label":"65 歲配置"}), R=100, r=R*0.618, c=110;
+    const pt = (rad,ang)=>[c+rad*Math.cos(ang*Math.PI/180), c+rad*Math.sin(ang*Math.PI/180)];
+    let a=-90; const tot = segs.reduce((s,x)=>s+x[1],0);
+    segs.forEach(([n,p,col],si)=>{
+      const sw = p/tot*360, a2 = a+sw-1.6, lg = sw>180?1:0;
+      const [x1,y1]=pt(R,a),[x2,y2]=pt(R,a2),[x3,y3]=pt(r,a2),[x4,y4]=pt(r,a);
+      svg.append(mk("path",{d:`M${x1} ${y1}A${R} ${R} 0 ${lg} 1 ${x2} ${y2}L${x3} ${y3}A${r} ${r} 0 ${lg} 0 ${x4} ${y4}Z`, fill:col}));
+      if (p>=15){ const [tx,ty]=pt((R+r)/2,(a+a2)/2), t=mk("text",{x:tx,y:ty+4,"text-anchor":"middle",fill:"#fff","font-size":"13","font-weight":"700"}); t.style.fill = si<2 ? "#fff" : "var(--fg)"; t.style.fontSize="15px"; t.style.fontWeight="700"; t.textContent=p+"%"; svg.append(t); }
+      a += sw;
+    });
+    const t = mk("text",{x:c,y:c+6,"text-anchor":"middle",class:"lb"}); t.style.fontSize="17px"; t.textContent=label; svg.append(t);
+    return svg;
+  }
+  function pathChart(ms, target, now, nowY, g){
+    const NS="http://www.w3.org/2000/svg", mk=(n,a)=>{ const e=document.createElementNS(NS,n); for (const k in a) e.setAttribute(k,a[k]); return e; };
+    const Wd=360, Hh=200, L=44, R=12, T=14, B=22;
+    const y0 = Math.floor(Math.min(nowY, ms[0]?.y ?? nowY)), y1 = Math.max(...ms.map(m=>m.y), nowY+1);
+    const sc = g.scenarios, scEnd = scen(sc);
+    const top = Math.max(target, ...ms.map(m=>m.v), scEnd?.optimistic||0, now)*1.08;
+    const X = y => L + (y-y0)/(y1-y0)*(Wd-L-R), Y = v => T + (1-v/top)*(Hh-T-B);
+    const svg = mk("svg",{viewBox:`0 0 ${Wd} ${Hh}`, role:"img", "aria-label":"退休路徑"});
+    const step = top>3e7 ? 1e7 : 5e6;
+    for (let v=0; v<=top; v+=step){ svg.append(mk("line",{x1:L,x2:Wd-R,y1:Y(v),y2:Y(v),stroke:"var(--line)","stroke-width":1})); if (v){ const t=mk("text",{x:L-4,y:Y(v)+3,"text-anchor":"end"}); t.textContent=WA(v); svg.append(t); } }
+    for (let y=Math.ceil(y0); y<=y1; y+=4){ const t=mk("text",{x:X(y),y:Hh-6,"text-anchor":"middle"}); t.textContent=y; svg.append(t); }
+    // 劇本帶（只有計劃提供時）
+    if (sc && sc.conservative!=null && sc.optimistic!=null){
+      const series = v => typeof v==="number" ? [[nowY,now],[ms.at(-1).y,v]] : Object.entries(v).map(([k,x])=>{ const {y,m}=ymOf(k); return [y+m/12,x]; }).sort((a,b)=>a[0]-b[0]);
+      const hi = series(sc.optimistic), lo = series(sc.conservative);
+      svg.append(mk("polygon",{points:[...hi, ...lo.slice().reverse()].map(([y,v])=>`${X(y)},${Y(v)}`).join(" "), fill:"var(--fg)", "fill-opacity":"0.08"}));
+    }
+    svg.append(mk("polyline",{points:ms.map(m=>`${X(m.y)},${Y(m.v)}`).join(" "), fill:"none", stroke:"var(--fg)", "stroke-width":1.6, "stroke-dasharray":"4 3"}));
+    const last = ms.at(-1);
+    if (last){ svg.append(mk("circle",{cx:X(last.y),cy:Y(last.v),r:4,fill:"var(--panel)",stroke:"var(--fg)","stroke-width":2})); const t=mk("text",{x:X(last.y)-8,y:Y(last.v)+16,"text-anchor":"end",class:"lb"}); t.textContent="目標 "+W(last.v); svg.append(t); }
+    const pts = nets.filter(x=>!x.owner && x.total>0).map(x=>[decYear(x.date), x.total]); if (now>0) pts.push([nowY, now]); pts.sort((a,b)=>a[0]-b[0]);
+    if (pts.length>1) svg.append(mk("polyline",{points:pts.map(([y,v])=>`${X(y)},${Y(v)}`).join(" "), fill:"none", stroke:"var(--accent)", "stroke-width":2.2}));
+    if (now>0){ svg.append(mk("circle",{cx:X(nowY),cy:Y(now),r:4.5,fill:"var(--buy)"})); const t=mk("text",{x:X(nowY)+8,y:Y(now)+4,class:"lb"}); t.textContent="今天 "+W(now); svg.append(t); }
+    return svg;
+  }
+
+  { const _sp = showPage; showPage = function(p){ const r = _sp.apply(this, arguments); if (p==="ret") soon(); return r; }; }
+  { const _rb = renderBoard; renderBoard = function(){ const r = _rb.apply(this, arguments); soon(); return r; }; }
+  (async()=>{
+    const d = await window.claude?.use?.("db"); if (!d) return;
+    d.collection("playbooks").onSnapshot(s=>{ const all = s.docs.map(x=>({id:x.id, ...x.data()})); plan = all.find(x=>x.id==="tony-retirement")||null; tw = all.find(x=>x.id==="tony-tw")||null; us = all.find(x=>x.id==="tony-us")||null; soon(); }, ()=>{});
+    d.collection("networth").onSnapshot(s=>{ nets = s.docs.map(x=>({id:x.id, ...x.data()})).filter(x=>x.date && typeof x.total==="number"); soon(); }, ()=>{});
+    d.collection("balances").onSnapshot(()=>soon(), ()=>{});
+  })();
+  if (page==="ret") soon();
 })();
 </script>
 </body></html>
