@@ -291,6 +291,10 @@ input:focus-visible,button:focus-visible,select:focus-visible{outline:2px solid 
 .hrow{grid-template-columns:minmax(0,1fr) minmax(0,1.2fr) minmax(0,1.1fr)}
 .hrow > span{min-width:0}
 .hrow .sym.hot{color:var(--warn)}
+/* 到買賣點的個股：黃字閃爍（Tony 2026-12-03） */
+.hrow .sym.hot{animation:hotBlink 1s ease-in-out infinite;text-shadow:0 0 6px color-mix(in srgb,var(--warn) 60%,transparent)}
+@keyframes hotBlink{0%,100%{opacity:1}50%{opacity:.25}}
+@media (prefers-reduced-motion:reduce){.hrow .sym.hot{animation:none}}
 #bList .hrow{padding:6px 2px;line-height:1.3}
 .hrow .sym.nm{white-space:normal;font-size:.8rem;line-height:1.25;word-break:break-word;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 /* ---- 看板 ---- */
