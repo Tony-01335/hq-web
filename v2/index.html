@@ -3041,6 +3041,23 @@ if (page==="home") homeSoon();
   const ymOf = s => { const [y,m]=String(s).split("-").map(Number); return {y, m:m||12}; };
   // 里程碑：{"2026":…, "2038-07":…} → [{key, y(小數年, 月底), v}]
   const milestones = g => Object.entries(g.yearEndMilestones||{}).map(([k,v])=>{ const {y,m}=ymOf(k); return {key:k, label:k.includes("-")?k.replace("-","/"):k, y:y+m/12, yr:y, v}; }).sort((a,b)=>a.y-b.y);
+  // 里程碑口徑（goal.scopeDetail）：某天要計入哪些帳戶。stock 的鍵是年份（"2026"）或 "fromYYYY-MM-DD"。
+  function scopeIds(sd, date){
+    if (!sd) return null;
+    const st = sd.stock||{}; let ids = null, best = "";
+    Object.keys(st).forEach(k=>{ const m = /^from(\d{4}-\d{2}-\d{2})$/.exec(k); if (m && date>=m[1] && m[1]>=best){ best=m[1]; ids=st[k]; } });
+    if (!ids) ids = st[date.slice(0,4)] || st[Object.keys(st).filter(k=>/^\d{4}$/.test(k)).sort().at(-1)] || [];
+    return {stock:ids, cash:sd.cash||[], pension:sd.pension||[]};
+  }
+  // byAcct（各帳戶台幣金額）→ 里程碑口徑合計與分組；沒有 byAcct 回 null
+  function scoped(byAcct, sd, date){
+    const ids = scopeIds(sd, date); if (!ids || !byAcct) return null;
+    const parts = {}; let total = 0;
+    ["stock","cash","pension"].forEach(k=>{ const v = ids[k].reduce((s,id)=>s+(byAcct[id]||0),0); parts[k]=v; total+=v; });
+    const inScope = new Set([...ids.stock, ...ids.cash, ...ids.pension]);
+    const out = Object.keys(byAcct).filter(id=>!inScope.has(id) && byAcct[id]).map(id=>({id, v:byAcct[id]}));
+    return {parts, total, out};
+  }
   const decYear = d => { const t=new Date(d+"T00:00:00"); return t.getFullYear() + (t.getMonth() + t.getDate()/31)/12; };
 
   function render(){
@@ -3050,7 +3067,8 @@ if (page==="home") homeSoon();
     const g = plan.goal||{}, target = g.targetAt65||0, ms = milestones(g);
     const rate = typeof usdRate==="function" ? usdRate() : null;
     const me = typeof ownerAssets==="function" ? ownerAssets("tony", rate) : {g:{}, total:0, warn:[]};
-    const now = me.total, nowY = decYear(today()), curYr = new Date().getFullYear();
+    const sd = g.scopeDetail, scNow = scoped(me.byAcct, sd, today());
+    const now = scNow ? scNow.total : me.total, nowY = decYear(today()), curYr = new Date().getFullYear();
     const msCur = ms.find(m=>m.yr===curYr) || ms.find(m=>m.y>=nowY);
     const gap = msCur && now>0 ? (now-msCur.v)/msCur.v : null;
     const {y:ry, m:rm} = ymOf(g.retireDate||"2038-08");
@@ -3061,6 +3079,9 @@ if (page==="home") homeSoon();
     if (gap!=null) s1.querySelector(".sh").append(chip(gap));
     s1.append(el("b","hm-big", now>0 ? M(now) : "—"));
     s1.append(el("span","hm-sub", `目標 ${g.retireAge||65} 歲（${ry}/${String(rm).padStart(2,"0")}）${M(target)}・還有 ${Math.floor(monthsLeft/12)} 年 ${monthsLeft%12} 個月`));
+    if (scNow && scNow.out.length){
+      const n = el("span","hm-sub"); n.textContent = `依里程碑口徑：總覽淨值 ${M(me.total)} 扣掉 ${scNow.out.map(x=>(typeof acctName==="function"?acctName(x.id):x.id)+" "+M(x.v)).join("、")}`; s1.append(n);
+    }
     if (target && now>0){
       const bar = el("div","rt-bar"), fill = el("i"); fill.style.width = Math.min(100, now/target*100)+"%"; bar.append(fill);
       if (msCur){ const mk = el("s"); mk.style.left = Math.min(99.5, msCur.v/target*100)+"%"; bar.append(mk); }
@@ -3089,23 +3110,24 @@ if (page==="home") homeSoon();
     if (sc){
       const box = el("div","rt-sc");
       [["保守",sc.conservative],["基準",sc.base,"m"],["樂觀",sc.optimistic]].forEach(([n,v,c])=>{ const d=el("div",c||""); d.append(el("small","",n), el("b","",v!=null?W(v):"—")); box.append(d); });
-      s2.append(box, el("div","rt-note",`${g.retireAge||65} 歲時預估資產（數字來自退休計劃）`));
+      s2.append(box, el("div","rt-note",g.scenariosNote || `${g.retireAge||65} 歲時預估資產（數字來自退休計劃）`));
     } else s2.append(el("div","rt-note","保守／基準／樂觀三種劇本：等退休計劃提供數字後會自動顯示。"));
     pg.appendChild(s2);
 
     // ③ 計入範圍
     const s3 = panel("🧩", "計入範圍");
     const LAB = {stock:"股票（台股＋美股）", pension:"勞退新制", cash:"現金"}, COL = {stock:"var(--ret1)", pension:"var(--ret2)", cash:"var(--ret3)"};
-    const keys = ["stock","pension","cash"].filter(k=>me.g[k] && me.g[k].v>0);
-    const st = el("div","hm-stack"); keys.forEach(k=>{ const i=el("i"); i.style.flex=String(me.g[k].v); i.style.background=COL[k]; st.append(i); }); if (keys.length) s3.append(st);
-    keys.forEach(k=>{ const r=el("div","hm-row"); r.style.cursor="default"; const dot=el("span","dot"); dot.style.background=COL[k]; r.append(dot, el("span","lab",LAB[k]), el("span","amt",M(me.g[k].v)), el("span","pct", Math.round(me.g[k].v/now*100)+"%")); s3.append(r); });
-    s3.append(el("div","rt-note", g.scope ? "計劃範圍："+g.scope : ""));
+    const PV = k => scNow ? scNow.parts[k] : (me.g[k] ? me.g[k].v : 0);
+    const keys = ["stock","pension","cash"].filter(k=>PV(k)>0);
+    const st = el("div","hm-stack"); keys.forEach(k=>{ const i=el("i"); i.style.flex=String(PV(k)); i.style.background=COL[k]; st.append(i); }); if (keys.length) s3.append(st);
+    keys.forEach(k=>{ const r=el("div","hm-row"); r.style.cursor="default"; const dot=el("span","dot"); dot.style.background=COL[k]; r.append(dot, el("span","lab",LAB[k]), el("span","amt",M(PV(k))), el("span","pct", Math.round(PV(k)/now*100)+"%")); s3.append(r); });
+    s3.append(el("div","rt-note", (g.scope ? "計劃範圍："+g.scope+"。" : "") + (sd && sd.note ? sd.note : "")));
     pg.appendChild(s3);
 
     // ④ 年底里程碑表
     const s4 = panel("🗓", "年底里程碑");
     const tb = el("table"); tb.innerHTML = "<tr><th>年底</th><th>里程碑</th><th>實際</th><th>差距</th><th></th></tr>";
-    const tonyNets = nets.filter(x=>!x.owner && x.total>0);
+    const tonyNets = nets.filter(x=>!x.owner && x.total>0).map(x=>({...x, total: sd ? (scoped(x.byAcct, sd, x.date)?.total ?? null) : x.total})).filter(x=>x.total>0);
     ms.forEach(m=>{
       let act = null;
       if (m.yr===curYr) act = now>0 ? now : null;
@@ -3222,7 +3244,7 @@ if (page==="home") homeSoon();
     svg.append(mk("polyline",{points:ms.map(m=>`${X(m.y)},${Y(m.v)}`).join(" "), fill:"none", stroke:"var(--fg)", "stroke-width":1.6, "stroke-dasharray":"4 3"}));
     const last = ms.at(-1);
     if (last){ svg.append(mk("circle",{cx:X(last.y),cy:Y(last.v),r:4,fill:"var(--panel)",stroke:"var(--fg)","stroke-width":2})); const t=mk("text",{x:X(last.y)-8,y:Y(last.v)+16,"text-anchor":"end",class:"lb"}); t.textContent="目標 "+W(last.v); svg.append(t); }
-    const pts = nets.filter(x=>!x.owner && x.total>0).map(x=>[decYear(x.date), x.total]); if (now>0) pts.push([nowY, now]); pts.sort((a,b)=>a[0]-b[0]);
+    const pts = nets.filter(x=>!x.owner && x.total>0 && x.date<today()).map(x=>[decYear(x.date), g.scopeDetail ? (scoped(x.byAcct, g.scopeDetail, x.date)?.total||0) : x.total]).filter(p=>p[1]>0); if (now>0) pts.push([nowY, now]); pts.sort((a,b)=>a[0]-b[0]);
     if (pts.length>1) svg.append(mk("polyline",{points:pts.map(([y,v])=>`${X(y)},${Y(v)}`).join(" "), fill:"none", stroke:"var(--accent)", "stroke-width":2.2}));
     if (now>0){ svg.append(mk("circle",{cx:X(nowY),cy:Y(now),r:4.5,fill:"var(--buy)"})); const t=mk("text",{x:X(nowY)+8,y:Y(now)+4,class:"lb"}); t.textContent="今天 "+W(now); svg.append(t); }
     return svg;
