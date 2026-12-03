@@ -143,7 +143,7 @@
   function badge(text){
     if (!badgeEl){
       badgeEl = document.createElement("div");
-      badgeEl.style.cssText = "position:fixed;left:50%;transform:translateX(-50%);top:calc(6px + env(safe-area-inset-top,0px));z-index:50;font:600 12px -apple-system,sans-serif;background:#b7791f;color:#fff;padding:4px 10px;border-radius:999px;pointer-events:none";
+      badgeEl.style.cssText = "position:fixed;left:50%;transform:translateX(-50%);top:calc(6px + env(safe-area-inset-top,0px));z-index:50;font:600 12px -apple-system,sans-serif;background:var(--warn,#b7791f);color:var(--panel,#fff);padding:4px 10px;border-radius:999px;pointer-events:none";
       document.body.appendChild(badgeEl);
     }
     badgeEl.textContent = text || ""; badgeEl.hidden = !text;
@@ -153,10 +153,10 @@
   function askKey(msg){
     const box = document.createElement("div");
     box.style.cssText = "position:fixed;inset:0;z-index:100;background:rgba(0,0,0,.55);display:grid;place-items:center;padding:24px";
-    box.innerHTML = '<form style="background:#fff;color:#17201c;border-radius:16px;padding:18px;width:100%;max-width:360px;display:grid;gap:10px;font:16px -apple-system,\'PingFang TC\',sans-serif">' +
-      '<b style="font-size:1.1rem">輸入存取碼</b><span style="font-size:.85rem;color:#66736d"></span>' +
-      '<input type="password" autocomplete="off" style="font:inherit;padding:10px 12px;border:1px solid #dde3e0;border-radius:10px">' +
-      '<button style="font:inherit;font-weight:700;padding:10px;border:0;border-radius:10px;background:#0f6b5c;color:#fff">確定</button></form>';
+    box.innerHTML = '<form style="background:var(--panel,#fff);color:var(--fg,#17201c);border-radius:18px;padding:20px;width:100%;max-width:360px;display:grid;gap:10px;font:16px -apple-system,\'PingFang TC\',sans-serif">' +
+      '<b style="font-size:1.1rem">輸入存取碼</b><span style="font-size:.85rem;color:var(--muted,#66736d)"></span>' +
+      '<input type="password" autocomplete="off" style="font:inherit;padding:10px 12px;border:1px solid var(--line,#dde3e0);border-radius:10px;background:var(--bg,#fff);color:inherit">' +
+      '<button style="font:inherit;font-weight:700;padding:11px;border:0;border-radius:12px;background:var(--accent,#0f6b5c);color:var(--accent-ink,#fff)">確定</button></form>';
     box.querySelector("span").textContent = msg || "只要輸入一次，之後這支手機會記住。";
     const f = box.querySelector("form"), inp = box.querySelector("input");
     f.onsubmit = e => { e.preventDefault(); const v = inp.value.trim(); if (!v) return; KEY = v; ls.set(LS_KEY, v); box.remove(); pull().then(flush); };

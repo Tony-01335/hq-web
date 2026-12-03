@@ -1,7 +1,7 @@
 <!doctype html><html lang="zh-Hant"><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style><meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
-<meta name="theme-color" content="#0e1311">
+<meta name="theme-color" content="#000000">
 <meta name="apple-mobile-web-app-title" content="財務總部">
 <meta name="robots" content="noindex,nofollow">
 <link rel="manifest" href="manifest.json">
@@ -132,6 +132,7 @@ document.addEventListener("DOMContentLoaded",()=>{
 <title>Tony 財務總部</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,500;6..72,600&display=swap&text=0123456789%24%2C.%2B-%25%E2%88%92%E2%80%94NT%20">
 <style>
 /* Layout: one narrow column (phone first): entry form → holdings strip → ledger list */
 :root{
@@ -300,9 +301,6 @@ input:focus-visible,button:focus-visible,select:focus-visible{outline:2px solid 
 .accts.bt6{grid-template-columns:repeat(6,1fr);gap:5px}
 .accts.bt6 button{align-items:center;text-align:center;padding:4px 2px;gap:0}
 .accts.bt6 .ic{font-size:1.2rem;line-height:1.1}
-.accts.bt6 .ic img{display:block;height:auto;width:auto;max-height:1.55rem;max-width:2.2rem;margin:0 auto;pointer-events:none;-webkit-user-drag:none}
-.accts.bt6 .ic:has(img){display:flex;align-items:center;justify-content:center;min-height:1.55rem}
-.accts button[aria-pressed="true"] .ic img[src$="map.png"]{filter:brightness(0) invert(1)}
 .accts.bt6 button{padding:10px 2px}
 .accts.bt6 b{font-size:.74rem;font-weight:600;white-space:nowrap}
 .accts.bt6 button{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
@@ -707,14 +705,159 @@ section:has(> #hold){display:none!important}
 .dsum > div:last-child{text-align:right}
 .dsum small{display:block;font-family:var(--font-num);font-size:.85rem;font-weight:600;color:var(--muted);white-space:nowrap;margin-top:2px}
 .dsum small.up{color:var(--buy)} .dsum small.down{color:var(--sell)}
+.accts.bt6 .ic img{display:block;height:auto;width:auto;max-height:1.55rem;max-width:2.2rem;margin:0 auto;pointer-events:none;-webkit-user-drag:none}
+.accts.bt6 .ic:has(img){display:flex;align-items:center;justify-content:center;min-height:1.55rem}
 
 /* ---- 今日損益：漲跌到或接近 ±10% 亮燈 ---- */
-.trow .lim{width:fit-content;margin-left:auto;padding:1px 6px;border-radius:5px;color:var(--on-color,#fff)!important}
+.trow .lim{width:fit-content;margin-left:auto;padding:1px 6px;border-radius:5px;color:#fff!important}
 .trow small.limw{display:flex;justify-content:flex-end;gap:4px;margin-top:2px}
 .trow small.limw i.lim{font-style:normal;margin-left:0}
 .trow .lim.up{background:var(--buy)} .trow .lim.down{background:var(--sell)}
+</style>
+<style id="theme-v2">
+/* ==== 新版視覺「紙與墨」(2026-12)：暖色紙面、墨色介面；顏色只留給漲跌、提醒與分類 ==== */
+:root{
+  --bg:#f3efe6; --panel:#fffdf9; --fg:#1b1a17; --muted:#777165; --line:#e4ddcf;
+  --accent:#1b1a17; --accent-ink:#fffdf9; --accent-soft:#ebe5d8; --tray:#e9e3d6;
+  --buy:#c23b2e; --sell:#1d7f52; --div:#3b63b0; --sdiv:#7650b5; --warn:#a8690f; --warn-bg:#f8ecd2;
+  --exp:#b84a30; --inc:#1d7a58;
+  --band:#000; --band-fg:#f3efe6; --on-color:#fff;
+  --ink1:var(--fg); --ink2:color-mix(in srgb,var(--fg) 46%,var(--panel)); --ink3:color-mix(in srgb,var(--fg) 20%,var(--panel));
+  --shadow:0 1px 1px rgba(80,62,24,.04),0 10px 24px -18px rgba(80,62,24,.38);
+  --lift:0 1px 2px rgba(80,62,24,.14),0 4px 10px -6px rgba(80,62,24,.3);
+  --font-num:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang TC","Noto Sans TC",system-ui,sans-serif;
+  --font-hero:"Newsreader",ui-serif,"New York",Georgia,"Times New Roman",serif;
+  --own-tony:#3b63b0; --own-c:#c0567f; --own-vault:#b98a1e;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#151412; --panel:#1f1d1a; --fg:#ece6da; --muted:#9b9486; --line:#34302a;
+  --accent:#ece6da; --accent-ink:#171512; --accent-soft:#2a2723; --tray:#0b0a09;
+  --buy:#ff7767; --sell:#52c58c; --div:#7ea6ff; --sdiv:#b196ff; --warn:#e2ab4d; --warn-bg:#2e2614;
+  --exp:#ee8468; --inc:#56c596;
+  --shadow:none; --lift:0 0 0 1px #3a362f; --on-color:#171512;
+  --own-tony:#7ea6ff; --own-c:#ee8fb3; --own-vault:#e2b84d; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#151412; --panel:#1f1d1a; --fg:#ece6da; --muted:#9b9486; --line:#34302a;
+  --accent:#ece6da; --accent-ink:#171512; --accent-soft:#2a2723; --tray:#0b0a09;
+  --buy:#ff7767; --sell:#52c58c; --div:#7ea6ff; --sdiv:#b196ff; --warn:#e2ab4d; --warn-bg:#2e2614;
+  --exp:#ee8468; --inc:#56c596;
+  --shadow:none; --lift:0 0 0 1px #3a362f; --on-color:#171512;
+  --own-tony:#7ea6ff; --own-c:#ee8fb3; --own-vault:#e2b84d; color-scheme:dark}
 
-/* ---- 市值分佈：圓環圖 ---- */
+body::before{background:var(--band)!important}
+body{-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
+
+/* ---- 上方黑色書背＋索引標籤（接續 iPhone 的黑色狀態列） ---- */
+.wrap.wrap{padding-top:0!important}
+.wrap > .tabs{position:sticky;top:0;z-index:9;display:grid;grid-template-columns:repeat(5,1fr);gap:0;
+  margin:0 -16px;padding:5px 14px 0;border-bottom:0;
+  background:var(--band)!important;box-shadow:0 0 0 100vmax var(--band)!important;clip-path:inset(0 -100vmax)}
+.tabs button{position:relative;margin:0;padding:7px 0 8px;border:0;border-radius:13px 13px 0 0;
+  color:color-mix(in srgb,var(--band-fg) 58%,transparent);font-size:.95rem;font-weight:600;letter-spacing:.14em;text-indent:.14em}
+.tabs button[aria-selected="true"]{background:var(--bg);color:var(--fg);font-weight:800}
+.tabs button[aria-selected="true"]::before,.tabs button[aria-selected="true"]::after{content:"";position:absolute;bottom:0;width:11px;height:11px;pointer-events:none}
+.tabs button[aria-selected="true"]::before{left:-11px;background:radial-gradient(circle at 0 0,transparent 10.5px,var(--bg) 11px)}
+.tabs button[aria-selected="true"]::after{right:-11px;background:radial-gradient(circle at 100% 0,transparent 10.5px,var(--bg) 11px)}
+.tabs button:focus-visible{outline-offset:-3px}
+
+/* ---- 卡片 ---- */
+.panel,#pg-board .panel,#pg-home .panel,#pg-exp .card,.bcard{border-radius:18px;box-shadow:var(--shadow)}
+.tday{border-radius:14px}
+
+/* ---- 帳戶圖示列／歸屬切換：凹槽＋浮起的選取塊 ---- */
+.accts.bt6,#pg-board .accts.bt6,#pg-trade .accts.bt6,#pg-home .hm-nav{position:relative;isolation:isolate;gap:2px;padding:4px}
+#pg-board > #bAccts{position:sticky}
+.accts.bt6::before{content:"";position:absolute;inset:0;z-index:-1;border-radius:16px;background:var(--tray)}
+.accts.bt6 button,#pg-board .accts.bt6 button,#pg-trade .accts.bt6 button,#pg-home .hm-nav button{
+  background:transparent;border:0;border-radius:12px;padding:6px 2px;color:var(--muted);transition:background .15s,box-shadow .15s}
+.accts.bt6 button .ic{filter:grayscale(.9);opacity:.55;transition:filter .15s,opacity .15s}
+.accts.bt6 button[aria-pressed="true"]{background:var(--panel);color:var(--fg);box-shadow:var(--lift)}
+.accts.bt6 button[aria-pressed="true"] .ic{filter:none;opacity:1}
+#pg-home .hm-nav button{flex-direction:row;justify-content:center;gap:6px;padding:7px 2px}
+#pg-home .hm-nav .ic{font-size:1.15rem}
+#pg-home .hm-nav b{font-size:.9rem;font-weight:700}
+.btitle,#pg-board .btitle,#pg-trade .btitle{font-size:1.22rem;font-weight:800;letter-spacing:.01em}
+
+/* ---- 區塊標題、小標籤 ---- */
+.sh .hic,.hero span.sh .hic{color:var(--muted)}
+.cchip{border:0;background:var(--accent-soft);color:var(--muted);border-radius:6px;padding:2px 7px;font-size:.66rem;letter-spacing:.08em}
+.chip{border:0;background:var(--accent-soft);border-radius:5px}
+.nmtog i{color:var(--muted)}
+.pdots button{background:var(--ink3)}
+.hm-dots i{background:var(--ink3)}
+
+/* ---- 大數字：襯線體 ---- */
+.hm-big,.hero .big,#pg-board .hero .big,#pg-exp .xbig,.dsum b,#pg-board .dsum b,.rbadge b,#pg-board .rbadge b,.tdc2 b,.tdc3 b,.bktot,#pg-acct .bktot,#pg-exp .xamt input,#pg-exp .sum b,#pg-exp .xmini b,.hm-cells b{
+  font-family:var(--font-hero);font-weight:600;font-variant-numeric:lining-nums tabular-nums;letter-spacing:-.005em}
+.hm-big{font-size:clamp(2.1rem,10vw,2.7rem);line-height:1.1;margin-top:2px}
+#pg-board .hero .big{font-size:clamp(1.7rem,8vw,2.1rem);line-height:1.15}
+#pg-exp .xbig{font-size:clamp(1.5rem,7.2vw,1.85rem);line-height:1.05}
+#pg-board .dsum b{font-size:1.3rem}
+.tdc2 b,.tdc3 b{font-size:1.32rem}
+#pg-exp .xmini b{font-size:1.06rem} #pg-exp .sum b{font-size:1.22rem}
+#pg-board .bsum b,.bsum b,.hrow b,.hm-row .amt{font-weight:700}
+#bSum b{font-weight:700}
+
+/* ---- 總報酬率徽章：依漲跌上色 ---- */
+.rbadge,#pg-board .rbadge{border:0;background:var(--accent-soft);border-radius:14px;padding:6px 12px}
+.rbadge:has(b.up){background:color-mix(in srgb,var(--buy) 11%,transparent)}
+.rbadge:has(b.down){background:color-mix(in srgb,var(--sell) 12%,transparent)}
+#pg-board .rbadge b{font-size:1.3rem}
+
+/* ---- 市值分佈：墨分五色 ---- */
+.dt,#pg-board .dt{height:7px;border-radius:4px;background:var(--accent-soft)}
+.dt i{background:var(--fg)!important;border-radius:4px}
+.dbar:nth-child(2) .dt i{opacity:.78} .dbar:nth-child(3) .dt i{opacity:.62} .dbar:nth-child(4) .dt i{opacity:.5}
+.dbar:nth-child(5) .dt i{opacity:.4} .dbar:nth-child(n+6) .dt i{opacity:.32}
+.hm-stack{height:10px;border-radius:5px;background:transparent;gap:3px}
+.hm-stack i{border-radius:3px}
+.hm-row .dot{border-radius:3px}
+
+/* ---- 今買賣的買／賣鈕、色塊上的字 ---- */
+.oside,a.oside{border:0;border-radius:10px;color:var(--on-color)!important;font-weight:800;padding:7px 14px}
+.oside.up{background:var(--buy)} .oside.down{background:var(--sell)}
+.seg button[aria-pressed="true"][data-t="buy"],.seg button[aria-pressed="true"][data-t="sell"],.seg button[aria-pressed="true"][data-t="div"],.seg button[aria-pressed="true"][data-t="sdiv"],
+.tag.buy,.tag.sell,.tag.div,.tag.sdiv,#pg-exp .xkind button.sel[data-k]{color:var(--on-color)}
+.hdet .bcard{box-shadow:none;border-radius:14px}
+
+/* ---- 銀行頁：歸屬標頭改成色點＋襯線合計 ---- */
+.bkown,#pg-acct .bkown,#pg-acct .own-tony .bkown,#pg-acct .own-c .bkown,#pg-acct .own-vault .bkown{
+  background:transparent;border-radius:0;margin:0 0 2px;padding:4px 0 8px;border-bottom:1px solid var(--line);align-items:center;font-size:1.05rem}
+.bkown > span:first-child{display:flex;align-items:center;gap:8px}
+.bkown > span:first-child::before{content:"";width:9px;height:9px;border-radius:50%;background:var(--muted)}
+.own-tony .bkown > span:first-child::before{background:var(--own-tony)}
+.own-c .bkown > span:first-child::before{background:var(--own-c)}
+.own-vault .bkown > span:first-child::before{background:var(--own-vault)}
+#pg-acct .bktot{font-size:1.3rem}
+#pg-acct .panel.bk{padding:10px 14px 6px;border-radius:18px}
+#pg-acct .bkown + .bkgrp,#pg-acct .bkown + .bknote:empty + .bkgrp{padding-top:4px}
+.fab{background:var(--panel);border:1px solid var(--line);color:var(--fg);box-shadow:var(--lift);width:48px;height:48px}
+
+/* ---- 記帳頁 ---- */
+#pg-exp .xtabs{background:var(--tray);border:0;border-radius:13px;padding:3px;gap:2px}
+#pg-exp .xtabs button{border-radius:10px;color:var(--muted)}
+#pg-exp .xtabs button.sel{background:var(--panel);color:var(--fg);box-shadow:var(--lift)}
+#pg-exp .xkind,#pg-exp .xseg{background:var(--tray);border:0}
+#pg-exp .xseg button.sel{box-shadow:var(--lift)}
+#pg-exp .xsay{border-radius:12px}
+#pg-exp .xsay .xgo{border-radius:9px}
+#pg-exp .xsave,.btn.primary{border-radius:13px;letter-spacing:.2em;text-indent:.2em}
+#pg-exp .xamt input{font-size:1.55rem}
+#pg-exp .row .a,#pg-exp .lrow .lv{font-weight:700}
+
+/* ---- 表單元件 ---- */
+.seg button{border-radius:10px}
+.btn{border-radius:10px}
+.tag{border-radius:6px}
+
+/* ---- 小修 ---- */
+/* 股票頁往上推時，帳戶列和帳戶標題之間不再露出下面的卡片 */
+#pg-board > .btitle::before{content:"";position:absolute;left:-2px;right:-2px;bottom:100%;height:12px;background:var(--bg)}
+/* 分頁列鎖在上方後，跳到表單時不要被它蓋住 */
+#aPanel,#aform,#form{scroll-margin-top:calc(var(--tabsH,41px) + 10px)}
+.ledger-head .flagonly{flex-direction:row}
+
+/* ---- 市值分佈：墨色圓環 ---- */
 .dring{display:block}
 .dring svg{display:block;width:100%;max-width:360px;height:auto;margin:0 auto -4px;overflow:visible}
 .dring text{font-family:var(--font-num);font-variant-numeric:tabular-nums}
@@ -723,7 +866,7 @@ section:has(> #hold){display:none!important}
 .dring .dl2{font-size:17px;font-weight:800}
 .dring .dlo{font-size:14px;font-weight:700;fill:var(--fg)}
 .dring .dc1{font-size:13px;font-weight:600;fill:var(--muted);font-family:var(--font-ui)}
-.dring .dc2{font-size:21px;fill:var(--fg);font-weight:800}
+.dring .dc2{font-size:24px;fill:var(--fg);font-family:var(--font-hero);font-weight:600}
 </style>
 
 <style id="ret-css">
@@ -2045,8 +2188,7 @@ function renderDist(priced, totMV, rr, usd, unreal){
   box.classList.toggle("collapsed", collapsed); $("bDistTog").setAttribute("aria-expanded", !collapsed);
   priced = [...priced].sort((a,b)=>b.mv-a.mv);
   const top = priced.map(r=>({k:r.s, v:r.mv}));
-  const cols=["#3b82d6","#a052d0","#4caf63","#e0893a","#d9485a","#36b3ad","#c9a227","#6b7fd7","#d46aa5","#5aa469","#8d6e63","#7a8a99"];
-  // 圓環圖（Tony 2026-12-03，取代柱狀圖；顏色沿用原本這組）。內外半徑比 0.618（黃金比例）；代號＋佔比放在各自的環段裡，太小的放到環外
+  // 新版：墨色圓環（Tony 2026-12-03）。內外半徑比 0.618（黃金比例）；代號＋佔比放在各自的環段裡，太小的放到環外
   const NS="http://www.w3.org/2000/svg", el=(n,a)=>{ const e=document.createElementNS(NS,n); for(const k in a) e.setAttribute(k,a[k]); return e; };
   const W=340, cx=W/2, cy=W/2, R=128, r=R*0.618, rm=(R+r)/2, C=2*Math.PI*rm, gap=3, CR=4, n=top.length;   // gap＝環段間隙、CR＝環段圓角半徑（單位約等於手機上的 1 點）
   const list=document.createElement("div"); list.className="dbars dring";
@@ -2060,15 +2202,15 @@ function renderDist(priced, totMV, rr, usd, unreal){
     return `M${pt(lO,s)}A${cr} ${cr} 0 0 1 ${pt(R,s+dO)}A${R} ${R} 0 ${e-s-2*dO>Math.PI?1:0} 1 ${pt(R,e-dO)}A${cr} ${cr} 0 0 1 ${pt(lO,e)}L${pt(lI,e)}A${cr} ${cr} 0 0 1 ${pt(r,e-dI)}A${r} ${r} 0 ${e-s-2*dI>Math.PI?1:0} 0 ${pt(r,s+dI)}A${cr} ${cr} 0 0 1 ${pt(lI,s)}Z`; };
   const labs=el("g",{}); let off=0; const outs=[];
   top.forEach((t,i)=>{
-    const f=t.v/totMV, len=f*C, vis=Math.max(len-gap,1), colr = cols[i%cols.length];
+    const f=t.v/totMV, len=f*C, vis=Math.max(len-gap,1), shade = n>1 ? 1-0.84*i/(n-1) : 1;
     const a0=(off+len/2-vis/2)/C*2*Math.PI - Math.PI/2, a1=a0+vis/C*2*Math.PI;
     const c=el("path",{d:seg(a0, n>1?a1:a0+2*Math.PI-0.0001)});
-    c.style.fill=colr; g.appendChild(c);
+    c.style.fill=`color-mix(in srgb,var(--fg) ${Math.round(shade*100)}%,var(--panel))`; g.appendChild(c);
     const mid=(off+len/2)/C*2*Math.PI - Math.PI/2; off+=len;
     const name=showNames ? symLabel(t.k).slice(0,6) : t.k, pct=Math.round(f*100)+"%";
     if (len>=36){
       // 字不縮小：超出環段就讓它超出，外緣描一圈跟環段同色的邊，壓到背景也看得清楚（Tony 2026-12-03）
-      const x=cx+rm*Math.cos(mid), y=cy+rm*Math.sin(mid), col = "#fff";
+      const x=cx+rm*Math.cos(mid), y=cy+rm*Math.sin(mid), col = shade>=0.5 ? "var(--panel)" : "var(--fg)";
       const t1=el("text",{x,y:y-3,"text-anchor":"middle","class":"dl1"+(showNames?" nm":"")}); t1.textContent=name; t1.style.fill=col; t1.style.stroke=c.style.fill;
       const t2=el("text",{x,y:y+16,"text-anchor":"middle","class":"dl2"}); t2.textContent=pct; t2.style.fill=col; t2.style.stroke=c.style.fill;
       labs.append(t1,t2);
@@ -2696,7 +2838,7 @@ showPage(page);
 let hEntries = [], hNet = [], hTimer = null;
 const hLastSaved = {};
 // Tony 2026-12-03：台股＋美股複委託＋信託 = 股票；台幣＋美金 = 現金
-const H_COLS = {stock:"#3b82d6", cash:"#e0893a", pension:"#c9a227"};
+const H_COLS = {stock:"var(--ink1)", cash:"var(--ink2)", pension:"var(--ink3)"};
 const H_LAB = {stock:"股票總和", cash:"現金總和", pension:"勞退新制"};
 const H_OWNERS = [{o:"tony", n:"Tony", icon:"👤"}, {o:"c", n:"小C", icon:"🧒"}, {o:"vault", n:"小金庫", icon:"💰"}];
 // Tony 2026-12-03：總覽跟股票頁一樣，上方三個 icon 切換 Tony／小C／小金庫
