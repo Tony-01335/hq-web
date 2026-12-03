@@ -197,6 +197,9 @@ input:focus-visible,button:focus-visible,select:focus-visible{outline:2px solid 
 .accts.bt6{grid-template-columns:repeat(6,1fr);gap:5px}
 .accts.bt6 button{align-items:center;text-align:center;padding:4px 2px;gap:0}
 .accts.bt6 .ic{font-size:1.2rem;line-height:1.1}
+.accts.bt6 .ic img{display:block;height:auto;width:auto;max-height:1.55rem;max-width:2.2rem;margin:0 auto;pointer-events:none;-webkit-user-drag:none}
+.accts.bt6 .ic:has(img){display:flex;align-items:center;justify-content:center;min-height:1.55rem}
+.accts button[aria-pressed="true"] .ic img[src$="map.png"]{filter:brightness(0) invert(1)}
 .accts.bt6 button{padding:10px 2px}
 .accts.bt6 b{font-size:.74rem;font-weight:600;white-space:nowrap}
 .accts.bt6 button{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
@@ -909,9 +912,9 @@ function setAcct(a){
   if (parsed.length){ parsed.forEach(r=>{ r.dup=isDup(r); }); renderPreview(); }
 }
 const BOARD_TABS = [
-  {id:"ctbc-4545", icon:"🏢", label:"信託", title:"Tony持股信託-中國信託"},
+  {id:"ctbc-4545", icon:"🏢", img:"icons/map.png", label:"信託", title:"Tony持股信託-中國信託"},
   {id:"cathay-us", icon:"🇺🇸", label:"複委託", title:"Tony美股-國泰複委託"},
-  {id:"ctbc-pocket", icon:"👛", label:"口袋", title:"Tony台股-口袋證券"},
+  {id:"ctbc-pocket", icon:"👛", img:"icons/ctbc.png", label:"口袋", title:"Tony台股-口袋證券"},
   {id:"fubon-sec", icon:"👨", label:"富邦", title:"Tony台股-富邦證券"},
   {id:"c-sec", icon:"🧒", label:"小C", title:"小C台股-國泰證券"},
   {id:"vault-sec", icon:"💰", label:"小金庫", title:"小金庫台股-新光證券"}];
@@ -932,7 +935,7 @@ function renderAccts(){
     const n = allTrades.filter(t=>acctOf(t)===a.id).length;
     const b = document.createElement("button"); b.type="button"; b.setAttribute("aria-pressed", a.id===acct);
     b.setAttribute("aria-label", `${a.label}（${n} 筆）`); b.title = `${a.title}・${n} 筆`;
-    const i = document.createElement("span"); i.className="ic"; i.textContent=a.icon; i.setAttribute("aria-hidden","true");
+    const i = document.createElement("span"); i.className="ic"; i.setAttribute("aria-hidden","true"); if (a.img){ const g=document.createElement("img"); g.src=a.img; g.alt=""; g.draggable=false; i.appendChild(g); } else i.textContent=a.icon;
     b.append(i); b.addEventListener("click",()=>setAcct(a.id));
     nav.appendChild(b);
   });
@@ -1559,7 +1562,7 @@ function renderBoardAccts(){
   const list = orderedTabs().filter(t=>ids.has(t.id) || allTrades.some(x=>acctOf(x)===t.id));
   if (!list.some(a=>a.id===bAcct) && list.length) bAcct=list[0].id;
   list.forEach(a=>{ const b=document.createElement("button"); b.type="button"; b.dataset.id=a.id; b.setAttribute("aria-pressed", a.id===bAcct); b.title=acctName(a.id)+"（長按可拖曳排序）";
-    const i=document.createElement("span"); i.className="ic"; i.textContent=a.icon; i.setAttribute("aria-hidden","true");
+    const i=document.createElement("span"); i.className="ic"; i.setAttribute("aria-hidden","true"); if (a.img){ const g=document.createElement("img"); g.src=a.img; g.alt=""; g.draggable=false; i.appendChild(g); } else i.textContent=a.icon;
     b.setAttribute("aria-label", a.label);
     b.append(i);
     b.addEventListener("click",e=>{ if (tabJustDragged){ e.preventDefault(); return; } bAcct=a.id; try{localStorage.setItem("board-acct",a.id);}catch(e){} renderBoard(); });
