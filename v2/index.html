@@ -2854,8 +2854,8 @@ function hGroupOf(a){
 }
 // 回傳某個歸屬（tony/c/vault）各類資產的台幣金額
 function ownerAssets(owner, rate){
-  const g = {}, warn = [];
-  const add = (k, v, acctId) => { const x = g[k] ||= {v:0, accts:[]}; x.v += v; if (!x.accts.includes(acctId)) x.accts.push(acctId); };
+  const g = {}, warn = [], byAcct = {};
+  const add = (k, v, acctId) => { const x = g[k] ||= {v:0, accts:[]}; x.v += v; if (!x.accts.includes(acctId)) x.accts.push(acctId); byAcct[acctId] = (byAcct[acctId]||0) + v; };
   acctList().filter(a=>a.owner===owner && isTradeAcct(a) && a.active!==false).forEach(a=>{
     const r = acctMV(a.id); if (!r.cost && !r.mv && !r.miss.length) return;
     if (r.miss.length) warn.push(`${acctName(a.id)} 缺報價：${r.miss.join("、")}`);
@@ -2871,7 +2871,7 @@ function ownerAssets(owner, rate){
     add(hGroupOf(a), v, a.id);
   });
   const total = Object.values(g).reduce((x,y)=>x+y.v, 0);
-  return {g, total, warn};
+  return {g, total, warn, byAcct};
 }
 const hMoney = v => (v<0?"-":"")+"$ "+fmt(Math.abs(v),0);
 const hOwnerOf = x => x.owner || "tony";
@@ -2928,10 +2928,11 @@ function renderHome(){
     const complete = me.total>0 && !me.warn.some(w=>/缺/.test(w));
     if (db && complete){
       const d = today(), id = o==="tony" ? d : `${o}_${d}`, cur = hNet.find(x=>x.id===id), key = id+":"+Math.round(me.total);
-      if ((!cur || Math.abs(cur.total-me.total)>=1) && hLastSaved[o]!==key){
+      if ((!cur || !cur.byAcct || Math.abs(cur.total-me.total)>=1) && hLastSaved[o]!==key){
         hLastSaved[o] = key;
         const parts = {}; Object.keys(me.g).forEach(k=>parts[k]=Math.round(me.g[k].v));
-        const rec = {date:d, total:Math.round(me.total), parts, rate:rate||null, updatedAt:new Date().toISOString()};
+        const byAcct = {}; Object.keys(me.byAcct||{}).forEach(k=>byAcct[k]=Math.round(me.byAcct[k]));
+        const rec = {date:d, total:Math.round(me.total), parts, byAcct, rate:rate||null, updatedAt:new Date().toISOString()};
         if (o!=="tony") rec.owner = o;
         db.collection("networth").doc(id).set(rec).catch(()=>{ hLastSaved[o]=null; });
       }
