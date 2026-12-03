@@ -3159,15 +3159,16 @@ function renderHomeTrend(box, list, now, keys, o){
   let series = allSeries.filter(k=>!hLinesOff.has(k)); if (!series.length) series = allSeries;
   const vals = []; [...pts, ...proj].forEach(p=>series.forEach(k=>{ if (typeof p[k]==="number") vals.push(p[k]); }));
   const W=360, Hh=150, L=44, Rr=8, T=10, B=20, pw=W-L-Rr, ph=Hh-T-B;
-  let lo = Math.min(0, ...vals), hi = Math.max(...vals);
-  if (hi-lo < hi*0.01){ const pad = hi*0.01; lo-=pad; hi+=pad; }
+  // Y 軸照顯示中的線的高低點自動縮放，不從 0 起（Tony 12/04：看得出差異）
+  let lo = Math.min(...vals), hi = Math.max(...vals);
+  { const span = Math.max(hi-lo, Math.abs(hi)*0.004, 1000), pad = span*0.12; lo = Math.max(0, lo-pad); hi = hi+pad; }
   const t0 = hDay(start), t1 = hDay(end);
   const X = d => L + (t1>t0 ? (hDay(d)-t0)/(t1-t0) : 0.5)*pw, Y = v => T + (1-(v-lo)/(hi-lo))*ph;
   const NS = "http://www.w3.org/2000/svg", el = (n,a)=>{ const e=document.createElementNS(NS,n); for (const k in a) e.setAttribute(k,a[k]); return e; };
   const svg = el("svg",{viewBox:`0 0 ${W} ${Hh}`, role:"img", "aria-label":"淨值走勢："+series.map(k=>k==="total"?"總淨值":H_LAB[k]).join("、")+(proj.length?"，虛線為推估":"")});
   const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
   [lo,(lo+hi)/2,hi].forEach(v=>{ const yy=Y(v); svg.appendChild(el("line",{x1:L,x2:W-Rr,y1:yy,y2:yy,stroke:css("--line"),"stroke-width":1}));
-    const t=el("text",{x:L-4,y:yy+3,"text-anchor":"end"}); t.textContent=Math.abs(v)<1 ? "0" : (v/10000).toFixed(Math.abs(v)>=1e6?0:1)+"萬"; svg.appendChild(t); });
+    const t=el("text",{x:L-4,y:yy+3,"text-anchor":"end"}); const dp = (hi-lo)/10000 >= 20 ? 0 : (hi-lo)/10000 >= 2 ? 1 : 2; t.textContent=Math.abs(v)<1 ? "0" : (v/10000).toFixed(dp)+"萬"; svg.appendChild(t); });
   if (proj.length){ const xx = X(last.d); svg.appendChild(el("line",{x1:xx,x2:xx,y1:T,y2:T+ph,stroke:css("--muted"),"stroke-width":1,"stroke-dasharray":"2 3","stroke-opacity":".6"}));
     const t = el("text",{x:Math.min(xx+3, W-Rr-24),y:T+8}); t.textContent = "推估"; svg.appendChild(t); }
   const acc = css("--fg"), col = k => k==="total" ? acc : H_LINE[k];
