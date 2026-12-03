@@ -3005,8 +3005,19 @@ if (page==="home") homeSoon();
     const ym = today().slice(0,7), dd = Number(today().slice(8,10));
     const s5 = panel("💰", "每月投入", el("span","cchip", Number(ym.slice(5))+" 月"));
     const tonyAccts = new Set((typeof acctList==="function"?acctList():[]).filter(a=>a.owner==="tony").map(a=>a.id));
-    const buys = sym => (typeof allTrades!=="undefined"?allTrades:[]).filter(t=>t.type==="buy" && t.symbol===sym && (t.date||"").startsWith(ym) && (!tonyAccts.size || tonyAccts.has(acctOf(t)))).length;
     const days = (pb, sym) => pb?.symbols?.[sym]?.dca?.days || [];
+    // Tony 2026-12-03：除了定期定額之外，當月另外買進的就是加碼。
+    // 定期定額＝有定投設定的標的、單筆金額不超過一期金額 5%（4545 信託只有定投，全部算定期定額）；其餘買進都算加碼。
+    // 範圍：當天里程碑口徑的股票帳戶（2026 不含口袋證券）；美股金額以匯率換台幣。
+    const stockIds = new Set((scopeIds(sd, today())?.stock) || [...tonyAccts]);
+    const dcaPer = sym => sym==="4545" ? Infinity : (tw?.symbols?.[sym]?.dca?.amount || us?.symbols?.[sym]?.dca?.amount || 0);
+    const monthBuys = (typeof allTrades!=="undefined"?allTrades:[]).filter(t=>t.type==="buy" && (t.date||"").startsWith(ym) && stockIds.has(acctOf(t)));
+    const isDca = t => { const per = dcaPer(t.symbol); return per>0 && (t.amount||0) <= per*1.05; };
+    const buys = sym => monthBuys.filter(t=>t.symbol===sym && isDca(t)).length;
+    const usdAcct = id => (typeof acctById==="function" ? acctById(id)?.currency : null)==="USD";
+    const extraList = monthBuys.filter(t=>!isDca(t)).map(t=>({sym:t.symbol, v:(t.amount||0)*(usdAcct(acctOf(t)) ? (rate||0) : 1)}));
+    const extraBy = {}; extraList.forEach(x=>{ extraBy[x.sym]=(extraBy[x.sym]||0)+x.v; });
+    const extraSum = extraList.reduce((a,x)=>a+x.v,0);
     const row = (name, sub, amt, n, due, total) => {
       const r = el("div","rt-mc"), ck = el("span","rt-ck");
       if (total==null){ ck.classList.add("na"); ck.textContent=""; }
@@ -3021,10 +3032,18 @@ if (page==="home") homeSoon();
     if (hd.length){ const tot = hd.reduce((a,s)=>a+days(tw,s).length,0), due = hd.reduce((a,s)=>a+days(tw,s).filter(x=>x<=dd).length,0), n = hd.reduce((a,s)=>a+buys(s),0);
       s5.append(row("高股息三檔", hd.map(s=>`${s} ${N(dca[s])}`).join("／"), N(hd.reduce((a,s)=>a+dca[s],0)), n, due, tot||null)); }
     if (dca.VT_USD!=null){ const ds=days(us,"VT"); s5.append(row("VT", "US$ "+dca.VT_USD+(ds.length?"・"+ds.join("、")+" 日":""), "US$ "+N(dca.VT_USD), buys("VT"), ds.filter(x=>x<=dd).length, ds.length||null)); }
-    if (mc.extraStock!=null) s5.append(row("加碼", "標的未定，無法自動判斷", N(mc.extraStock), 0, 0, null));
+    if (mc.extraStock!=null){
+      const r = el("div","rt-mc"), ck = el("span","rt-ck");
+      if (extraSum >= mc.extraStock){ ck.classList.add("d"); ck.textContent="✓"; }
+      const nm = el("span"); nm.append("加碼");
+      const top = Object.entries(extraBy).sort((a,b)=>b[1]-a[1]);
+      nm.append(el("small","", top.length ? "本月："+top.slice(0,4).map(([s,v])=>`${s} ${N(v)}`).join("、")+(top.length>4?" 等":"") : "本月還沒有定期定額以外的買進"));
+      const b = el("b"); b.append(N(extraSum)); b.append(el("small",""," ／"+N(mc.extraStock))); b.querySelector("small").style.cssText="color:var(--muted);font-weight:500";
+      r.append(ck, nm, b); s5.append(r);
+    }
     if (mc.cashNetSaving!=null) s5.append(row("現金淨存", "無法自動判斷", N(mc.cashNetSaving), 0, 0, null));
     const sum = Object.entries(dca).reduce((a,[k,v])=>a+(k==="VT_USD"?(rate?v*rate:0):v),0) + (mc.extraStock||0) + (mc.cashNetSaving||0);
-    s5.append(el("div","rt-note", `每月合計約 ${M(sum)}${rate?"（VT 以匯率 "+rate.toFixed(2)+" 換算）":""}。圓圈打勾＝到今天該買的次數都已在交易紀錄裡。`));
+    s5.append(el("div","rt-note", `每月合計約 ${M(sum)}${rate?"（VT 以匯率 "+rate.toFixed(2)+" 換算）":""}。圓圈打勾＝到今天該買的次數都已在交易紀錄裡；加碼＝本月定期定額以外的買進合計。`));
     pg.appendChild(s5);
 
     // ⑥ 65 歲配置
