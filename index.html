@@ -29,6 +29,100 @@ document.addEventListener("DOMContentLoaded",()=>{
   set();
 });
 </script>
+<style id="trade-tk">
+/* ==== 交易頁「票據」版面（2026-12-03 Tony 選定樣稿）：買賣大開關、代號大字、三行數字、整排儲存、精簡紀錄、左下浮動返回 ==== */
+#pg-trade{--t-soft:var(--accent-soft,#e9ecea);--t-tray:var(--tray,color-mix(in srgb,var(--fg) 8%,var(--bg)));--t-hero:var(--font-hero,var(--font-num));--t-on:var(--on-color,#fff);padding-bottom:76px}
+#form.tk [hidden]{display:none!important}
+#form.tk{display:block}
+#pg-trade #formTitle{margin:0 0 10px;font-size:.86rem;color:var(--warn);letter-spacing:.06em}
+#form.tk .seg{display:block;margin:0}
+#form.tk .seg .side{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;border-radius:13px;background:var(--t-tray)}
+#form.tk .seg .side button{padding:10px 0;border:0;border-radius:10px;background:transparent;color:var(--muted);font-size:1.05rem;font-weight:700;letter-spacing:.2em;text-indent:.2em}
+#form.tk .seg .side button[aria-pressed="true"][data-t="buy"]{background:var(--buy);color:var(--t-on)}
+#form.tk .seg .side button[aria-pressed="true"][data-t="sell"]{background:var(--sell);color:var(--t-on)}
+#form.tk .seg .more{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:8px}
+#form.tk .seg .more button{padding:5px 0;border:1px solid var(--line);border-radius:99px;background:transparent;color:var(--muted);font-size:.86rem;font-weight:500}
+#form.tk .seg .more button[aria-pressed="true"]{color:var(--t-on);font-weight:700}
+#form.tk .seg .more button[aria-pressed="true"][data-t="div"]{background:var(--div);border-color:var(--div)}
+#form.tk .seg .more button[aria-pressed="true"][data-t="sdiv"]{background:var(--sdiv);border-color:var(--sdiv)}
+#form.tk .seg .more button[aria-pressed="true"][data-t="split"],#form.tk .seg .more button[aria-pressed="true"][data-t="merge"]{background:var(--fg);border-color:var(--fg);color:var(--bg)}
+#form.tk .symrow{display:flex;align-items:flex-end;justify-content:space-between;gap:10px;margin-top:14px;padding-bottom:11px;border-bottom:1px solid var(--line)}
+#form.tk .symbox{min-width:0;flex:1}
+#form.tk .symcode{position:relative;display:inline-flex;align-items:center;gap:6px;max-width:100%;font:600 1.75rem/1.1 var(--t-hero);color:var(--fg)}
+#form.tk .symcode.new{font-family:inherit;font-size:.9rem;line-height:1.2;color:var(--muted);padding:3px 10px;border:1px solid var(--line);border-radius:99px;margin-bottom:6px}
+#form.tk .symcode .chev{font-size:.75rem;color:var(--muted);font-family:system-ui}
+#form.tk .symcode select{position:absolute;inset:-6px -8px;width:auto;height:auto;min-height:0!important;opacity:0!important;margin:0;padding:0;border:0;font-size:16px;cursor:pointer}
+#form.tk #f-sym{display:block;width:100%;margin:0;padding:2px 0;border:0;border-bottom:2px solid var(--fg);border-radius:0;background:transparent;color:var(--fg);font:600 1.6rem/1.2 var(--t-hero);outline:0}
+#form.tk .symnm{font-size:.86rem;color:var(--muted);margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#form.tk .symnm:empty{display:none}
+#form.tk .datepill{position:relative;display:block;flex:none;margin:0;padding:6px 10px;border-radius:10px;background:var(--t-soft);color:var(--fg);font-size:.9rem;font-weight:500;white-space:nowrap}
+#form.tk .datepill small{color:var(--muted);margin-left:4px;font-size:.78rem}
+#form.tk .datepill input{position:absolute;inset:0;width:100%;height:100%!important;min-height:0!important;opacity:0!important;-webkit-appearance:none;appearance:none;overflow:hidden;margin:0;padding:0;border:0;font-size:16px}
+#form.tk .datepill input::-webkit-calendar-picker-indicator{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+#form.tk .have{display:flex;justify-content:space-between;gap:8px;font-size:.8rem;color:var(--muted);padding:8px 0 2px;white-space:nowrap}
+#form.tk .have b{color:var(--fg);font-weight:600}
+#form.tk .trio{display:block}
+#form.tk .trio label{display:flex;flex-direction:row;align-items:baseline;gap:6px;margin:0;padding:10px 0;border-bottom:1px dashed var(--line);font-size:.95rem;color:var(--muted)}
+#form.tk .trio label > span{flex:none;overflow:visible}
+#form.tk .trio label input{flex:1;min-width:0;width:auto;height:auto;min-height:0;margin:0;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;outline:0;text-align:right;color:var(--fg);font:500 1.7rem/1.1 var(--t-hero);font-variant-numeric:tabular-nums;-moz-appearance:textfield;appearance:textfield}
+#form.tk .trio label input::-webkit-outer-spin-button,#form.tk .trio label input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+#form.tk .trio label input::placeholder{color:color-mix(in srgb,var(--muted) 45%,transparent)}
+#form.tk .trio label .u{font-style:normal;font-size:.8rem;color:var(--muted);flex:none}
+#form.tk .trio label:focus-within{border-bottom:2px solid var(--fg);padding-bottom:9px}
+#form.tk .trio label:focus-within > span{color:var(--fg);font-weight:700}
+#form.tk .trio label:has(input.calc) input{color:var(--muted);border:0}
+#form.tk .trio label:has(input.calc) > span::after{content:"自動計算";margin-left:6px;padding:0 5px;border:1px solid var(--line);border-radius:5px;font-size:.68rem;font-weight:400;color:var(--muted);vertical-align:2px}
+#form.tk .trio label:last-of-type{border-bottom:0}
+#form.tk .trio label:last-of-type:focus-within{border-bottom:2px solid var(--fg)}
+#form.tk .trio label:last-of-type > span{color:var(--fg);font-weight:700}
+#form.tk .trio label:last-of-type input{font-size:2.05rem;font-weight:600}
+#form.tk .trio .hint{display:none}
+#form.tk .quick{display:flex;gap:6px;justify-content:flex-end;padding:8px 0;border-bottom:1px dashed var(--line)}
+#form.tk .quick button{font:inherit;font-size:.8rem;padding:4px 11px;border:0;border-radius:99px;background:var(--t-soft);color:var(--fg)}
+#form.tk .ratiorow{display:block;margin:0;padding:12px 0 4px;font-size:.9rem;color:var(--muted)}
+#form.tk .ratiorow .ratio{margin-top:6px}
+#form.tk .ratiorow .ratio span{white-space:nowrap}
+#form.tk .ratiorow .hint{display:block;margin-top:6px;font-size:.78rem}
+#form.tk .actions{display:block;margin-top:8px}
+#form.tk #submitBtn{display:block;width:100%;padding:13px 0;border:0;border-radius:14px;font-size:1.08rem;font-weight:800;letter-spacing:.12em;text-indent:.12em;color:var(--t-on);background:var(--fg)}
+#form.tk #submitBtn[data-t="buy"]{background:var(--buy)}
+#form.tk #submitBtn[data-t="sell"]{background:var(--sell)}
+#form.tk #submitBtn[data-t="div"]{background:var(--div)}
+#form.tk #submitBtn[data-t="sdiv"]{background:var(--sdiv)}
+#form.tk #submitBtn[data-t="split"],#form.tk #submitBtn[data-t="merge"]{background:var(--fg);color:var(--bg)}
+#form.tk #submitBtn.off{background:var(--t-soft);color:var(--muted);font-weight:700;letter-spacing:.06em;text-indent:.06em}
+#form.tk #cancelEdit{display:block;width:100%;margin-top:8px}
+#pg-trade .fabback{position:fixed;left:16px;bottom:calc(18px + env(safe-area-inset-bottom,0px));z-index:8;display:flex;align-items:center;gap:4px;margin:0;padding:10px 18px 10px 12px;border-radius:99px;font:inherit;font-size:1rem;font-weight:700;color:var(--fg);
+  background:color-mix(in srgb,var(--panel) 55%,transparent);-webkit-backdrop-filter:blur(14px) saturate(1.6);backdrop-filter:blur(14px) saturate(1.6);border:1px solid color-mix(in srgb,var(--fg) 18%,transparent);box-shadow:0 6px 18px -6px rgba(0,0,0,.45);cursor:pointer}
+#pg-trade .fabback span{font-size:1.3rem;line-height:1;margin-top:-3px}
+/* 交易紀錄 */
+#pg-trade .ledger-head{flex-wrap:nowrap;margin-bottom:2px}
+#pg-trade #ledgerTitle{font-size:.86rem;color:var(--muted);font-weight:600;letter-spacing:.06em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#pg-trade .ledger-head .flagonly{flex:none;gap:0;margin:0;padding:4px 10px;border:1px solid var(--line);border-radius:99px;font-size:.8rem;color:var(--muted);cursor:pointer}
+#pg-trade .ledger-head .flagonly input{position:absolute;opacity:0;width:0;height:0;margin:0}
+#pg-trade .ledger-head .flagonly:has(input:checked){background:var(--warn-bg);border-color:var(--warn);color:var(--warn);font-weight:700}
+#pg-trade #list .mo{font-size:.74rem;color:var(--muted);letter-spacing:.1em;padding:10px 0 4px}
+#pg-trade #list .tx{border-top:1px solid var(--line)}
+#pg-trade #list .txrow{display:grid;grid-template-columns:44px 24px minmax(0,1fr) auto;align-items:center;gap:8px;width:100%;margin:0;padding:10px 0;border:0;border-radius:0;background:transparent;color:var(--fg);font:inherit;text-align:left;cursor:pointer}
+#pg-trade #list .txrow .d{font-size:.84rem;color:var(--muted)}
+#pg-trade #list .txrow .k{width:24px;height:24px;border-radius:7px;display:grid;place-items:center;font-size:.78rem;font-weight:800;color:var(--t-on);background:var(--muted)}
+#pg-trade #list .txrow .k.buy{background:var(--buy)} #pg-trade #list .txrow .k.sell{background:var(--sell)}
+#pg-trade #list .txrow .k.div{background:var(--div)} #pg-trade #list .txrow .k.sdiv{background:var(--sdiv)}
+#pg-trade #list .txrow .k.split,#pg-trade #list .txrow .k.merge{background:var(--fg);color:var(--bg)}
+#pg-trade #list .txrow .q{font-size:.95rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#pg-trade #list .txrow .q small{color:var(--muted);font-size:.84rem}
+#pg-trade #list .txrow .q .dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--warn);margin-left:6px;vertical-align:2px}
+#pg-trade #list .txrow .a{font:500 1.1rem/1 var(--t-hero);font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
+#pg-trade #list .txrow .a small{font-size:.74rem;color:var(--muted);margin-left:2px;font-family:var(--font-ui,inherit)}
+#pg-trade #list .tx.open{background:var(--t-soft);margin:0 -10px;padding:0 10px 10px;border-radius:12px;border-top-color:transparent}
+#pg-trade #list .tx.open + .tx{border-top-color:transparent}
+#pg-trade #list .tx .note{font-size:.8rem;color:var(--muted);padding:0 0 8px}
+#pg-trade #list .tx .note.flag{color:var(--warn)}
+#pg-trade #list .tx .ops{display:flex;gap:8px;align-items:center}
+#pg-trade #list .tx .ops .btn{flex:1;margin:0;padding:8px 0;border-radius:10px;background:var(--panel);font-size:.9rem;font-weight:600}
+#pg-trade #list .tx .ops .btn[data-a="del"],#pg-trade #list .tx .ops .btn[data-a="del-yes"]{color:var(--buy)}
+#pg-trade #list .tx .ops .ask{font-size:.8rem;color:var(--buy);white-space:nowrap}
+</style>
 </head><body>
 <title>Tony 財務總部</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -795,38 +889,48 @@ section:has(> #hold){display:none!important}
 
   <section class="panel" aria-labelledby="formTitle">
     <h2 id="formTitle">新增交易</h2>
-    <form id="form" autocomplete="off">
+    <form id="form" class="tk" autocomplete="off">
       <div class="seg" role="group" aria-label="交易類型">
-        <button type="button" data-t="buy" aria-pressed="true">買進</button>
-        <button type="button" data-t="sell" aria-pressed="false">賣出</button>
-        <button type="button" data-t="div" aria-pressed="false">股息</button>
-        <button type="button" data-t="sdiv" aria-pressed="false">股利</button>
-        <button type="button" data-t="split" aria-pressed="false">分割</button>
-        <button type="button" data-t="merge" aria-pressed="false">合併</button>
-      </div>
-      <div class="grid">
-        <label>日期<input id="f-date" type="date" required></label>
-        <label>代號<select id="f-symSel" aria-label="選擇代號"></select><input id="f-sym" required placeholder="輸入新代號" style="text-transform:uppercase;margin-top:6px" hidden></label>
-        <div class="trio full">
-          <label data-for="trade"><span id="sharesLabel">股數</span><input id="f-shares" class="num" type="number" step="any" min="0" inputmode="decimal"></label>
-          <label data-for="money"><span id="amtLabel">收付金額</span><input id="f-amt" class="num" type="number" step="any" min="0" inputmode="decimal"></label>
-          <label data-for="trade"><span id="priceLabel">價格</span><input id="f-price" class="num" type="number" step="any" min="0" inputmode="decimal"></label>
-          <span class="hint" id="priceHint"></span>
+        <div class="side">
+          <button type="button" data-t="buy" aria-pressed="true">買進</button>
+          <button type="button" data-t="sell" aria-pressed="false">賣出</button>
         </div>
-        <label class="full" data-for="ratio"><span id="ratioLabel">比例</span>
-          <span class="ratio"><input id="f-rfrom" class="num" type="number" step="any" min="0" inputmode="decimal" aria-label="原股數"><span>股 →</span><input id="f-rto" class="num" type="number" step="any" min="0" inputmode="decimal" aria-label="新股數"><span>股</span></span>
-          <span class="hint" id="ratioHint"></span></label>
-        <label class="full" hidden>備註<input id="f-note" placeholder="選填"></label>
+        <div class="more">
+          <button type="button" data-t="div" aria-pressed="false">股息</button>
+          <button type="button" data-t="sdiv" aria-pressed="false">股利</button>
+          <button type="button" data-t="split" aria-pressed="false">分割</button>
+          <button type="button" data-t="merge" aria-pressed="false">合併</button>
+        </div>
       </div>
+      <div class="symrow">
+        <div class="symbox">
+          <div class="symcode"><span id="symCode" class="num"></span><span class="chev" aria-hidden="true">▾</span><select id="f-symSel" aria-label="選擇代號"></select></div>
+          <input id="f-sym" required placeholder="輸入新代號" style="text-transform:uppercase" hidden>
+          <div class="symnm" id="symNm"></div>
+        </div>
+        <label class="datepill"><span id="dateTxt" class="num"></span><input id="f-date" type="date" required aria-label="日期" data-dfmt="1"></label>
+      </div>
+      <div class="have num" id="haveLine"></div>
+      <div class="trio">
+        <label data-for="trade"><span id="sharesLabel">股數</span><input id="f-shares" class="num" type="number" step="any" min="0" inputmode="decimal" placeholder="0"><i class="u">股</i></label>
+        <div class="quick" id="sellQuick" hidden></div>
+        <label data-for="money"><span id="amtLabel">收付金額</span><input id="f-amt" class="num" type="number" step="any" min="0" inputmode="decimal" placeholder="0"><i class="u" id="amtUnit">元</i></label>
+        <label data-for="trade"><span id="priceLabel">價格</span><input id="f-price" class="num" type="number" step="any" min="0" inputmode="decimal" placeholder="—"></label>
+        <span class="hint" id="priceHint"></span>
+      </div>
+      <label class="ratiorow" data-for="ratio"><span id="ratioLabel">比例</span>
+        <span class="ratio"><input id="f-rfrom" class="num" type="number" step="any" min="0" inputmode="decimal" aria-label="原股數"><span>股 →</span><input id="f-rto" class="num" type="number" step="any" min="0" inputmode="decimal" aria-label="新股數"><span>股</span></span>
+        <span class="hint" id="ratioHint"></span></label>
+      <label hidden>備註<input id="f-note" placeholder="選填"></label>
       <datalist id="syms"></datalist>
       <div class="actions">
         <button class="btn primary" type="submit" id="submitBtn">儲存</button>
         <button class="btn" type="button" id="cancelEdit" hidden>取消編輯</button>
-        <button class="btn" type="button" id="backToday">返回</button>
       </div>
       <div class="msg" id="msg" role="status"></div>
     </form>
   </section>
+  <button class="fabback" type="button" id="backToday" aria-label="返回今日損益"><span aria-hidden="true">‹</span>返回</button>
 
   <section class="panel" aria-labelledby="shotTitle" id="shotPanel" hidden>
     <h2 id="shotTitle">截圖匯入</h2>
@@ -857,7 +961,7 @@ section:has(> #hold){display:none!important}
   <section class="panel" aria-labelledby="ledgerTitle">
     <div class="ledger-head">
       <h2 id="ledgerTitle" style="margin:0">交易紀錄</h2>
-      <label class="flagonly"><input type="checkbox" id="onlyFlag">只看待確認</label>
+      <label class="flagonly"><input type="checkbox" id="onlyFlag"><span id="flagTxt">待確認</span></label>
     </div>
     <div class="list" id="list"><div class="empty">正在讀取交易紀錄。還沒有資料時，從上方表單新增第一筆。</div></div>
   </section>
@@ -956,7 +1060,7 @@ function setType(t){
   document.querySelectorAll("[data-for]").forEach(el=>{ el.hidden = !SHOW[t][el.dataset.for]; });
   $("sharesLabel").textContent = t==="div" ? "持有股數" : t==="sdiv" ? "配發股數" : "股數";
   const auto = !!SHOW[t].money;
-  $("priceLabel").textContent = t==="div" ? "每股股息" : t==="sdiv" ? "參考價（選填）" : "價格";
+  $("priceLabel").textContent = t==="div" ? "每股股息" : t==="sdiv" ? "參考價（選填）" : "成交價";
   $("amtLabel").textContent = t==="buy" ? "實際付出金額" : "實際入帳金額";
   calcHint();
   $("ratioLabel").textContent = t==="split" ? "分割比例（例：1 股 → 10 股）" : "合併比例（例：10 股 → 1 股）";
@@ -970,6 +1074,7 @@ function ratioHint(){
     const ns = h.shares*to/f;
     $("ratioHint").textContent = `${s} 持股 ${fmtSh(h.shares)} → ${fmtSh(ns)} 股，均價 ${fmt(h.cost/h.shares)} → ${fmt(h.cost/ns)}，總成本不變`;
   } else $("ratioHint").textContent = "持股數依比例調整，總成本不變、均價跟著變";
+  refreshTicket();
 }
 // Any two of shares / price / amount → the third. amount = shares × price (price includes fee, same as 存股筆記).
 const TRIO = ["f-shares","f-price","f-amt"];
@@ -979,6 +1084,7 @@ function calcTarget(){ return TRIO.find(f=>!recent.includes(f)); }
 function calcHint(){
   TRIO.forEach(f=>$(f).classList.toggle("calc", SHOW[type].money && f===calcTarget()));
   $("priceHint").textContent = SHOW[type].money ? `任填兩欄，自動算出「${TRIO_NAME[calcTarget()]}」（金額 = 股數 × 價格，價格含手續費，跟存股筆記算法相同）` : "";
+  refreshTicket();
 }
 function autoPrice(){
   if (!SHOW[type].money) return;
@@ -1027,6 +1133,47 @@ function resetForm(){
   ratioHint();
 }
 $("cancelEdit").addEventListener("click",()=>{resetForm(); say("");});
+// 票據版面：代號大字、日期標籤、持有/均價/現價、賣出快捷、儲存鈕文字與顏色、待確認筆數
+function refreshTicket(){
+  if (!$("symCode")) return;
+  const s = $("f-sym").value.trim().toUpperCase();
+  $("symCode").textContent = newSym ? "＋ 新建倉" : (s || "—");
+  $("symCode").parentNode.classList.toggle("new", !!newSym);
+  $("symNm").textContent = symName(s);
+  const d = $("f-date").value, td = today();
+  $("dateTxt").innerHTML = d ? `${esc(d.slice(5).replace("-","/"))}${d===td ? "<small>今天</small>" : d.slice(0,4)!==td.slice(0,4) ? `<small>${esc(d.slice(0,4))}</small>` : ""}` : "選日期";
+  const H = editingId ? holdingsExcluding(editingId) : holdings(), h = H[s], have = h && h.shares>1e-9 ? h.shares : 0;
+  let lc = null; try { lc = lastClose(s); } catch(e){}
+  const px = lc && lc.close>0 ? `現價 <b>${fmt(lc.close)}</b>` : "";
+  $("haveLine").innerHTML = !s ? "" : have ? `<span>目前持有 <b>${fmtSh(have)}</b> 股</span><span>均價 <b>${fmt(h.cost/have)}</b>${px?"　"+px:""}</span>` : `<span>目前沒有持股</span><span>${px}</span>`;
+  const q = $("sellQuick"); q.hidden = !(type==="sell" && have>0); q.textContent = "";
+  if (!q.hidden) [["1/4",.25],["一半",.5],[`全部 ${fmtSh(have)}`,1]].forEach(([lab,f])=>{
+    const b = document.createElement("button"); b.type = "button"; b.textContent = lab;
+    b.addEventListener("click",()=>{ const v = f===1 ? have : isUS() ? have*f : Math.floor(have*f); $("f-shares").value = +(+v).toFixed(5); touched("f-shares"); });
+    q.appendChild(b); });
+  $("amtUnit").textContent = isUS() ? "USD" : "元";
+  const money = !!SHOW[type].money, ok = money ? (num("f-shares")>0 && num("f-price")>0 && num("f-amt")>0) : type==="sdiv" ? num("f-shares")>0 : (num("f-rfrom")>0 && num("f-rto")>0);
+  const sb = $("submitBtn"), verb = editingId ? "更新" : "儲存";
+  sb.dataset.t = type; sb.classList.toggle("off", !ok);
+  sb.textContent = ok ? verb + (TYPE_NAME[type]||"") : money ? `任填兩格就能${verb}` : type==="sdiv" ? `填配發股數就能${verb}` : `填好比例就能${verb}`;
+  $("formTitle").hidden = !editingId;
+  const nf = trades.filter(t=>(!filterSym||t.symbol===filterSym)&&t.check).length;
+  $("flagTxt").textContent = `待確認 ${nf}`; $("flagTxt").parentNode.hidden = !nf && !$("onlyFlag").checked;
+}
+["input","change"].forEach(ev=>{ $("f-date").addEventListener(ev,refreshTicket); $("f-sym").addEventListener(ev,refreshTicket); });
+const TYPE_CH = {buy:"買", sell:"賣", div:"息", sdiv:"利", split:"割", merge:"併"};
+let openTx = null;
+function detailShort(t){
+  if (t.type==="split"||t.type==="merge") return `${fmtSh(t.ratioFrom)} 股 → ${fmtSh(t.ratioTo)} 股`;
+  if (t.type==="sdiv") return `配發 ${fmtSh(t.shares)} 股`;
+  return `${fmtSh(t.shares)} 股 <small>× ${t.type==="div"?"息 ":""}${fmt(t.price)}</small>`;
+}
+function amtShort(t){
+  if (t.type==="buy") return fmtAmt(t.amount);
+  if (t.type==="sell"||t.type==="div") return "+"+fmtAmt(t.amount);
+  if (t.type==="sdiv") return `+${fmtSh(t.shares)}<small>股</small>`;
+  return `×${fmtSh(t.ratioTo/t.ratioFrom)}`;
+}
 function say(t,err){ const m=$("msg"); m.textContent=t; m.className="msg"+(err?" err":""); }
 
 function holdingsExcluding(id){ return holdings(trades.filter(t=>t.id!==id)); }
@@ -1127,21 +1274,24 @@ function render(){
   renderAccts();
   $("holdTitle").textContent = `${acctName(acct)}・持股彙總`;
   $("formTitle").textContent = editingId ? `編輯交易・${acctName(acct)}` : `新增交易・${acctName(acct)}`;
-  $("ledgerTitle").textContent = "交易紀錄" + (filterSym?`・${filterSym}`:"") + `（${rows.length} 筆）`;
+  $("ledgerTitle").textContent = (filterSym?`${filterSym}　`:"") + `交易紀錄 ${rows.length} 筆`;
+  refreshTicket();
   const list=$("list"); list.textContent="";
   if (!rows.length){ list.innerHTML=`<div class="empty">${trades.length?"沒有符合條件的紀錄。":"還沒有交易紀錄，從上方表單新增第一筆。"}</div>`; return; }
+  let mo = "";
   rows.forEach(t=>{
-    const d=document.createElement("div"); d.className="item";
-    const confirming = pendingDelete===t.id;
+    const m = t.date.slice(0,7);
+    if (m!==mo){ mo = m; const hd = document.createElement("div"); hd.className = "mo num"; hd.textContent = `${m.slice(0,4)} 年 ${+m.slice(5)} 月`; list.appendChild(hd); }
+    const confirming = pendingDelete===t.id, open = confirming || openTx===t.id;
     const cls = TYPE_NAME[t.type] ? t.type : "";
-    d.innerHTML = `<span class="tag ${cls}">${TYPE_NAME[t.type]||esc(t.type)}</span>
-      <div class="top"><span class="num">${esc(t.date)}</span><b>${esc(t.symbol)}</b></div>
-      <div class="amt num">${amtCell(t)}</div>
-      <div class="mid num">${detail(t)}</div>
-      ${t.note?`<div class="flag" style="${t.check?"":"background:transparent;color:var(--muted);padding:0"}">${esc(t.note)}</div>`:""}
+    const d = document.createElement("div"); d.className = "tx" + (open ? " open" : "");
+    d.innerHTML = `<button type="button" class="txrow" aria-expanded="${open}"><span class="d num">${esc(t.date.slice(5).replace("-","/"))}</span><span class="k ${cls}">${TYPE_CH[t.type]||"?"}</span>
+      <span class="q num">${filterSym?"":`<b>${esc(t.symbol)}</b> `}${detailShort(t)}${t.check?`<i class="dot"></i>`:""}</span><span class="a">${amtShort(t)}</span></button>` + (open ? `
+      ${t.note?`<div class="note${t.check?" flag":""}">${esc(t.note)}</div>`:""}
       <div class="ops">${confirming
-        ? `<span style="font-size:.8rem;color:var(--buy);align-self:center">確定刪除這筆？</span><button class="btn small danger" data-a="del-yes">刪除</button><button class="btn small" data-a="del-no">保留</button>`
-        : `${t.check?`<button class="btn small" data-a="ok">標記已確認</button>`:""}<button class="btn small" data-a="edit">編輯</button><button class="btn small" data-a="del">刪除</button>`}</div>`;
+        ? `<span class="ask">確定刪除這筆？</span><button class="btn small danger" data-a="del-yes">刪除</button><button class="btn small" data-a="del-no">保留</button>`
+        : `${t.check?`<button class="btn small" data-a="ok">標記已確認</button>`:""}<button class="btn small" data-a="edit">編輯</button><button class="btn small" data-a="del">刪除</button>`}</div>` : "");
+    d.querySelector(".txrow").addEventListener("click",()=>{ openTx = open ? null : t.id; pendingDelete = null; render(); });
     d.querySelectorAll("button[data-a]").forEach(b=>b.addEventListener("click",()=>act(b.dataset.a,t)));
     list.appendChild(d);
   });
@@ -1157,7 +1307,7 @@ async function act(a,t){
       $("f-shares").value=t.shares||""; $("f-price").value=t.price||""; $("f-amt").value=t.amount||"";
       $("f-rfrom").value=t.ratioFrom||""; $("f-rto").value=t.ratioTo||""; $("f-note").value=t.note||"";
       ratioHint();
-      $("submitBtn").textContent="更新"; $("cancelEdit").hidden=false; $("formTitle").textContent=`編輯交易・${acctName(acct)}`;
+      $("cancelEdit").hidden=false; $("formTitle").textContent=`編輯交易・${acctName(acct)}`; openTx=null; refreshTicket(); render();
       say(""); $("form").scrollIntoView({behavior:"smooth",block:"start"}); return;
     }
     if (a==="del"){ pendingDelete=t.id; render(); return; }
