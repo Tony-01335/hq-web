@@ -2223,12 +2223,15 @@ function renderDist(priced, totMV, rr, usd, unreal){
     const f=t.v/totMV, len=f*C, vis=Math.max(len-gap,1), shade = n>1 ? 1-0.84*i/(n-1) : 1;
     const a0=(off+len/2-vis/2)/C*2*Math.PI - Math.PI/2, a1=a0+vis/C*2*Math.PI;
     const c=el("path",{d:seg(a0, n>1?a1:a0+2*Math.PI-0.0001)});
-    c.style.fill=`color-mix(in srgb,var(--fg) ${Math.round(shade*100)}%,var(--panel))`; g.appendChild(c);
+    // 配色 C（Tony 2026-12-04 選定）：最大一塊維持墨色，其餘帶素色
+    const RING=["#587086","#879a78","#c18c5c","#c9a4a1","#dbcba0","#a8a297","#cfcabd"], rc = i ? RING[(i-1)%RING.length] : null;
+    const rl = rc ? (n=>(0.299*(n>>16)+0.587*((n>>8)&255)+0.114*(n&255))/255)(parseInt(rc.slice(1),16)) : 0;
+    c.style.fill = rc || "var(--fg)"; g.appendChild(c);
     const mid=(off+len/2)/C*2*Math.PI - Math.PI/2; off+=len;
     const name=showNames ? symLabel(t.k).slice(0,6) : t.k, pct=Math.round(f*100)+"%";
     if (len>=36){
       // 字不縮小：超出環段就讓它超出，外緣描一圈跟環段同色的邊，壓到背景也看得清楚（Tony 2026-12-03）
-      const x=cx+rm*Math.cos(mid), y=cy+rm*Math.sin(mid), col = shade>=0.5 ? "var(--panel)" : "var(--fg)";
+      const x=cx+rm*Math.cos(mid), y=cy+rm*Math.sin(mid), col = !rc ? "var(--panel)" : rl<0.62 ? "#fffdf9" : "#1b1a17";
       const t1=el("text",{x,y:y-3,"text-anchor":"middle","class":"dl1"+(showNames?" nm":"")}); t1.textContent=name; t1.style.fill=col; t1.style.stroke=c.style.fill;
       const t2=el("text",{x,y:y+16,"text-anchor":"middle","class":"dl2"}); t2.textContent=pct; t2.style.fill=col; t2.style.stroke=c.style.fill;
       labs.append(t1,t2);
