@@ -702,6 +702,10 @@ section:has(> #hold){display:none!important}
 .hm-tt{font-size:.8rem;font-weight:600;color:var(--muted);margin-bottom:2px}
 .hm-trend svg{display:block;width:100%;height:auto}
 .hm-trend text{fill:var(--muted);font-size:10px;font-family:var(--font-num)}
+.hm-lg{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 12px;font-size:.75rem;color:var(--muted);margin-top:4px}
+.hm-lg span{display:inline-flex;align-items:center;gap:4px}
+.hm-lg i{width:12px;height:2px;border-radius:1px}
+.hm-lg i.tot{height:3px}
 #pg-home .own-c .sh .cchip,#pg-home .own-vault .sh .cchip{letter-spacing:0}
 #bSum b{white-space:nowrap}
 .bsum b .pc{font-style:normal;font-size:.68em;font-weight:600;white-space:nowrap}
@@ -3071,34 +3075,51 @@ function renderHome(){
     }
     const tw = hEl("div", "hm-trend");
     tw.appendChild(hEl("div", "hm-tt", "淨值走勢"));
-    renderHomeTrend(tw, mine, complete ? me.total : null);
+    renderHomeTrend(tw, mine, complete ? me : null, o==="tony" ? ["stock","cash","pension"] : ["stock","cash"]);
     sec.appendChild(tw);
     if (o===hSel){ try { sec.appendChild(homeToday(o)); } catch(e){ console.error(e); } if (hSwipe){ sec.classList.add(hSwipe); hSwipe=null; } page_.appendChild(sec);
       const dots = hEl("div", "hm-dots"); dots.setAttribute("aria-hidden","true"); H_OWNERS.forEach(x=>{ const d=hEl("i"); if (x.o===o) d.className="on"; dots.appendChild(d); }); page_.appendChild(dots); }
   });
 }
-function renderHomeTrend(box, list, nowTotal){
-  const map = {}; list.forEach(x=>{ map[x.date]=x.total; });
-  if (nowTotal) map[today()] = nowTotal;
-  const pts = Object.keys(map).sort().slice(-180).map(d=>({d, v:map[d]}));
+// 淨值走勢：總淨值＋各分組各一條線（Tony：股票、現金、勞退、總淨值四條；小C/小金庫：股票、現金、總淨值）（2026-12-04）
+// 線色：總淨值用墨色，其餘取圓環配色（墨色深淺在細線上分不出來）
+const H_LINE = {stock:"#587086", cash:"#c18c5c", pension:"#879a78"};
+function hPartsOf(x){
+  const p = x.parts || {}, r = {total:x.total};
+  if (p.stock!=null || p.us!=null || p.tw!=null || p.trust!=null) r.stock = p.stock!=null ? p.stock : (p.us||0)+(p.tw||0)+(p.trust||0);
+  if (p.cash!=null || p.fx!=null) r.cash = (p.cash||0)+(p.fx||0);
+  if (p.pension!=null) r.pension = p.pension;
+  return r;
+}
+function renderHomeTrend(box, list, now, keys){
+  const map = {}; list.forEach(x=>{ map[x.date]=hPartsOf(x); });
+  if (now){ const r = {total:now.total}; keys.forEach(k=>{ r[k] = now.g[k] ? now.g[k].v : 0; }); map[today()] = r; }
+  const pts = Object.keys(map).sort().slice(-180).map(d=>({d, ...map[d]}));
   if (pts.length<2){ box.appendChild(hEl("div", "hm-empty", "每天打開總覽會記一筆淨值，累積兩天以上就會畫出走勢。")); return; }
-  const W=360, Hh=140, L=44, R=8, T=10, B=20, pw=W-L-R, ph=Hh-T-B;
-  let lo = Math.min(...pts.map(p=>p.v)), hi = Math.max(...pts.map(p=>p.v));
+  const series = ["total", ...keys];
+  const vals = []; pts.forEach(p=>series.forEach(k=>{ if (typeof p[k]==="number") vals.push(p[k]); }));
+  const W=360, Hh=150, L=44, R=8, T=10, B=20, pw=W-L-R, ph=Hh-T-B;
+  let lo = Math.min(0, ...vals), hi = Math.max(...vals);
   if (hi-lo < hi*0.01){ const pad = hi*0.01; lo-=pad; hi+=pad; }
   const t0 = Date.parse(pts[0].d), t1 = Date.parse(pts.at(-1).d);
   const X = d => L + (t1>t0 ? (Date.parse(d)-t0)/(t1-t0) : 0.5)*pw, Y = v => T + (1-(v-lo)/(hi-lo))*ph;
   const NS = "http://www.w3.org/2000/svg", el = (n,a)=>{ const e=document.createElementNS(NS,n); for (const k in a) e.setAttribute(k,a[k]); return e; };
-  const svg = el("svg",{viewBox:`0 0 ${W} ${Hh}`, role:"img", "aria-label":"淨值走勢"});
+  const svg = el("svg",{viewBox:`0 0 ${W} ${Hh}`, role:"img", "aria-label":"淨值走勢："+series.map(k=>k==="total"?"總淨值":H_LAB[k]).join("、")});
   const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
   [lo,(lo+hi)/2,hi].forEach(v=>{ const yy=Y(v); svg.appendChild(el("line",{x1:L,x2:W-R,y1:yy,y2:yy,stroke:css("--line"),"stroke-width":1}));
-    const t=el("text",{x:L-4,y:yy+3,"text-anchor":"end"}); t.textContent=(v/10000).toFixed(v>=1e6?0:1)+"萬"; svg.appendChild(t); });
-  const line = pts.map((p,i)=>`${i?"L":"M"}${X(p.d).toFixed(1)} ${Y(p.v).toFixed(1)}`).join("");
-  const acc = css("--accent");
-  svg.appendChild(el("path",{d:`${line}L${X(pts.at(-1).d).toFixed(1)} ${T+ph}L${X(pts[0].d).toFixed(1)} ${T+ph}Z`, fill:acc, "fill-opacity":"0.12"}));
-  svg.appendChild(el("path",{d:line, fill:"none", stroke:acc, "stroke-width":2, "stroke-linejoin":"round", "stroke-linecap":"round"}));
-  const last = pts.at(-1); svg.appendChild(el("circle",{cx:X(last.d),cy:Y(last.v),r:3.5,fill:acc}));
-  [pts[0], last].forEach((p,i)=>{ const t=el("text",{x:X(p.d),y:Hh-5,"text-anchor":i?"end":"start"}); t.textContent=p.d.slice(5).replace("-","/"); svg.appendChild(t); });
+    const t=el("text",{x:L-4,y:yy+3,"text-anchor":"end"}); t.textContent=Math.abs(v)<1 ? "0" : (v/10000).toFixed(Math.abs(v)>=1e6?0:1)+"萬"; svg.appendChild(t); });
+  const acc = css("--fg"), col = k => k==="total" ? acc : H_LINE[k];
+  series.slice().reverse().forEach(k=>{ // 總淨值最後畫，蓋在最上面
+    const ps = pts.filter(p=>typeof p[k]==="number"); if (!ps.length) return;
+    const d = ps.map((p,i)=>`${i?"L":"M"}${X(p.d).toFixed(1)} ${Y(p[k]).toFixed(1)}`).join("");
+    if (ps.length>1) svg.appendChild(el("path",{d, fill:"none", stroke:col(k), "stroke-width":k==="total"?2.5:1.6, "stroke-linejoin":"round", "stroke-linecap":"round"}));
+    const lp = ps.at(-1); svg.appendChild(el("circle",{cx:X(lp.d),cy:Y(lp[k]),r:k==="total"?3.5:2.5,fill:col(k)}));
+  });
+  [pts[0], pts.at(-1)].forEach((p,i)=>{ const t=el("text",{x:X(p.d),y:Hh-5,"text-anchor":i?"end":"start"}); t.textContent=p.d.slice(5).replace("-","/"); svg.appendChild(t); });
   box.appendChild(svg);
+  const lg = hEl("div", "hm-lg");
+  series.forEach(k=>{ const s = hEl("span"), i = hEl("i"); i.style.background = col(k); if (k==="total") i.className="tot"; s.append(i, k==="total"?"總淨值":H_LAB[k]); lg.appendChild(s); });
+  box.appendChild(lg);
 }
 // 其他分頁的資料一更新（交易、帳戶、報價都會呼叫 renderBoard），總覽跟著重算
 { const _rb = renderBoard; renderBoard = function(){ const r = _rb.apply(this, arguments); homeSoon(); return r; }; }
