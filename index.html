@@ -2904,7 +2904,7 @@ showPage(page);
 let hEntries = [], hNet = [], hTimer = null;
 const hLastSaved = {};
 // Tony 2026-12-03：台股＋美股複委託＋信託 = 股票；台幣＋美金 = 現金
-const H_COLS = {stock:"var(--ink1)", cash:"var(--ink2)", pension:"var(--ink3)"};
+const H_COLS = {stock:"#587086", cash:"#c18c5c", pension:"#879a78"};   // 和走勢線同色（Tony 12/04：方塊顏色要對上線條）
 const H_LAB = {stock:"股票總和", cash:"現金總和", pension:"勞退新制"};
 const H_OWNERS = [{o:"tony", n:"Tony", icon:"👤"}, {o:"c", n:"小C", icon:"🧒"}, {o:"vault", n:"小金庫", icon:"💰"}];
 // Tony 2026-12-03：總覽跟股票頁一樣，上方三個 icon 切換 Tony／小C／小金庫
