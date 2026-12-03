@@ -1627,7 +1627,8 @@ function goTrade(sym){
   if (acct!==bAcct) setAcct(bAcct);
   if (editingId) resetForm();
   newSym=false; $("f-sym").value = sym; filterSym = sym; render(); ratioHint();
-  $("form").scrollIntoView({behavior:"smooth", block:"start"});
+  // 進交易頁一律從最上面開始：看得到分頁、帳戶圖示、帳戶名稱和整張新增交易卡（Tony 2026-12-03）
+  document.body.scrollTo({top:0}); window.scrollTo({top:0});
   say("");
 }
 // 返回：回到股票頁同一個帳戶的「今日損益」
