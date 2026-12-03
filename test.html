@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="財務總部">
+<meta name="robots" content="noindex,nofollow">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon.png">
+<title>財務總部測試</title>
+<style>
+:root{--bg:#f3f5f4;--fg:#17201c;--muted:#66736d;--card:#fff;--line:#dde3e0;--buy:#c8372d;--sell:#1f8a4c;--ok:#1f8a4c;--bad:#c8372d}
+@media (prefers-color-scheme: dark){:root{--bg:#0e1311;--fg:#e6ece9;--muted:#8e9b95;--card:#171e1b;--line:#28322e;--buy:#ff6b5e;--sell:#4cc47e;--ok:#4cc47e;--bad:#ff6b5e}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 -apple-system,"PingFang TC","Noto Sans TC",system-ui,sans-serif;
+ padding:max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(24px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
+main{max-width:520px;margin:0 auto;display:grid;gap:14px}
+h1{font-size:1.3rem;margin:0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;display:grid;gap:10px}
+.card h2{font-size:1rem;margin:0}
+p{margin:0;color:var(--muted);font-size:.92rem}
+.st{font-weight:700}
+.ok{color:var(--ok)} .bad{color:var(--bad)}
+.row{display:grid;grid-template-columns:1fr auto auto;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}
+.row:last-child{border-bottom:0}
+a.b{display:inline-block;text-decoration:none;font-weight:800;border:1.5px solid currentColor;border-radius:8px;padding:6px 14px}
+a.buy{color:var(--buy)} a.sell{color:var(--sell)}
+</style>
+</head>
+<body>
+<main>
+  <h1>財務總部測試頁</h1>
+  <section class="card">
+    <h2>測試 1：工具列</h2>
+    <p id="mode" class="st"></p>
+    <p>從 Safari 打開這頁 → 按分享 → 加入主畫面。再從主畫面圖示打開，這裡應該顯示「全螢幕模式」，上面也不會有任何工具列。</p>
+  </section>
+  <section class="card">
+    <h2>測試 2：買／賣直接開證券 APP</h2>
+    <p>每列的買或賣都會執行你建好的同名捷徑。</p>
+    <div class="row"><b>富邦（富邦e點通）</b><a class="b buy" href="shortcuts://run-shortcut?name=%E5%AF%8C%E9%82%A6e%E9%BB%9E%E9%80%9A">買</a><a class="b sell" href="shortcuts://run-shortcut?name=%E5%AF%8C%E9%82%A6e%E9%BB%9E%E9%80%9A">賣</a></div>
+    <div class="row"><b>小金庫（富貴角6號）</b><a class="b buy" href="shortcuts://run-shortcut?name=%E5%AF%8C%E8%B2%B4%E8%A7%926%E8%99%9F">買</a><a class="b sell" href="shortcuts://run-shortcut?name=%E5%AF%8C%E8%B2%B4%E8%A7%926%E8%99%9F">賣</a></div>
+    <div class="row"><b>美股（樹精靈）</b><a class="b buy" href="shortcuts://run-shortcut?name=%E6%A8%B9%E7%B2%BE%E9%9D%88">買</a><a class="b sell" href="shortcuts://run-shortcut?name=%E6%A8%B9%E7%B2%BE%E9%9D%88">賣</a></div>
+    <div class="row"><b>小C（國泰證券）</b><a class="b buy" href="shortcuts://run-shortcut?name=%E5%9C%8B%E6%B3%B0%E8%AD%89%E5%88%B8">買</a><a class="b sell" href="shortcuts://run-shortcut?name=%E5%9C%8B%E6%B3%B0%E8%AD%89%E5%88%B8">賣</a></div>
+  </section>
+</main>
+<script>
+const sa = window.navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
+const m = document.getElementById("mode");
+m.textContent = sa ? "✓ 全螢幕模式（從主畫面打開，沒有工具列）" : "目前是 Safari 瀏覽器模式（請加入主畫面後從圖示打開）";
+m.className = "st " + (sa ? "ok" : "bad");
+</script>
+</body>
+</html>
