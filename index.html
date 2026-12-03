@@ -712,7 +712,10 @@ section:has(> #hold){display:none!important}
 .hm-th .hm-tt{margin:0;white-space:nowrap}
 .hm-rg{display:flex;gap:2px;background:transparent;border-radius:8px;padding:2px}
 .hm-rg button{font:inherit;font-size:.72rem;border:0;background:none;color:var(--muted);padding:3px 5px;border-radius:6px;cursor:pointer;min-height:26px}
-.hm-rg button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink);font-weight:600}
+.hm-rg button[aria-pressed="true"],.hm-yr[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink);font-weight:600}
+.hm-yr{display:inline-flex;flex-direction:row;gap:0;margin:0;flex-shrink:0;align-items:center;white-space:nowrap;flex-wrap:nowrap;font-size:.72rem;color:var(--muted);padding:3px 5px 3px 2px;border-radius:6px;cursor:pointer;min-height:26px;box-sizing:border-box}
+.hm-yr input{width:1.4em;min-width:0;flex:none;border:0;outline:0;background:transparent;color:inherit;font:inherit;font-weight:inherit;text-align:right;padding:0;margin:0;-moz-appearance:textfield;appearance:textfield}
+.hm-yr input::-webkit-outer-spin-button,.hm-yr input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
 .hm-proj{font-size:.78rem;color:var(--muted);text-align:center;margin-top:6px;line-height:1.4}
 .hm-proj b{color:var(--fg);font-family:var(--font-num)}
 .hm-proj small{display:block;font-size:.68rem}
@@ -3094,8 +3097,11 @@ function renderHome(){
 // 線色：總淨值用墨色，其餘取圓環配色（墨色深淺在細線上分不出來）
 const H_LINE = {stock:"#587086", cash:"#c18c5c", pension:"#879a78"};
 // 區間按鈕（Tony 2026-12-04）：迄今、季、年、三年、五年。資料不夠長時，後段用虛線畫推估值
-const H_RANGES = [{k:"all", n:"迄今", m:0}, {k:"w", n:"週", m:0.25}, {k:"m", n:"月", m:1}, {k:"q", n:"季", m:3}, {k:"y", n:"年", m:12}, {k:"3y", n:"三年", m:36}, {k:"5y", n:"五年", m:60}];
+const H_RANGES = [{k:"all", n:"迄今", m:0}, {k:"w", n:"週", m:0.25}, {k:"m", n:"月", m:1}, {k:"q", n:"季", m:3}, {k:"y", n:"年", m:12}];
+// 年數可自己輸入（Tony 12/04：拿掉三年、五年，改成「□年」），存 localStorage home-years
+let hYears = 1; try { hYears = Math.min(30, Math.max(1, parseInt(localStorage.getItem("home-years"))||1)); } catch(e){}
 let hRange = "y"; try { hRange = localStorage.getItem("home-range") || "y"; } catch(e){}
+if (hRange==="3y" || hRange==="5y"){ hYears = hRange==="3y" ? 3 : 5; hRange = "y"; }
 // 點圖例開關各條線（Tony 12/04），至少留一條；存 localStorage home-lines-off
 let hLinesOff = new Set(); try { hLinesOff = new Set(JSON.parse(localStorage.getItem("home-lines-off")||"[]")); } catch(e){}
 function hPartsOf(x){
@@ -3139,14 +3145,25 @@ function hProjector(o, base){
 function renderHomeTrend(box, list, now, keys, o){
   const head = hEl("div", "hm-th"); head.appendChild(hEl("div", "hm-tt", "淨值走勢"));
   const seg = hEl("div", "hm-rg"); seg.setAttribute("role", "group"); seg.setAttribute("aria-label", "走勢區間");
-  H_RANGES.forEach(r=>{ const b = hEl("button", "", r.n); b.type = "button"; b.setAttribute("aria-pressed", r.k===hRange);
+  H_RANGES.forEach(r=>{
+    if (r.k==="y"){   // 「□年」：前面是看不出框的數字輸入格
+      const w = hEl("label", "hm-yr"); w.setAttribute("aria-pressed", r.k===hRange);
+      const inp = hEl("input"); inp.type = "number"; inp.inputMode = "numeric"; inp.min = "1"; inp.max = "30"; inp.value = String(hYears); inp.setAttribute("aria-label", "幾年");
+      const pick = ()=>{ hRange = "y"; try { localStorage.setItem("home-range", "y"); } catch(e){} };
+      inp.addEventListener("focus", ()=>{ inp.select(); if (hRange!=="y"){ pick(); w.setAttribute("aria-pressed", true); seg.querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed", false)); } });
+      inp.addEventListener("change", ()=>{ const n = Math.min(30, Math.max(1, parseInt(inp.value)||1)); hYears = n; try { localStorage.setItem("home-years", String(n)); } catch(e){} pick(); homeSoon(); });
+      inp.addEventListener("keydown", e=>{ if (e.key==="Enter") inp.blur(); });
+      w.addEventListener("click", e=>{ if (e.target!==inp){ pick(); homeSoon(); } });
+      w.append(inp, "年"); seg.appendChild(w); return;
+    }
+    const b = hEl("button", "", r.n); b.type = "button"; b.setAttribute("aria-pressed", r.k===hRange);
     b.addEventListener("click", ()=>{ hRange = r.k; try { localStorage.setItem("home-range", r.k); } catch(e){} homeSoon(); }); seg.appendChild(b); });
   head.appendChild(seg); box.appendChild(head);
   const map = {}; list.forEach(x=>{ map[x.date]=hPartsOf(x); });
   if (now){ const r = {total:now.total}; keys.forEach(k=>{ r[k] = now.g[k] ? now.g[k].v : 0; }); map[today()] = r; }
   let pts = Object.keys(map).sort().map(d=>({d, ...map[d]}));
   if (!pts.length){ box.appendChild(hEl("div", "hm-empty", "每天打開總覽會記一筆淨值，累積起來就會畫出走勢。")); return; }
-  const R = H_RANGES.find(r=>r.k===hRange) || H_RANGES[2], last = pts.at(-1);
+  const R0 = H_RANGES.find(r=>r.k===hRange) || H_RANGES.find(r=>r.k==="y"), R = R0.k==="y" ? {...R0, m:12*hYears} : R0, last = pts.at(-1);
   let start = pts[0].d, end = last.d, proj = [];
   if (R.m){
     const from = hAddMonths(last.d, -R.m);
