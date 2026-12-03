@@ -11,7 +11,20 @@
 body::before{content:"";position:fixed;left:0;right:0;top:0;height:env(safe-area-inset-top,0px);background:#0f6b5c;z-index:40;pointer-events:none}
 @media (prefers-color-scheme: dark){body::before{background:var(--bg)}}
 .btitle{top:env(safe-area-inset-top,0px)!important}
+/* 股票頁：分頁列、帳戶圖示列、帳戶標題往上推時鎖在上方 */
+.wrap:has(#pg-board:not([hidden])) > .tabs{position:sticky;top:env(safe-area-inset-top,0px);z-index:9;background:var(--bg);box-shadow:0 -8px 0 var(--bg)}
+#pg-board > #bAccts{position:sticky;top:calc(env(safe-area-inset-top,0px) + var(--tabsH,41px) + 8px);z-index:8;background:var(--bg);box-shadow:0 -8px 0 var(--bg)}
+#pg-board > .btitle{top:calc(env(safe-area-inset-top,0px) + var(--tabsH,41px) + var(--acctsH,52px) + 16px)!important;z-index:7;box-shadow:0 -8px 0 var(--bg);padding-bottom:6px}
 </style>
+<script>
+document.addEventListener("DOMContentLoaded",()=>{
+  const r=document.documentElement, t=document.querySelector(".wrap > .tabs"), a=document.getElementById("bAccts");
+  if(!t||!a) return;
+  const set=()=>{ if(t.offsetHeight) r.style.setProperty("--tabsH",t.offsetHeight+"px"); if(a.offsetHeight) r.style.setProperty("--acctsH",a.offsetHeight+"px"); };
+  if(window.ResizeObserver){ const o=new ResizeObserver(set); o.observe(t); o.observe(a); }
+  set();
+});
+</script>
 </head><body>
 <title>Tony 財務總部</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
