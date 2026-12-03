@@ -601,6 +601,11 @@ section:has(> #hold){display:none!important}
 .dsum > div:last-child{text-align:right}
 .dsum small{display:block;font-family:var(--font-num);font-size:.85rem;font-weight:600;color:var(--muted);white-space:nowrap;margin-top:2px}
 .dsum small.up{color:var(--buy)} .dsum small.down{color:var(--sell)}
+
+/* ---- 今日損益：漲跌到或接近 ±10% 亮燈 ---- */
+.trow .lim{width:fit-content;margin-left:auto;padding:1px 6px;border-radius:5px;color:var(--on-color,#fff)!important}
+.trow small.lim{margin-top:2px}
+.trow .lim.up{background:var(--buy)} .trow .lim.down{background:var(--sell)}
 </style>
 
 <div class="wrap">
@@ -1753,6 +1758,8 @@ function renderToday(rows, usd){
     b.textContent=(d>0?"▲ ":d<0?"▼ ":"")+fmt(r.lc.close,2);
     const b2=document.createElement("small"); b2.className=sg(d??0);
     b2.textContent = d!=null ? `${d>=0?"+":""}${fmt(d,2)}　${pctS(d/pv,1)}` : "缺前收"; c2.append(b,b2);
+    // 漲跌到或接近 ±10%（≥9.5%）：現價和漲跌% 亮燈，台股漲跌停、美股大漲大跌都看得到（Tony 2026-12-03）
+    if (d!=null && pv>0 && Math.abs(d/pv)>=0.095){ b.classList.add("lim"); b2.classList.add("lim"); }
     const c3=document.createElement("span"); const c=document.createElement("b"); c.className=sg(pl??0);
     c.textContent = pl!=null ? (pl>0?"+":"")+money(pl,usd) : "—"; c3.append(c);
     row.append(c1,c2,c3); box.appendChild(row);
