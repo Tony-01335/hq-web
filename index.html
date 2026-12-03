@@ -10,11 +10,14 @@
 /* 主畫面全螢幕：狀態列（時間、電量）底下蓋一條實色，捲動時內容不會跑到時間後面變模糊 */
 body::before{content:"";position:fixed;left:0;right:0;top:0;height:env(safe-area-inset-top,0px);background:#0f6b5c;z-index:40;pointer-events:none}
 @media (prefers-color-scheme: dark){body::before{background:var(--bg)}}
-.btitle{top:env(safe-area-inset-top,0px)!important}
+/* 整頁不在狀態列底下捲動：改成 body 自己捲，捲動區從狀態列下方開始，iPhone 就不會在時間那列加模糊效果 */
+html{height:100%;overflow:hidden}
+body{height:100%;overflow-y:auto;overscroll-behavior-y:none;-webkit-overflow-scrolling:touch}
+.btitle{top:0!important}
 /* 股票頁：分頁列、帳戶圖示列、帳戶標題往上推時鎖在上方 */
-.wrap:has(#pg-board:not([hidden])) > .tabs{position:sticky;top:env(safe-area-inset-top,0px);z-index:9;background:var(--bg);box-shadow:0 -8px 0 var(--bg)}
-#pg-board > #bAccts{position:sticky;top:calc(env(safe-area-inset-top,0px) + var(--tabsH,41px) + 8px);z-index:8;background:var(--bg);box-shadow:0 -8px 0 var(--bg)}
-#pg-board > .btitle{top:calc(env(safe-area-inset-top,0px) + var(--tabsH,41px) + var(--acctsH,52px) + 16px)!important;z-index:7;box-shadow:0 -8px 0 var(--bg);padding-bottom:6px}
+.wrap:has(#pg-board:not([hidden])) > .tabs{position:sticky;top:0;z-index:9;background:var(--bg);box-shadow:0 -8px 0 var(--bg)}
+#pg-board > #bAccts{position:sticky;top:calc(var(--tabsH,41px) + 8px);z-index:8;background:var(--bg);box-shadow:0 -8px 0 var(--bg)}
+#pg-board > .btitle{top:calc(var(--tabsH,41px) + var(--acctsH,52px) + 16px)!important;z-index:7;box-shadow:0 -8px 0 var(--bg);padding-bottom:6px}
 </style>
 <script>
 document.addEventListener("DOMContentLoaded",()=>{
@@ -1630,7 +1633,7 @@ function goTrade(sym){
 $("backToday").addEventListener("click", ()=>{
   if (editingId) resetForm();
   bAcct = acct; try{ localStorage.setItem("board-acct", acct); }catch(e){}
-  showPage("board"); window.scrollTo({top:0});
+  showPage("board"); document.body.scrollTo({top:0});
   requestAnimationFrame(()=>{ const pg=$("bPager"); pg.scrollTo({left:pg.clientWidth+28}); pg.closest("section")?.scrollIntoView({block:"start"}); });
 });
 function renderToday(rows, usd){
@@ -2378,7 +2381,7 @@ function renderHome(){
       r.addEventListener("click", ()=>{
         if (k==="stock"){ bAcct = x.accts[0]; try{ localStorage.setItem("board-acct", bAcct); }catch(e){} showPage("board"); }
         else showPage("acct");
-        window.scrollTo({top:0});
+        document.body.scrollTo({top:0});
       });
       rows.appendChild(r);
     });
