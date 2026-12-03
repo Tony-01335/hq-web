@@ -1,0 +1,172 @@
+// 財務總部 網頁版資料層：把頁面原本用的 claude.use("db"/"mcp"/...) 換成 Google 試算表（Apps Script）。
+// 存取碼只存在這支手機（localStorage），不放在程式碼裡。
+(function(){
+  const API = "https://script.google.com/macros/s/AKfycbyVQ6dV1FthU88qWVH0DHXkpLTLhKYsWY6R7GYwyHRYuUrkEuLiQ4TTpiRCctOTueaxpA/exec";
+  const LS_KEY = "hq-key", LS_CACHE = "hq-cache", LS_QUEUE = "hq-queue";
+  const POLL_MS = 120000;
+  const ls = {
+    get(k){ try { return localStorage.getItem(k); } catch(e){ return null; } },
+    set(k,v){ try { localStorage.setItem(k,v); } catch(e){} },
+    del(k){ try { localStorage.removeItem(k); } catch(e){} }
+  };
+
+  let KEY = ls.get(LS_KEY) || "";
+  let data = {};            // col -> {id: obj}
+  let quotes = [], pulledAt = 0, pulling = null;
+  let queue = [];           // ops not yet confirmed by the server
+  try { queue = JSON.parse(ls.get(LS_QUEUE) || "[]") || []; } catch(e){ queue = []; }
+  const colL = {}, docL = {};
+
+  const clone = o => JSON.parse(JSON.stringify(o));
+  const colOf = c => (data[c] = data[c] || {});
+  function applyOp(op){
+    const c = colOf(op.col);
+    if (op.op === "delete") delete c[op.id];
+    else if (op.op === "update" && c[op.id]) c[op.id] = Object.assign({}, c[op.id], op.data);
+    else c[op.id] = Object.assign({}, op.data);
+  }
+  function docSnap(col, id){
+    const o = data[col] && data[col][id];
+    return { id, exists: !!o, data: () => o ? clone(o) : undefined, metadata:{fromCache:false} };
+  }
+  function colSnap(col, fromCache){
+    const c = data[col] || {};
+    const docs = Object.keys(c).map(id => ({ id, exists:true, data: () => clone(c[id]) }));
+    return { docs, size: docs.length, empty: !docs.length, metadata:{fromCache: !!fromCache} };
+  }
+  function emit(col, fromCache){
+    (colL[col] || []).forEach(fn => { try { fn(colSnap(col, fromCache)); } catch(e){ console.error(e); } });
+    Object.keys(docL).forEach(k => {
+      const i = k.indexOf("/"); if (k.slice(0,i) !== col) return;
+      docL[k].forEach(fn => { try { fn(docSnap(col, k.slice(i+1))); } catch(e){ console.error(e); } });
+    });
+  }
+  const emitAll = fromCache => { const s = new Set([...Object.keys(data), ...Object.keys(colL), ...Object.keys(docL).map(k=>k.split("/")[0])]); s.forEach(c => emit(c, fromCache)); };
+
+  // ---- 啟動：先用上次存的資料，畫面馬上出來 ----
+  try {
+    const c = JSON.parse(ls.get(LS_CACHE) || "null");
+    if (c && c.collections){ data = c.collections; quotes = c.quotes || []; pulledAt = 0; }
+  } catch(e){}
+  queue.forEach(applyOp);
+
+  // ---- 讀 ----
+  async function pull(){
+    if (!KEY) return;
+    if (pulling) return pulling;
+    pulling = (async () => {
+      try {
+        const r = await fetch(API + "?key=" + encodeURIComponent(KEY) + "&t=" + Date.now(), {cache:"no-store"});
+        const j = await r.json();
+        if (!j.ok){ if (j.error === "bad_key"){ KEY = ""; ls.del(LS_KEY); askKey("存取碼不對，請再輸入一次"); } return; }
+        data = {};
+        Object.keys(j.collections || {}).forEach(c => { const m = data[c] = {}; (j.collections[c] || []).forEach(o => { const id = String(o.id); const d = Object.assign({}, o); delete d.id; m[id] = d; }); });
+        quotes = j.quotes || [];
+        pulledAt = Date.now();
+        ls.set(LS_CACHE, JSON.stringify({collections:data, quotes, at:j.at}));
+        queue.forEach(applyOp);
+        emitAll(false);
+        badge();
+      } catch(e){ badge("連不上資料，稍後自動重試"); }
+      finally { pulling = null; }
+    })();
+    return pulling;
+  }
+
+  // ---- 寫：先改畫面，再批次送到試算表 ----
+  let flushT = null, flushing = false, retryMs = 3000;
+  function enqueue(op){
+    applyOp(op); queue.push(op); ls.set(LS_QUEUE, JSON.stringify(queue));
+    emit(op.col, false);
+    clearTimeout(flushT); flushT = setTimeout(flush, 60);
+    return Promise.resolve();
+  }
+  async function flush(){
+    if (flushing || !queue.length || !KEY) return;
+    flushing = true;
+    const batch = queue.slice(0, 200);
+    try {
+      const r = await fetch(API, { method:"POST", headers:{"Content-Type":"text/plain;charset=utf-8"}, body: JSON.stringify({key:KEY, ops:batch}) });
+      const j = await r.json();
+      if (!j.ok) throw new Error(j.error || "write_failed");
+      queue = queue.slice(batch.length); ls.set(LS_QUEUE, JSON.stringify(queue));
+      retryMs = 3000; badge();
+    } catch(e){
+      badge("有 " + queue.length + " 筆還沒存到雲端，自動重試中");
+      setTimeout(flush, retryMs); retryMs = Math.min(retryMs * 2, 60000);
+    } finally {
+      flushing = false;
+      if (queue.length && retryMs === 3000) setTimeout(flush, 60);
+    }
+  }
+  const newId = () => { const a = "abcdefghijklmnopqrstuvwxyz0123456789"; let s = ""; const b = crypto.getRandomValues(new Uint8Array(20)); b.forEach(x => s += a[x % 36]); return s; };
+
+  const db = {
+    collection(col){
+      return {
+        onSnapshot(fn, err){ (colL[col] = colL[col] || []).push(fn); setTimeout(() => { if (data[col] || pulledAt) fn(colSnap(col, !pulledAt)); }, 0); return () => { colL[col] = colL[col].filter(f => f !== fn); }; },
+        async add(d){ const id = newId(); await enqueue({op:"set", col, id, data: clone(d)}); return {id}; },
+        doc(id){
+          id = String(id);
+          return {
+            id,
+            set: d => enqueue({op:"set", col, id, data: clone(d)}),
+            update: d => enqueue({op:"update", col, id, data: clone(d)}),
+            delete: () => enqueue({op:"delete", col, id}),
+            async get(){ return docSnap(col, id); },
+            onSnapshot(fn){ const k = col + "/" + id; (docL[k] = docL[k] || []).push(fn); setTimeout(() => fn(docSnap(col, id)), 0); return () => { docL[k] = docL[k].filter(f => f !== fn); }; }
+          };
+        }
+      };
+    }
+  };
+
+  // 報價：頁面原本呼叫 Google 試算表連接器，這裡改成讀同一張試算表（doGet 一起帶回）
+  const mcp = {
+    async callTool(server, tool, args, opts){
+      const force = opts && opts.cache && opts.cache.refresh;
+      if (force || Date.now() - pulledAt > 5 * 60000) await pull();
+      return { payload: { values: quotes }, cache: { storedAt: pulledAt || Date.now() } };
+    }
+  };
+
+  window.claude = {
+    async use(name){
+      if (name === "db") return db;
+      if (name === "mcp") return mcp;
+      return null; // sample、dictation：網頁版沒有
+    }
+  };
+
+  // ---- 狀態小標籤 ----
+  let badgeEl = null;
+  function badge(text){
+    if (!badgeEl){
+      badgeEl = document.createElement("div");
+      badgeEl.style.cssText = "position:fixed;left:50%;transform:translateX(-50%);top:calc(6px + env(safe-area-inset-top,0px));z-index:50;font:600 12px -apple-system,sans-serif;background:var(--warn,#b7791f);color:var(--panel,#fff);padding:4px 10px;border-radius:999px;pointer-events:none";
+      document.body.appendChild(badgeEl);
+    }
+    badgeEl.textContent = text || ""; badgeEl.hidden = !text;
+  }
+
+  // ---- 第一次使用：輸入存取碼 ----
+  function askKey(msg){
+    const box = document.createElement("div");
+    box.style.cssText = "position:fixed;inset:0;z-index:100;background:rgba(0,0,0,.55);display:grid;place-items:center;padding:24px";
+    box.innerHTML = '<form style="background:var(--panel,#fff);color:var(--fg,#17201c);border-radius:18px;padding:20px;width:100%;max-width:360px;display:grid;gap:10px;font:16px -apple-system,\'PingFang TC\',sans-serif">' +
+      '<b style="font-size:1.1rem">輸入存取碼</b><span style="font-size:.85rem;color:var(--muted,#66736d)"></span>' +
+      '<input type="password" autocomplete="off" style="font:inherit;padding:10px 12px;border:1px solid var(--line,#dde3e0);border-radius:10px;background:var(--bg,#fff);color:inherit">' +
+      '<button style="font:inherit;font-weight:700;padding:11px;border:0;border-radius:12px;background:var(--accent,#0f6b5c);color:var(--accent-ink,#fff)">確定</button></form>';
+    box.querySelector("span").textContent = msg || "只要輸入一次，之後這支手機會記住。";
+    const f = box.querySelector("form"), inp = box.querySelector("input");
+    f.onsubmit = e => { e.preventDefault(); const v = inp.value.trim(); if (!v) return; KEY = v; ls.set(LS_KEY, v); box.remove(); pull().then(flush); };
+    document.body.appendChild(box); setTimeout(() => inp.focus(), 50);
+  }
+
+  function start(){
+    if (!KEY) askKey(); else { pull().then(flush); }
+    setInterval(() => { if (!document.hidden) pull(); }, POLL_MS);
+    document.addEventListener("visibilitychange", () => { if (!document.hidden && Date.now() - pulledAt > 20000) pull(); });
+  }
+  if (document.body) start(); else document.addEventListener("DOMContentLoaded", start);
+})();
