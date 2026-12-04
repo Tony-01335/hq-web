@@ -3393,9 +3393,9 @@ if (page==="home") homeSoon();
   // 里程碑口徑（goal.scopeDetail）：某天要計入哪些帳戶。stock 的鍵是年份（"2026"）或 "fromYYYY-MM-DD"。
   function scopeIds(sd, date){
     if (!sd) return null;
-    const st = sd.stock||{}; let ids = null, best = "";
-    Object.keys(st).forEach(k=>{ const m = /^from(\d{4}-\d{2}-\d{2})$/.exec(k); if (m && date>=m[1] && m[1]>=best){ best=m[1]; ids=st[k]; } });
-    if (!ids) ids = st[date.slice(0,4)] || st[Object.keys(st).filter(k=>/^\d{4}$/.test(k)).sort().at(-1)] || [];
+    // Tony 2026-12-04：照實際資產算，口袋證券現在就計入（不等 2027-01-01），里程碑有點灌水也沒關係。
+    // 所以股票帳戶取 scopeDetail.stock 所有清單的聯集，不再依日期排除。
+    const st = sd.stock||{}; const ids = [...new Set(Object.values(st).flat())];
     return {stock:ids, cash:sd.cash||[], pension:sd.pension||[]};
   }
   // byAcct（各帳戶台幣金額）→ 里程碑口徑合計與分組；沒有 byAcct 回 null
@@ -3471,7 +3471,7 @@ if (page==="home") homeSoon();
     const keys = ["stock","pension","cash"].filter(k=>PV(k)>0);
     const st = el("div","hm-stack"); keys.forEach(k=>{ const i=el("i"); i.style.flex=String(PV(k)); i.style.background=COL[k]; st.append(i); }); if (keys.length) s3.append(st);
     keys.forEach(k=>{ const r=el("div","hm-row"); r.style.cursor="default"; const dot=el("span","dot"); dot.style.background=COL[k]; r.append(dot, el("span","lab",LAB[k]), el("span","amt",M(PV(k))), el("span","pct", Math.round(PV(k)/now*100)+"%")); s3.append(r); });
-    s3.append(el("div","rt-note", (g.scope ? "計劃範圍："+g.scope+"。" : "") + (sd && sd.note ? sd.note : "") + (sd?.pocketFrom2027?.netInvested ? `口袋證券併入時本金 ${N(sd.pocketFrom2027.netInvested)}。` : "")));
+    s3.append(el("div","rt-note", (g.scope ? "計劃範圍："+g.scope+"。" : "") + "口袋證券照實際資產現在就計入（Tony 2026/12/4 決定），和總覽淨值一致。"));
     pg.appendChild(s3);
 
     // ④ 年底里程碑表
