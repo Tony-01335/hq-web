@@ -1177,7 +1177,7 @@ body{-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
       <div class="msg" id="msg" role="status"></div>
     </form>
   </section>
-  <button class="fabback" type="button" id="backToday" aria-label="返回今日損益"><span aria-hidden="true">‹</span>返回</button>
+  <button class="fabback" type="button" id="backToday" aria-label="返回持股明細"><span aria-hidden="true">‹</span>返回</button>
 
   <section class="panel" aria-labelledby="shotTitle" id="shotPanel" hidden>
     <h2 id="shotTitle">截圖匯入</h2>
@@ -2122,9 +2122,10 @@ function renderBoard(){
       pb.textContent=(t>=0?"+":"")+money(t,usd); pb.className=t?sg(t):""; pr.textContent=tr!=null?pctS(tr,1):""; pr.className=t?sg(t):""; }
     else if (r.pl!=null){ pb.textContent=(r.pl>=0?"+":"")+money(r.pl,usd); pb.className=sg(r.pl); pr.textContent=pctS(r.r,1); pr.className=sg(r.pl); } else pb.textContent="—";
     c3.append(pb,pr); row.append(c1,c2,c3);
-    const det=document.createElement("div"); det.className="hdet"; det.hidden=!(od.length && openRows.has(r.s)); if (od.length) det.appendChild(orderCard(od, usd)); else { row.style.cursor="default"; row.removeAttribute("aria-expanded"); }
-    row.addEventListener("click",()=>{ if (!od.length) return; const o=det.hidden; det.hidden=!o; row.setAttribute("aria-expanded",o); o?openRows.add(r.s):openRows.delete(r.s); });
-    box.append(row, det);
+    // Tony 2026-12-04 對調：持股明細點一列 → 交易輸入頁；今買賣的單（開券商 APP）改到今日損益那邊點開
+    row.removeAttribute("aria-expanded"); row.setAttribute("aria-label", r.s+" 新增交易");
+    row.addEventListener("click", ()=>goTrade(r.s));
+    box.append(row);
   });
   if (!rows.length) box.innerHTML = `<div class="empty">這個帳戶目前沒有持股。</div>`;
 
@@ -2165,12 +2166,12 @@ function goTrade(sym){
   document.body.scrollTo({top:0}); window.scrollTo({top:0});
   say("");
 }
-// 返回：回到股票頁同一個帳戶的「今日損益」
+// 返回：回到股票頁同一個帳戶的「持股明細」（2026-12-04 對調後，交易頁是從持股明細進來的）
 $("backToday").addEventListener("click", ()=>{
   if (editingId) resetForm();
   bAcct = acct; try{ localStorage.setItem("board-acct", acct); }catch(e){}
   showPage("board"); document.body.scrollTo({top:0});
-  requestAnimationFrame(()=>{ const pg=$("bPager"); pg.scrollTo({left:pg.clientWidth+28}); pg.closest("section")?.scrollIntoView({block:"start"}); });
+  requestAnimationFrame(()=>{ const pg=$("bPager"); pg.scrollTo({left:0}); pg.closest("section")?.scrollIntoView({block:"start"}); });
 });
 function renderToday(rows, usd){
   const box=$("bToday"), sumB=$("bTodaySum"); box.textContent=""; sumB.textContent="";
@@ -2193,8 +2194,10 @@ function renderToday(rows, usd){
   v.textContent= any ? (tot>0?"+":"")+money(tot,usd) : "—"; v.className=sg(tot); k3.append(kl,v);
   g.append(k1,k2,k3); sumB.append(g);
   list.forEach(({r,pv,d,pl})=>{
-    const row=document.createElement("button"); row.type="button"; row.className="hrow trow"; row.setAttribute("aria-label", r.s+" 新增交易");
-    row.addEventListener("click", ()=>goTrade(r.s));
+    const row=document.createElement("button"); row.type="button"; row.className="hrow trow";
+    const od = orderFor(r.s), det=document.createElement("div"); det.className="hdet"; det.hidden=!(od.length && openRows.has(r.s));
+    if (od.length){ det.appendChild(orderCard(od, usd)); row.setAttribute("aria-expanded", openRows.has(r.s)); } else row.style.cursor="default";
+    row.addEventListener("click",()=>{ if (!od.length) return; const o=det.hidden; det.hidden=!o; row.setAttribute("aria-expanded",o); o?openRows.add(r.s):openRows.delete(r.s); });
     const c1=document.createElement("span"); const a=document.createElement("b"); a.className="sym"+(showNames?" nm":"")+(hotSyms.has(r.s)?" hot":""); a.textContent=symLabel(r.s); if (hotSyms.has(r.s)) a.title="接近買賣點／警示點";
     const a2=document.createElement("small"); a2.textContent=fmtSh(r.h.shares)+" 股"; c1.append(a,a2);
     const c2=document.createElement("span"); const b=document.createElement("b"); b.className=sg(d??0);
@@ -2206,7 +2209,7 @@ function renderToday(rows, usd){
       [`${d>=0?"+":""}${fmt(d,2)}`, pctS(d/pv,1)].forEach(t=>{ const i=document.createElement("i"); i.className="lim "+sg(d); i.textContent=t; b2.appendChild(i); }); }
     const c3=document.createElement("span"); const c=document.createElement("b"); c.className=sg(pl??0);
     c.textContent = pl!=null ? (pl>0?"+":"")+money(pl,usd) : "—"; c3.append(c);
-    row.append(c1,c2,c3); box.appendChild(row);
+    row.append(c1,c2,c3); box.append(row, det);
   });
   if (!list.length) box.innerHTML='<div class="empty">還沒有今日報價。</div>';
 }
