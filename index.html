@@ -3476,6 +3476,8 @@ if (page==="home") homeSoon();
     const out = Object.keys(byAcct).filter(id=>!inScope.has(id) && byAcct[id]).map(id=>({id, v:byAcct[id]}));
     return {parts, total, out};
   }
+  // 歷史快照的里程碑口徑金額：有 byAcct 就只加總口徑內帳戶（不含房貸），沒有就用 total
+  const histVal = (x, sd) => sd && x.byAcct ? (scoped(x.byAcct, sd, x.date)?.total ?? null) : x.total;
   const decYear = d => { const t=new Date(d+"T00:00:00"); return t.getFullYear() + (t.getMonth() + t.getDate()/31)/12; };
 
   function render(){
@@ -3546,7 +3548,13 @@ if (page==="home") homeSoon();
     // ④ 年底里程碑表
     const s4 = panel("🗓", "年底里程碑");
     const tb = el("table"); tb.innerHTML = "<tr><th>年底</th><th>里程碑</th><th>實際</th><th>差距</th><th></th></tr>";
-    const tonyNets = nets.filter(x=>!x.owner && x.total>0).map(x=>({...x, total: sd ? (scoped(x.byAcct, sd, x.date)?.total ?? null) : x.total})).filter(x=>x.total>0);
+    const tonyNets = nets.filter(x=>!x.owner && x.total>0).map(x=>({...x, total: histVal(x, sd)})).filter(x=>x.total>0);
+    // 里程碑開始之前的年底（例如 2024、2025）：只有實際值，另外顯示和前一年比的增幅
+    const firstYr = ms[0]?.yr ?? curYr, yEnd = y => tonyNets.filter(x=>x.date.startsWith(String(y))).sort((a,b)=>b.date.localeCompare(a.date))[0];
+    const hist = [...new Set(tonyNets.map(x=>Number(x.date.slice(0,4))))].filter(y=>y<firstYr).sort();
+    hist.forEach(y=>{ const e = yEnd(y), p = yEnd(y-1); const tr = el("tr","past");
+      [String(y), "—", N(e.total)].forEach(t=>tr.append(el("td","",t)));
+      const gp = p ? (e.total-p.total)/p.total : null; tr.append(el("td", gp==null?"":gp>=0?"up":"down", gp==null?"":P(gp))); tr.append(el("td","",gp==null?"":"年增")); tb.append(tr); });
     ms.forEach(m=>{
       let act = null;
       if (m.yr===curYr) act = now>0 ? now : null;
@@ -3558,7 +3566,7 @@ if (page==="home") homeSoon();
       const c = el("td"); if (gp!=null) c.append(chip(gp)); tr.append(c);
       tb.append(tr);
     });
-    s4.append(tb, el("div","rt-note","達標＝超過里程碑；落後＝差距 10% 以內；警示＝差距超過 10%。"));
+    s4.append(tb, el("div","rt-note","達標＝超過里程碑；落後＝差距 10% 以內；警示＝差距超過 10%。" + (hist.length ? `${hist[0]}～${firstYr-1} 年還沒有里程碑，只列實際值和年增（年底月底快照，股票＋現金＋勞退，不扣房貸）。` : "")));
     pg.appendChild(s4);
 
     // ⑤ 每月投入（從交易紀錄看本月買了幾次）
@@ -3704,14 +3712,15 @@ if (page==="home") homeSoon();
   function pathChart(ms, target, now, nowY, g){
     const NS="http://www.w3.org/2000/svg", mk=(n,a)=>{ const e=document.createElementNS(NS,n); for (const k in a) e.setAttribute(k,a[k]); return e; };
     const Wd=360, Hh=200, L=44, R=12, T=14, B=22;
-    const y0 = Math.floor(Math.min(nowY, ms[0]?.y ?? nowY)), y1 = Math.max(...ms.map(m=>m.y), nowY+1);
+    const pts = nets.filter(x=>!x.owner && x.total>0 && x.date<today()).map(x=>[decYear(x.date), histVal(x, g.scopeDetail)]).filter(p=>p[1]>0); if (now>0) pts.push([nowY, now]); pts.sort((a,b)=>a[0]-b[0]);
+    const y0 = Math.floor(Math.min(nowY, ms[0]?.y ?? nowY, pts[0]?.[0] ?? nowY)), y1 = Math.max(...ms.map(m=>m.y), nowY+1);
     const sc = g.scenarios, scEnd = scen(sc);
     const top = Math.max(target, ...ms.map(m=>m.v), scEnd?.optimistic||0, now)*1.08;
     const X = y => L + (y-y0)/(y1-y0)*(Wd-L-R), Y = v => T + (1-v/top)*(Hh-T-B);
     const svg = mk("svg",{viewBox:`0 0 ${Wd} ${Hh}`, role:"img", "aria-label":"退休路徑"});
     const step = top>3e7 ? 1e7 : 5e6;
     for (let v=0; v<=top; v+=step){ svg.append(mk("line",{x1:L,x2:Wd-R,y1:Y(v),y2:Y(v),stroke:"var(--line)","stroke-width":1})); if (v){ const t=mk("text",{x:L-4,y:Y(v)+3,"text-anchor":"end"}); t.textContent=WA(v); svg.append(t); } }
-    for (let y=Math.ceil(y0); y<=y1; y+=4){ const t=mk("text",{x:X(y),y:Hh-6,"text-anchor":"middle"}); t.textContent=y; svg.append(t); }
+    for (let y=Math.ceil(y0), st=(y1-y0)>12?3:4; y<=y1; y+=st){ const t=mk("text",{x:X(y),y:Hh-6,"text-anchor":"middle"}); t.textContent=y; svg.append(t); }
     // 劇本帶（只有計劃提供時）
     if (sc && sc.conservative!=null && sc.optimistic!=null){
       const series = v => typeof v==="number" ? [[nowY,now],[ms.at(-1).y,v]] : Object.entries(v).map(([k,x])=>{ const {y,m}=ymOf(k); return [y+m/12,x]; }).sort((a,b)=>a[0]-b[0]);
@@ -3721,7 +3730,6 @@ if (page==="home") homeSoon();
     svg.append(mk("polyline",{points:ms.map(m=>`${X(m.y)},${Y(m.v)}`).join(" "), fill:"none", stroke:"var(--fg)", "stroke-width":1.6, "stroke-dasharray":"4 3"}));
     const last = ms.at(-1);
     if (last){ svg.append(mk("circle",{cx:X(last.y),cy:Y(last.v),r:4,fill:"var(--panel)",stroke:"var(--fg)","stroke-width":2})); const t=mk("text",{x:X(last.y)-8,y:Y(last.v)+16,"text-anchor":"end",class:"lb"}); t.textContent="目標 "+W(last.v); svg.append(t); }
-    const pts = nets.filter(x=>!x.owner && x.total>0 && x.date<today()).map(x=>[decYear(x.date), g.scopeDetail ? (scoped(x.byAcct, g.scopeDetail, x.date)?.total||0) : x.total]).filter(p=>p[1]>0); if (now>0) pts.push([nowY, now]); pts.sort((a,b)=>a[0]-b[0]);
     if (pts.length>1) svg.append(mk("polyline",{points:pts.map(([y,v])=>`${X(y)},${Y(v)}`).join(" "), fill:"none", stroke:"var(--accent)", "stroke-width":2.2}));
     if (now>0){ svg.append(mk("circle",{cx:X(nowY),cy:Y(now),r:4.5,fill:"var(--buy)"})); const t=mk("text",{x:X(nowY)+8,y:Y(now)+4,class:"lb"}); t.textContent="今天 "+W(now); svg.append(t); }
     return svg;
