@@ -3063,7 +3063,7 @@ function renderHome(){
       const past = mine.filter(x=>x.date<td).sort((a,b)=>a.date.localeCompare(b.date));
       const baseOf = d => { const b = past.filter(x=>x.date<=d).at(-1); return b ? {x:b, exact:true} : (past[0] ? {x:past[0], exact:false} : null); };
       const side = hEl("div", "hm-wm");
-      [["週", sun], ["月", eom]].forEach(([n, d])=>{
+      [["週增", sun], ["月增", eom]].forEach(([n, d])=>{
         const ln = hEl("div"), b = baseOf(d); ln.append(hEl("span", "", n+" "));
         if (!b) ln.append(hEl("b", "", "—"));
         else { const v = me.total - b.x.total; ln.append(hEl("b", v>0?"up":v<0?"down":"", (v>=0?"+":"-")+"$"+fmt(Math.abs(Math.round(v)),0)));
@@ -3076,7 +3076,7 @@ function renderHome(){
     const sub = hEl("span", "hm-sub");
     if (prev && me.total>0){
       const d = me.total-prev.total, b = hEl("b", d>0?"up":d<0?"down":"", `${d>=0?"+":""}${hMoney(d)}（${pctS(d/prev.total,1)}）`);
-      sub.append("日增值 ", b);   // Tony 12/04：原「較 MM/DD」改叫日增值
+      sub.append("日增 ", b);   // Tony 12/04：原「較 MM/DD」改叫日增值
       if (o==="tony" && rate) sub.append(`・匯率 ${fmt(rate,2)}`);
     } else if (o==="tony" && rate) sub.textContent = `美元匯率 ${fmt(rate,2)}`;
     sec.appendChild(sub);
