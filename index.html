@@ -3211,7 +3211,10 @@ function renderHomeTrend(box, list, now, keys, o){
   box.appendChild(lg);
   if (proj.length){
     const e = proj.at(-1), note = hEl("div", "hm-proj");
-    note.append(`推估 ${e.d.slice(0,7).replace("-","/")} 總淨值 `, hEl("b", "", hMoney(Math.round(e.total))));
+    // 推估值跟著選的線（Tony 12/04）：有總淨值就只寫總淨值；否則寫選到的每一條
+    const nk = series.includes("total") ? ["total"] : series.slice().sort((a,b)=>(e[b]||0)-(e[a]||0));
+    note.append(`推估 ${e.d.slice(0,7).replace("-","/")} `);
+    nk.forEach((k,i)=>{ if (typeof e[k]!=="number") return; if (i) note.append("・"); const it = hEl("span"); it.style.whiteSpace = "nowrap"; it.append(`${k==="total"?"總淨值":H_LAB[k]} `, hEl("b", "", hMoney(Math.round(e[k])))); note.append(it); });
     box.appendChild(note);
   }
 }
