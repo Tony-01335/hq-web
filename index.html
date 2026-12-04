@@ -662,6 +662,12 @@ section:has(> #hold){display:none!important}
 #pg-home .panel{border-radius:16px;padding:12px 14px}
 #pg-home .sh{font-size:1rem;margin:0 0 6px;gap:6px}
 #pg-home .hic{width:18px;height:18px}
+.hm-bigrow{display:flex;align-items:flex-end;justify-content:space-between;gap:8px;min-width:0}
+.hm-bigrow .hm-big{flex:none}
+.hm-wm{min-width:0;text-align:right;font-size:.72rem;line-height:1.35;color:var(--muted);white-space:nowrap;padding-bottom:4px}
+.hm-wm b{font-family:var(--font-num);font-weight:600;color:var(--fg)}
+.hm-wm b.up{color:var(--buy)}.hm-wm b.down{color:var(--sell)}
+.hm-wm small{font-size:.62rem}
 .hm-big{display:block;font-family:var(--font-num);font-weight:800;font-size:clamp(1.9rem,9vw,2.5rem);line-height:1.15;letter-spacing:-.01em}
 .hm-sub{display:block;font-size:.85rem;color:var(--muted);margin-top:2px}
 .hm-sub b{font-family:var(--font-num);font-weight:700}
@@ -3047,8 +3053,25 @@ function renderHome(){
     sh.innerHTML = '<svg class="hic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10l8-6 8 6v10"/><path d="M9 20v-6h6v6"/></svg>';
     sh.append(`${n} 淨值`, hEl("span", "cchip", "TWD"));
     sec.appendChild(sh);
-    sec.appendChild(hEl("b", "hm-big", me.total>0 ? hMoney(me.total) : "—"));
     const mine = hNet.filter(x=>hOwnerOf(x)===o && x.total>0);
+    // 大數字右邊放週增值、月增值（Tony 12/04）：週＝跟上週日比，月＝跟上個月最後一天比；沒有那天的快照就用最早一筆並註明日期
+    const bigRow = hEl("div", "hm-bigrow");
+    bigRow.appendChild(hEl("b", "hm-big", me.total>0 ? hMoney(me.total) : "—"));
+    if (me.total>0){
+      const td = today(), dow = new Date(td+"T00:00:00Z").getUTCDay();
+      const sun = hIso(hDay(td) - (dow===0 ? 7 : dow)*864e5), eom = hIso(hDay(td.slice(0,8)+"01") - 864e5);
+      const past = mine.filter(x=>x.date<td).sort((a,b)=>a.date.localeCompare(b.date));
+      const baseOf = d => { const b = past.filter(x=>x.date<=d).at(-1); return b ? {x:b, exact:true} : (past[0] ? {x:past[0], exact:false} : null); };
+      const side = hEl("div", "hm-wm");
+      [["週", sun], ["月", eom]].forEach(([n, d])=>{
+        const ln = hEl("div"), b = baseOf(d); ln.append(hEl("span", "", n+" "));
+        if (!b) ln.append(hEl("b", "", "—"));
+        else { const v = me.total - b.x.total; ln.append(hEl("b", v>0?"up":v<0?"down":"", (v>=0?"+":"-")+"$"+fmt(Math.abs(Math.round(v)),0)));
+          if (!b.exact) ln.append(hEl("small", "", " 自"+b.x.date.slice(5).replace("-","/"))); }
+        side.appendChild(ln); });
+      bigRow.appendChild(side);
+    }
+    sec.appendChild(bigRow);
     const prev = mine.filter(x=>x.date<today()).sort((a,b)=>b.date.localeCompare(a.date))[0];
     const sub = hEl("span", "hm-sub");
     if (prev && me.total>0){
