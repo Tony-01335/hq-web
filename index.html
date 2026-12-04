@@ -657,6 +657,13 @@ section:has(> #hold){display:none!important}
 #pg-acct .bkamt input.lowr{color:var(--buy)}
 #pg-acct .bkamt input.lowy{color:var(--warn)}
 #pg-acct .bkamt input.lowo{color:#d9661f}
+/* 低水位閃爍（Tony 2026-12-04）：低於黃線閃亮黃、低於紅線閃亮紅；1 秒閃爍＋光暈，同股票頁到價黃字；減少動態時不閃 */
+#pg-acct{--lowY:#e0a800;--lowR:#ff1f1f}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) #pg-acct{--lowY:#ffd60a;--lowR:#ff453a}}
+:root[data-theme="dark"] #pg-acct{--lowY:#ffd60a;--lowR:#ff453a}
+#pg-acct .bkamt input.lowy{color:var(--lowY);font-weight:800;text-shadow:0 0 8px color-mix(in srgb,var(--lowY) 70%,transparent);animation:hotBlink 1s ease-in-out infinite}
+#pg-acct .bkamt input.lowr{color:var(--lowR);font-weight:800;text-shadow:0 0 8px color-mix(in srgb,var(--lowR) 70%,transparent);animation:hotBlink 1s ease-in-out infinite}
+@media (prefers-reduced-motion:reduce){#pg-acct .bkamt input.lowy,#pg-acct .bkamt input.lowr{animation:none}}
 .bkfx{font-size:.8rem;color:var(--muted);margin-left:2px;white-space:nowrap}
 .bklab{white-space:nowrap}
 .bknote:empty{display:none}
@@ -1665,16 +1672,6 @@ document.querySelectorAll(".tabs button").forEach(b=>b.addEventListener("click",
 
 // ---------- Accounts page ----------
 let editingAcct = null;
-function acctStat(a){
-  if (isTradeAcct(a)){
-    const list = allTrades.filter(t=>acctOf(t)===a.id);
-    if (!list.length) return {v:"尚無交易", s:""};
-    const H = holdings(list); let cost=0, held=0;
-    Object.values(H).forEach(h=>{ cost+=h.cost; if (h.shares>1e-9) held++; });
-    return {v:`${a.currency==="USD"?"$":"NT$"}${fmt(cost, a.currency==="USD"?2:0)}`, s:`成本・持有 ${held} 檔・${list.length} 筆`};
-  }
-  return {v:"—", s:"餘額第 3 階段開始記錄"};
-}
 // 銀行頁：依歸屬（Tony／小C／小金庫）→ 銀行分組；每個帳戶手動輸入餘額，存到 db balances（id 帳戶_日期）
 let balances = [], showOffAcct = false;
 const BANK_LABEL = a => a.name || (a.type==="fx" ? "美金" : "現金");
