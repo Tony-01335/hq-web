@@ -3161,7 +3161,10 @@ function renderHome(){
       const td = today(), dow = new Date(td+"T00:00:00Z").getUTCDay();
       const sun = hIso(hDay(td) - (dow===0 ? 7 : dow)*864e5), eom = hIso(hDay(td.slice(0,8)+"01") - 864e5);
       const past = mine.filter(x=>x.date<td).sort((a,b)=>a.date.localeCompare(b.date));
-      const baseOf = d => { const b = past.filter(x=>x.date<=d).at(-1); return b ? {x:b, exact:true} : (past[0] ? {x:past[0], exact:false} : null); };
+      // 基準取離目標日最近的一筆快照（前後都可，同距離取較早）：補了月底歷史後，上週日沒快照時不會跳回上個月底（2026-12-04）
+      const baseOf = d => { if (!past.length) return null; const t = hDay(d); let b = past[0];
+        past.forEach(x=>{ const a = Math.abs(hDay(x.date)-t), c = Math.abs(hDay(b.date)-t); if (a<c || (a===c && x.date<b.date)) b = x; });
+        return {x:b, exact:b.date===d}; };
       const side = hEl("div", "hm-wm");
       [["週增", sun], ["月增", eom]].forEach(([n, d])=>{
         const ln = hEl("div"), b = baseOf(d); ln.append(hEl("span", "", n+" "));
