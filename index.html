@@ -3304,10 +3304,14 @@ function hProjector(o, base){
   const book = (typeof books!=="undefined" ? books : []).find(b=>b.owner===o);
   let dca = 0; if (book) Object.values(book.symbols||{}).forEach(s=>{ if (s.dca && s.dca.amount) dca += s.dca.amount*(s.dca.days||[]).length; });
   const fund = (book && book.funding) || {}, inflow = fund.monthlyAmount || 0, mort = (fund.mortgage && fund.mortgage.monthly) || 0;
-  const t0 = hDay(base.d), g = Math.pow(1.06, 1/12)-1, cashM = inflow - dca - mort;
-  return d => { const n = (hDay(d)-t0)/MON, f = Math.pow(1+g, n);
-    const stock = (base.stock||0)*f + (g ? dca*(f-1)/g : dca*n), cash = Math.max(0, (base.cash||0) + cashM*n);
-    return {stock, cash, total: stock+cash}; };
+  const t0 = hDay(base.d), cashM = inflow - dca - mort;
+  // 保守～積極年報酬（Tony 12/04 同意）：小C 3%～10%（波動大、可承受回撤 30%）、小金庫 4%～8%（0050 為主、回撤 15%）；中間虛線 6%
+  const BAND = {c:[0.03, 0.10], vault:[0.04, 0.08]}[o];
+  const stockAt = (yr, n) => { const g = Math.pow(1+yr, 1/12)-1, f = Math.pow(1+g, n); return (base.stock||0)*f + (g ? dca*(f-1)/g : dca*n); };
+  return d => { const n = (hDay(d)-t0)/MON;
+    const stock = stockAt(0.06, n), cash = Math.max(0, (base.cash||0) + cashM*n), r = {stock, cash, total: stock+cash};
+    if (BAND){ r.lo = stockAt(BAND[0], n) + cash; r.hi = stockAt(BAND[1], n) + cash; }
+    return r; };
 }
 function renderHomeTrend(box, list, now, keys, o){
   const head = hEl("div", "hm-th"); head.appendChild(hEl("div", "hm-tt", "淨值走勢"));
