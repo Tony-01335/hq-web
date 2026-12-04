@@ -3067,7 +3067,7 @@ function renderHome(){
         const ln = hEl("div"), b = baseOf(d); ln.append(hEl("span", "", n+" "));
         if (!b) ln.append(hEl("b", "", "—"));
         else { const v = me.total - b.x.total; ln.append(hEl("b", v>0?"up":v<0?"down":"", (v>=0?"+":"-")+"$"+fmt(Math.abs(Math.round(v)),0)));
-          if (!b.exact) ln.append(hEl("small", "", " 自"+b.x.date.slice(5).replace("-","/"))); }
+          }   // Tony 12/04：不寫基準日期
         side.appendChild(ln); });
       bigRow.appendChild(side);
     }
@@ -3076,7 +3076,7 @@ function renderHome(){
     const sub = hEl("span", "hm-sub");
     if (prev && me.total>0){
       const d = me.total-prev.total, b = hEl("b", d>0?"up":d<0?"down":"", `${d>=0?"+":""}${hMoney(d)}（${pctS(d/prev.total,1)}）`);
-      sub.append(`較 ${prev.date.slice(5).replace("-","/")} `, b);
+      sub.append("日增值 ", b);   // Tony 12/04：原「較 MM/DD」改叫日增值
       if (o==="tony" && rate) sub.append(`・匯率 ${fmt(rate,2)}`);
     } else if (o==="tony" && rate) sub.textContent = `美元匯率 ${fmt(rate,2)}`;
     sec.appendChild(sub);
