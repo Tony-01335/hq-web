@@ -3418,16 +3418,20 @@ if (page==="home") homeSoon();
     return {rows, total:rows.reduce((a,r)=>a+r.v,0), goal};
   }
   function usStatus(){
-    const cap = plan?.usAssetCap; if (!cap || typeof acctMV!=="function") return null;
-    const r = acctMV("cathay-us"); return {mv:r.mv, miss:r.miss, cap:cap.capUsd||60000, stop:cap.stopBuyUsd||54000, rule:cap};
+    // Tony 2026-12-04：美國 54,000／60,000 美元改為退休計劃的「建議」（adviceOnly.usEstateTax），不約束美股顧問；Tony 12/3 要的進度條照樣顯示。
+    if (typeof acctMV!=="function" || !plan) return null;
+    const cap = plan.usAssetCap, adv = plan.adviceOnly?.usEstateTax || "";
+    const nums = [...adv.matchAll(/(\d{2},\d{3})\s*美元/g)].map(m=>Number(m[1].replace(",","")));
+    const r = acctMV("cathay-us");
+    return {mv:r.mv, miss:r.miss, cap:cap?.capUsd || (adv.match(/超過\s*(\d{2},\d{3})/)?.[1]||"60,000").replace(",","")*1, stop:cap?.stopBuyUsd || nums.find(n=>n<60000 && /停買/.test(adv)) || 54000, advice:!cap, text:adv};
   }
   let alertMsgs = [];
   function alerts(){
     alertMsgs = [];
     const hd = hdStatus(), u = usStatus();
-    if (hd && hd.total>=hd.goal) alertMsgs.push(`高股息三檔年配息合計 ${N(hd.total)} 已達 ${N(hd.goal)}：停止三檔定期定額，每月 9,000 元改買 009826。`);
-    if (u && u.mv>u.cap) alertMsgs.push(`美國註冊證券 US$ ${N(u.mv)} 超過上限 US$ ${N(u.cap)}：年底賣出超出的部分（先個股、再 VT），資金轉買 009826。`);
-    else if (u && u.mv>=u.stop) alertMsgs.push(`美國註冊證券 US$ ${N(u.mv)} 已達停買線 US$ ${N(u.stop)}：VT 與美股個股停止買進，VT 定期定額改買 009826。`);
+    if (hd && hd.total>=hd.goal) alertMsgs.push(`高股息三檔年配息合計 ${N(hd.total)} 已達 ${N(hd.goal)}：台股策略寫「達到時再調整策略」，請找台股顧問討論。`);
+    if (u && u.mv>u.cap) alertMsgs.push(`美國註冊證券 US$ ${N(u.mv)} 超過 US$ ${N(u.cap)}：退休計劃提醒超過的部分有美國遺產稅風險（建議減到 57,000），要不要處理請和美股顧問討論。`);
+    else if (u && u.mv>=u.stop) alertMsgs.push(`美國註冊證券 US$ ${N(u.mv)} 已達建議停買線 US$ ${N(u.stop)}：退休計劃建議停止加碼美國證券（只是建議，美股怎麼買以美股顧問為準）。`);
     const tab = document.querySelector('.tabs [data-page="ret"]');
     if (tab){ let dot = tab.querySelector(".rt-dot"); if (alertMsgs.length && !dot){ dot = el("i","rt-dot"); tab.append(dot); } else if (!alertMsgs.length && dot) dot.remove(); }
   }
@@ -3596,15 +3600,15 @@ if (page==="home") homeSoon();
     const meter = (val, max, mark, fmtV) => { const b = el("div","rt-bar"), i = el("i"); i.style.width = Math.min(100, val/max*100)+"%"; b.append(i); if (mark){ const s = el("s"); s.style.left = Math.min(99.5, mark/max*100)+"%"; b.append(s); } return b; };
     const u = usStatus();
     if (u){
-      const st = u.mv>u.cap ? ["bad","超過上限"] : u.mv>=u.stop ? ["lag","停買"] : ["ok","可買"];
+      const st = u.mv>u.cap ? ["bad","超過上限"] : u.mv>=u.stop ? ["lag","達停買線"] : ["ok","未達"];
       const s = panel("🇺🇸", "美國註冊證券", el("span","cchip","USD")); s.querySelector(".sh").append(el("span","rt-st "+st[0], st[1]));
       s.append(el("b","hm-big","US$ "+N(u.mv)));
-      s.append(el("span","hm-sub", `停買線 US$ ${N(u.stop)}・上限 US$ ${N(u.cap)}`));
+      s.append(el("span","hm-sub", `${u.advice?"建議":""}停買線 US$ ${N(u.stop)}・上限 US$ ${N(u.cap)}`));
       s.append(meter(u.mv, u.cap, u.stop));
       const bl = el("div","rt-bl"); bl.append(el("span","",`已到上限 ${(u.mv/u.cap*100).toFixed(1)}%`), el("b","",`▏停買線 ${(u.stop/u.cap*100).toFixed(0)}%`)); s.append(bl);
       s.append(kv(u.mv<u.stop ? "距停買線" : "超過停買線", "US$ "+N(Math.abs(u.stop-u.mv))));
       if (u.miss.length) s.append(el("div","hm-warn","⚠ 缺報價："+u.miss.join("、")));
-      s.append(el("div","rt-note", `只算國泰複委託帳戶內的證券市值（VT＋美股個股），${u.rule.excludes||"不含美元現金"}。${u.rule.stopBuyRule||""}；${u.rule.trimRule||""}`));
+      s.append(el("div","rt-note", `只算國泰複委託帳戶內的證券市值（VT＋美股個股），不含美元現金。${u.advice ? "退休計劃的建議（不約束美股顧問）："+u.text : ""}`));
       pg.appendChild(s);
     }
     const hdS = hdStatus();
@@ -3615,7 +3619,7 @@ if (page==="home") homeSoon();
       s.append(el("span","hm-sub", `目標每年 ${M(hdS.goal)}・已完成 ${(hdS.total/hdS.goal*100).toFixed(1)}%${ok?"":"・還差 "+M(hdS.goal-hdS.total)}`));
       s.append(meter(hdS.total, hdS.goal, 0));
       hdS.rows.forEach(r=>s.append(kv(`${r.s}`, (()=>{ const f=document.createDocumentFragment(); f.append(el("small","",`${N(r.sh)} 股 × ${r.d} `)); f.append(M(r.v)); return f; })())));
-      s.append(el("div","rt-note", "年配息＝持股股數 × 每股年配息（台股策略的設定）。" + (plan.transitionRules?.highDividend||"")));
+      s.append(el("div","rt-note", "年配息＝持股股數 × 每股年配息（台股策略的設定）。" + (tw?.highDividendRule?.continueUntil ? "台股策略："+tw.highDividendRule.continueUntil+"。" : "")));
       pg.appendChild(s);
     }
 
@@ -3649,8 +3653,14 @@ if (page==="home") homeSoon();
     }
 
     // ⑧ 65 歲要做的事 ⑨ 待決定
-    const tr = plan.transitionRules;
-    if (tr){
+    const tr = plan.transitionRules, adv = plan.adviceOnly;
+    if (!tr && adv){
+      const s8 = panel("📌", `65 歲前的建議`);
+      if (plan.principle) s8.append(el("div","rt-note", plan.principle));
+      if (adv.note) s8.append(el("div","rt-note", adv.note));
+      [["vt","VT"],["4545","4545"],["others","其他持股"],["usEstateTax","美國資產"]].forEach(([k,n])=>{ if (!adv[k]) return; const d = el("div","rt-li"); d.append(el("b","",n+"："), adv[k]); s8.append(d); });
+      pg.appendChild(s8);
+    } else if (tr){
       const s8 = panel("📌", `到 ${g.retireAge||65} 歲的處理方式`);
       [["vt","VT"],["usStocks","美股個股"],["00685L","00685L"],["4545","4545"],["highDividend","高股息三檔"]].forEach(([k,n])=>{ if (!tr[k]) return; const d = el("div","rt-li"); const b = el("b","",n+"："); d.append(b, tr[k]); s8.append(d); });
       (plan.rulesAffectingDailyStrategy||[]).filter(t=>!/細節見|見 transitionRules|見 usAssetCap/.test(t)).forEach(t=>s8.append(el("div","rt-li","• "+t)));
