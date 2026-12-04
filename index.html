@@ -2676,7 +2676,7 @@ function localParse(text){
   let c=null;
   for(const [name,words] of Object.entries(KEYWORDS)){ if(CATS[k].includes(name)&&words.some(w=>low.includes(w))){c=name;break} }
   if(!c)c=k==="income"?"其他收入":"其他";
-  let note=rest.replace(/[零〇一二兩三四五六七八九十百千萬]{2,}|[一二兩三四五六七八九十][百千萬]/g,"").replace(/(\d+(?:\.\d+)?)\s*(萬|千|k|元|塊|塊錢)?/gi,"").replace(/今天|昨天|昨晚|前天|花了|花|元|塊錢|塊/g,"").replace(/\s+/g," ").trim();
+  let note=rest.replace(/NT\s*[$＄]|[$＄]/gi,"").replace(/[零〇一二兩三四五六七八九十百千萬]{2,}|[一二兩三四五六七八九十][百千萬]/g,"").replace(/(\d+(?:\.\d+)?)\s*(萬|千|k|元|塊|塊錢)?/gi,"").replace(/今天|昨天|昨晚|前天|花了|花|元|塊錢|塊/g,"").replace(/\s+/g," ").trim();
   let w="自己";
   for(const [name,words] of Object.entries(WHO_WORDS)){ if(words.some(x=>t.includes(x))){w=name;break} }
   return {kind:k,amount,category:c,who:w,date:ymd(d),note};
@@ -2697,14 +2697,18 @@ async function parseSentence(text){
   }catch(e){ if(e&&e.code==="not_granted") sample=null; }
   return local;
 }
+/* 2026-12-04：解析或儲存時把麥克風和鍵盤都收掉，iPhone 左上角橘燈才會熄 */
+let stopMic=()=>{};
+function releaseMic(){ try{stopMic()}catch(e){} const a=document.activeElement; if(a&&a.blur&&a.closest&&a.closest("#pg-exp")) a.blur(); }
 async function doParse(){
+  releaseMic();
   const text=$("say").value.trim(); if(!text) return;
   $("sayHint").className="hint"; $("sayHint").textContent="解析中…";
   const r=await parseSentence(text);
   kind=r.kind; cat=r.category; who=r.kind==="income"?"自己":(r.who||"自己"); renderCats();
   $("amount").value=r.amount?String(r.amount):""; $("date").value=r.date; $("note").value=r.note||"";
   $("sayHint").textContent=r.amount?"已填好下面，確認無誤按「儲存」。":"沒聽到金額，請在下面補上。";
-  if(!r.amount){$("sayHint").className="hint err";$("amount").focus()}
+  if(!r.amount){$("sayHint").className="hint err"}
 }
 $("parse").onclick=doParse;
 $("say").addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();doParse()}});
@@ -2734,6 +2738,8 @@ $("mic").onclick=()=>{
   const btn=$("micL"), SR=window.SpeechRecognition||window.webkitSpeechRecognition;
   let rec=null, on=false, got="";
   const fallback=msg=>{ $("sayHint").className="hint"; $("sayHint").textContent=msg; $("say").focus(); };
+  stopMic=()=>{ if(rec){ const r0=rec; rec=null; on=false; btn.classList.remove("on"); try{r0.abort()}catch(e){} } };
+  document.addEventListener("visibilitychange",()=>{ if(document.hidden) stopMic(); });
   btn.onclick=()=>{
     if(dict){ $("mic").onclick(); return; }
     if(on&&rec){ try{rec.stop()}catch(e){} return; }
@@ -2746,7 +2752,7 @@ $("mic").onclick=()=>{
         if(c==="not-allowed"||c==="service-not-allowed") fallback("麥克風或語音辨識沒有授權，請到 iPhone 設定允許，或先用鍵盤上的麥克風。");
         else if(c==="no-speech") { $("sayHint").textContent="沒聽到聲音，再按一次麥克風。"; }
         else if(c!=="aborted") fallback("語音辨識暫時不能用，請先用鍵盤上的麥克風。"); };
-      rec.onend=()=>{ on=false; btn.classList.remove("on"); if(got.trim()) doParse(); };
+      rec.onend=()=>{ on=false; btn.classList.remove("on"); const r0=rec; rec=null; try{r0&&r0.abort()}catch(e){} if(got.trim()) doParse(); };
       rec.start();
     }catch(e){ on=false; btn.classList.remove("on"); fallback("語音辨識啟動失敗，請先用鍵盤上的麥克風。"); }
   };
@@ -2756,7 +2762,7 @@ claude.use("sample").then(s=>{sample=s});
 /* ---------- save ---------- */
 function readAmount(v){const n=parseFloat(String(v).replace(/,/g,""));return isFinite(n)&&n>0?Math.round(n*100)/100:null}
 $("form").onsubmit=async e=>{
-  e.preventDefault();
+  e.preventDefault(); releaseMic();
   const amount=readAmount($("amount").value), hint=$("formHint");
   if(!amount){hint.className="hint err";hint.textContent="請輸入大於 0 的金額。";$("amount").focus();return}
   if(!db){hint.className="hint err";hint.textContent="資料庫還沒連上，請稍候再存。";return}
