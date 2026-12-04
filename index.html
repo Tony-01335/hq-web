@@ -664,6 +664,7 @@ section:has(> #hold){display:none!important}
 #pg-acct .bkamt input.lowy{color:var(--lowY);font-weight:800;text-shadow:0 0 8px color-mix(in srgb,var(--lowY) 70%,transparent);animation:hotBlink 1s ease-in-out infinite}
 #pg-acct .bkamt input.lowr{color:var(--lowR);font-weight:800;text-shadow:0 0 8px color-mix(in srgb,var(--lowR) 70%,transparent);animation:hotBlink 1s ease-in-out infinite}
 @media (prefers-reduced-motion:reduce){#pg-acct .bkamt input.lowy,#pg-acct .bkamt input.lowr{animation:none}}
+#pg-acct .bkamt input.stale:not(.lowy):not(.lowr):not(.lowo){color:var(--muted);opacity:.55}
 .bkfx{font-size:.8rem;color:var(--muted);margin-left:2px;white-space:nowrap}
 .hm-sub .bkfx{font-size:inherit;margin-left:0;color:inherit}
 .hm-sub .bkfx.fxlo{color:#12a150} .hm-sub .bkfx.fxhi{color:#ff1f1f}
@@ -1192,6 +1193,8 @@ body{-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
           <label>類型<select id="a-type"><option value="cash">現金</option><option value="td">定存</option><option value="fx">外幣</option><option value="pension">勞退</option></select></label>
           <label>幣別<select id="a-cur"><option value="TWD">TWD 新台幣</option><option value="USD">USD 美元</option></select></label>
           <label class="full" id="a-short-wrap" hidden>交易頁按鈕名稱<input id="a-short"></label>
+          <label>黃燈：餘額低於<input id="a-ay" class="num" type="number" inputmode="decimal" step="any" min="0" placeholder="不設"></label>
+          <label>紅燈：餘額低於<input id="a-ar" class="num" type="number" inputmode="decimal" step="any" min="0" placeholder="不設"></label>
           <label class="flagonly full"><input type="checkbox" id="a-active" checked>使用中（取消勾選＝停用，資料保留）</label>
         </div>
         <div class="actions">
@@ -1775,6 +1778,8 @@ function renderAcctPage(){
         if (b && a.alertRed!=null && b.amount < a.alertRed) inp.classList.add("lowr");
         else if (b && a.alertOrange!=null && b.amount < a.alertOrange) inp.classList.add("lowo");
         else if (b && a.alertYellow!=null && b.amount < a.alertYellow) inp.classList.add("lowy");
+        // Tony 12/04：超過 30 天沒更新的餘額變淡灰（只變色，不另外通知）
+        if (b && b.date && (Date.parse(today())-Date.parse(b.date))/864e5 > 30){ inp.classList.add("stale"); inp.title = `${b.date} 更新，已超過 30 天`; }
         const note = document.createElement("small"); note.className="bkwhen"; note.textContent = "";
         inp.addEventListener("focus",()=>{ inp.value = inp.value.replace(/,/g,""); });
         inp.addEventListener("keydown",e=>{ if (e.key==="Enter"){ e.preventDefault(); inp.blur(); } });
@@ -1797,7 +1802,7 @@ function asay(t,err){ const m=$("amsg"); m.textContent=t; m.className="msg"+(err
 function shortVis(){ $("a-short-wrap").hidden = true; }
 $("a-type").addEventListener("change", shortVis);
 function resetAcctForm(){
-  editingAcct=null; ["a-name","a-bank","a-short"].forEach(i=>$(i).value="");
+  editingAcct=null; ["a-name","a-bank","a-short","a-ay","a-ar"].forEach(i=>$(i).value="");
   $("a-owner").value="tony"; $("a-type").value="cash"; $("a-cur").value="TWD"; $("a-active").checked=true;
   $("aFormTitle").textContent="新增銀行帳戶"; $("aSubmit").textContent="新增銀行帳戶"; $("aCancel").hidden=false; $("aCancel").textContent="取消"; shortVis();
 }
@@ -1813,6 +1818,7 @@ function editAcct(a){
   editingAcct=a.id;
   $("a-name").value=a.name||""; $("a-bank").value=a.bank||""; $("a-short").value=a.short||"";
   $("a-owner").value=a.owner||"tony"; $("a-type").value=a.type||"cash"; $("a-cur").value=a.currency||"TWD"; $("a-active").checked=a.active!==false;
+  $("a-ay").value = a.alertYellow ?? ""; $("a-ar").value = a.alertRed ?? "";
   $("aFormTitle").textContent=`編輯銀行帳戶・${a.name}`; $("aSubmit").textContent="更新"; $("aCancel").hidden=false; shortVis(); asay("");
   $("aPanel").hidden=false;
   $("aform").scrollIntoView({behavior:"smooth",block:"start"});
@@ -1826,6 +1832,11 @@ $("aform").addEventListener("submit", async e=>{
     currency:$("a-cur").value, active:$("a-active").checked, updatedAt:new Date().toISOString()};
   const sh = $("a-short").value.trim(); if (["sec","trust"].includes(rec.type) && sh) rec.short = sh;
   if (!rec.name || !rec.bank){ asay("名稱和銀行要填。", true); return; }
+  // 低水位門檻（Tony 12/04）：空白＝不設；以帳戶幣別計
+  const thr = id => { const v = parseFloat(String($(id).value).replace(/,/g,"")); return isFinite(v) && v>0 ? v : null; };
+  const ay = thr("a-ay"), ar = thr("a-ar");
+  if (ay!=null && ar!=null && ar>=ay){ asay("紅燈門檻要比黃燈低。", true); return; }
+  if (ay!=null) rec.alertYellow = ay; if (ar!=null) rec.alertRed = ar;
   $("aSubmit").disabled = true;
   // Tony 12/04：按下新增／更新就先收起表單和鍵盤；存檔失敗才重新打開並顯示原因
   document.activeElement?.blur?.(); $("aPanel").hidden = true;
@@ -1835,7 +1846,7 @@ $("aform").addEventListener("submit", async e=>{
       const used = allTrades.some(t=>acctOf(t)===editingAcct);
       if (used && !["sec","trust"].includes(rec.type)){ $("aPanel").hidden=false; asay("這個帳戶已有交易紀錄，類型只能是證券或持股信託。", true); return; }
       if (!sh) rec.short = old.short && ["sec","trust"].includes(rec.type) ? old.short : rec.name;
-      const {id:_drop, ...oldRest} = old;
+      const {id:_drop, alertYellow:_ay, alertRed:_ar, ...oldRest} = old;
       await db.collection("accounts").doc(editingAcct).set({...oldRest, ...rec, order:old.order||99});
       asay(`已更新 ${rec.name}。`);
     } else {
