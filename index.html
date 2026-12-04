@@ -622,7 +622,7 @@ section:has(> #hold){display:none!important}
 .bkrow.off{opacity:.5}
 .bkrow.solo{padding-top:0}
 .bklab.bkname{font-size:1.2rem;font-weight:800}
-.bklab{font:inherit;font-size:.95rem;color:var(--fg);background:none;border:0;padding:4px 0;text-align:left;cursor:pointer;min-width:0}
+.bklab{font:inherit;font-size:.95rem;color:var(--fg);background:none;border:0;padding:4px 0;text-align:left;cursor:default;min-width:0}
 .bkr{display:flex;flex-direction:column;align-items:flex-end;gap:2px}
 .bkamt{flex-direction:row;align-items:center;gap:6px;color:var(--muted);font-size:.85rem}
 .bkamt input{width:8em;text-align:right;font-size:1.15rem;font-weight:700;padding:4px 0;border:0;border-radius:0;background:transparent;box-shadow:none;-webkit-appearance:none;appearance:none;caret-color:var(--accent)}
@@ -1748,12 +1748,11 @@ function renderAcctPage(){
       if (!solo){ const bn = document.createElement("div"); bn.className="bkname"; bn.textContent = bank; g.appendChild(bn); }
       inBank.forEach(a=>{
         const r = document.createElement("div"); r.className="bkrow"+(a.active===false?" off":"")+(solo?" solo":"");
-        const l = document.createElement("button"); l.type="button"; l.className="bklab"+(solo?" bkname":""); l.title="編輯帳戶資料";
+        const l = document.createElement("span"); l.className="bklab"+(solo?" bkname":"");   // Tony 12/04：點帳戶名稱不做事，新增帳戶只從右下角＋按鈕
         l.textContent = solo ? bank : BANK_LABEL(a);
         { const c=document.createElement("span"); c.className="chip"; c.textContent = a.currency==="USD" ? "USD" : "NTD"; l.appendChild(c);
           if (a.currency==="USD" && rate){ const fx=document.createElement("span"); fx.className="bkfx num"; fx.textContent=`（匯率 ${fmt(rate,2)}）`; l.appendChild(fx); } }
         if (a.active===false){ const c=document.createElement("span"); c.className="chip"; c.textContent="停用"; l.appendChild(c); }
-        l.addEventListener("click",()=>editAcct(a));
         const b = lastBal(a.id), dp = a.currency==="USD"?2:0;
         const wrap = document.createElement("label"); wrap.className="bkamt";
         const pre = document.createElement("span"); pre.textContent = a.currency==="USD" ? "$" : "NT$"; pre.setAttribute("aria-hidden","true");
