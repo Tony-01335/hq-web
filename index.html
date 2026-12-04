@@ -3484,7 +3484,12 @@ if (page==="home") homeSoon();
     const pg = $r("pg-ret"); if (!pg || pg.hidden) return;
     pg.textContent = "";
     if (!plan){ const s=el("section","panel"); s.append(el("div","hm-empty", typeof db!=="undefined" && db ? "找不到退休計劃資料（playbooks／tony-retirement）。" : "正在讀取資料…")); pg.appendChild(s); return; }
-    const g = plan.goal||{}, target = g.targetAt65||0, ms = milestones(g);
+    const g = plan.goal||{}, target = g.targetAt65||0, ms0 = milestones(g);
+    // Tony 2026-12-04：里程碑從 2026 才有，2024、2025 用線性回推（沿 2026→2027 的增幅往前推），標「*」表示回推值、不是計劃原本的數字。
+    // 退休計劃之後若在 yearEndMilestones 自己補上這些年份，就改用計劃的數字。
+    const estYears = [...new Set(nets.filter(x=>!x.owner && x.total>0).map(x=>Number(x.date.slice(0,4))))].filter(y=>ms0.length>1 && y<ms0[0].yr).sort();
+    const step0 = ms0.length>1 ? ms0[1].v-ms0[0].v : 0;
+    const ms = [...estYears.map(y=>({key:String(y), label:y+"*", y:y+1, yr:y, v:Math.round(ms0[0].v - step0*(ms0[0].yr-y)), est:true})), ...ms0];
     const rate = typeof usdRate==="function" ? usdRate() : null;
     const me = typeof ownerAssets==="function" ? ownerAssets("tony", rate) : {g:{}, total:0, warn:[]};
     const sd = g.scopeDetail, scNow = scoped(me.byAcct, sd, today());
@@ -3549,12 +3554,6 @@ if (page==="home") homeSoon();
     const s4 = panel("🗓", "年底里程碑");
     const tb = el("table"); tb.innerHTML = "<tr><th>年底</th><th>里程碑</th><th>實際</th><th>差距</th><th></th></tr>";
     const tonyNets = nets.filter(x=>!x.owner && x.total>0).map(x=>({...x, total: histVal(x, sd)})).filter(x=>x.total>0);
-    // 里程碑開始之前的年底（例如 2024、2025）：只有實際值，另外顯示和前一年比的增幅
-    const firstYr = ms[0]?.yr ?? curYr, yEnd = y => tonyNets.filter(x=>x.date.startsWith(String(y))).sort((a,b)=>b.date.localeCompare(a.date))[0];
-    const hist = [...new Set(tonyNets.map(x=>Number(x.date.slice(0,4))))].filter(y=>y<firstYr).sort();
-    hist.forEach(y=>{ const e = yEnd(y), p = yEnd(y-1); const tr = el("tr","past");
-      [String(y), "—", N(e.total)].forEach(t=>tr.append(el("td","",t)));
-      const gp = p ? (e.total-p.total)/p.total : null; tr.append(el("td", gp==null?"":gp>=0?"up":"down", gp==null?"":P(gp))); tr.append(el("td","",gp==null?"":"年增")); tb.append(tr); });
     ms.forEach(m=>{
       let act = null;
       if (m.yr===curYr) act = now>0 ? now : null;
@@ -3566,7 +3565,7 @@ if (page==="home") homeSoon();
       const c = el("td"); if (gp!=null) c.append(chip(gp)); tr.append(c);
       tb.append(tr);
     });
-    s4.append(tb, el("div","rt-note","達標＝超過里程碑；落後＝差距 10% 以內；警示＝差距超過 10%。" + (hist.length ? `${hist[0]}～${firstYr-1} 年還沒有里程碑，只列實際值和年增（年底月底快照，股票＋現金＋勞退，不扣房貸）。` : "")));
+    s4.append(tb, el("div","rt-note","達標＝超過里程碑；落後＝差距 10% 以內；警示＝差距超過 10%。" + (estYears.length ? `＊${estYears.join("、")} 的里程碑是回推值：用 ${ms0[0].yr}→${ms0[1].yr} 的增幅 ${N(step0)} 往前線性推算，不是退休計劃原本的數字。過去實際值取年底月底快照（股票＋現金＋勞退，不扣房貸）。` : "")));
     pg.appendChild(s4);
 
     // ⑤ 每月投入（從交易紀錄看本月買了幾次）
