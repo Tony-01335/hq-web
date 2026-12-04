@@ -1362,6 +1362,9 @@ function renderAccts(){
 let db = null, trades = [], type = "buy", editingId = null, filterSym = "", pendingDelete = null;
 const $ = id => document.getElementById(id);
 const fmt = (n, d=2) => Number(n).toLocaleString("en-US",{minimumFractionDigits:d,maximumFractionDigits:d});
+// Tony 2026-12-04：台股股價小數位照跳動單位。一般股票 <50 元 2 位、50–500 元 1 位、500 元以上整數；ETF（00 開頭）一律 2 位；美股 2 位。
+const pxDp = (sym, v) => { sym = String(sym||""); return !/^\d/.test(sym) || /^00/.test(sym) ? 2 : v<50 ? 2 : v<500 ? 1 : 0; };
+const fmtPx = (sym, v) => fmt(v, pxDp(sym, v));
 const fmtSh = n => Number(n).toLocaleString("en-US",{maximumFractionDigits:5});
 const today = () => { const d=new Date(); return new Date(d.getTime()-d.getTimezoneOffset()*6e4).toISOString().slice(0,10); };
 const esc = s => String(s ?? "").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -1457,7 +1460,7 @@ function refreshTicket(){
   $("dateTxt").innerHTML = d ? `${esc(d.slice(5).replace("-","/"))}${d===td ? "<small>今天</small>" : d.slice(0,4)!==td.slice(0,4) ? `<small>${esc(d.slice(0,4))}</small>` : ""}` : "選日期";
   const H = editingId ? holdingsExcluding(editingId) : holdings(), h = H[s], have = h && h.shares>1e-9 ? h.shares : 0;
   let lc = null; try { lc = lastClose(s); } catch(e){}
-  const px = lc && lc.close>0 ? `現價 <b>${fmt(lc.close)}</b>` : "";
+  const px = lc && lc.close>0 ? `現價 <b>${fmtPx(s, lc.close)}</b>` : "";
   $("haveLine").innerHTML = !s ? "" : have ? `<span>目前持有 <b>${fmtSh(have)}</b> 股</span><span>均價 <b>${fmt(h.cost/have)}</b>${px?"　"+px:""}</span>` : `<span>目前沒有持股</span><span>${px}</span>`;
   const q = $("sellQuick"); q.hidden = !(type==="sell" && have>0); q.textContent = "";
   if (!q.hidden) [["1/4",.25],["一半",.5],[`全部 ${fmtSh(have)}`,1]].forEach(([lab,f])=>{
@@ -2179,9 +2182,9 @@ function renderBoard(){
     const od = orderFor(r.s);
     if (od.length){ sb.classList.add("hot"); sb.title="今買賣有單"; hotSyms.add(r.s);
       let lv = card.querySelector(".lv"); if (!lv){ lv=document.createElement("div"); lv.className="lv"; card.appendChild(lv); }
-      od.slice().reverse().forEach(o=>{ const d=document.createElement("div"); d.className="near"; const a=document.createElement("span"); a.className="hot"; a.textContent=`今買賣・${o.side}${o.type?"（"+o.type+"）":""}${o.condition?" "+o.condition:""}`; const b=document.createElement("span"); b.className="num"; b.textContent=[o.price!=null?fmt(o.price, o.price<50?2:o.price<1000?1:0):"", o.qty||"", o.amount!=null?fmt(o.amount,usd?2:0):""].filter(Boolean).join("・"); d.append(a,b); lv.prepend(d); });
+      od.slice().reverse().forEach(o=>{ const d=document.createElement("div"); d.className="near"; const a=document.createElement("span"); a.className="hot"; a.textContent=`今買賣・${o.side}${o.type?"（"+o.type+"）":""}${o.condition?" "+o.condition:""}`; const b=document.createElement("span"); b.className="num"; b.textContent=[o.price!=null?fmtPx(r.s, o.price):"", o.qty||"", o.amount!=null?fmt(o.amount,usd?2:0):""].filter(Boolean).join("・"); d.append(a,b); lv.prepend(d); });
     }
-    const c2=document.createElement("span"); const mb=document.createElement("b"); mb.textContent = r.mv!=null?money(r.mv,usd):"—"; const ms2=document.createElement("small"); ms2.textContent = r.h?`${fmtSh(r.h.shares)} 股`:(r.lc?`收盤 ${fmt(r.lc.close,2)}`:"");
+    const c2=document.createElement("span"); const mb=document.createElement("b"); mb.textContent = r.mv!=null?money(r.mv,usd):"—"; const ms2=document.createElement("small"); ms2.textContent = r.h?`${fmtSh(r.h.shares)} 股`:(r.lc?`收盤 ${fmtPx(r.s, r.lc.close)}`:"");
     if (showCost && r.h){ mb.textContent = money(r.h.cost,usd); ms2.textContent = r.h.shares>0 ? "$ "+fmt(r.h.cost/r.h.shares,2) : ""; } c2.append(mb,ms2);
     const c3=document.createElement("span"); const pb=document.createElement("b"); const pr=document.createElement("small");
     if (plMode>0 && (plMode!==1 || r.pl!=null)){ const rz=r.h?.realized||0, dv=r.h?.div||0, t = plMode===1 ? r.pl+rz+dv : plMode===2 ? dv : rz, tr=r.h?.cost>0?t/r.h.cost:null;
@@ -2262,12 +2265,12 @@ function renderToday(rows, usd){
   list.forEach(({r,pv,d,pl})=>{
     const row=document.createElement("button"); row.type="button"; row.className="hrow trow";
     const od = orderFor(r.s), det=document.createElement("div"); det.className="hdet"; det.hidden=!(od.length && openRows.has(r.s));
-    if (od.length){ det.appendChild(orderCard(od, usd)); row.setAttribute("aria-expanded", openRows.has(r.s)); } else row.style.cursor="default";
+    if (od.length){ det.appendChild(orderCard(od, usd, r.s)); row.setAttribute("aria-expanded", openRows.has(r.s)); } else row.style.cursor="default";
     row.addEventListener("click",()=>{ if (!od.length) return; const o=det.hidden; det.hidden=!o; row.setAttribute("aria-expanded",o); o?openRows.add(r.s):openRows.delete(r.s); });
     const c1=document.createElement("span"); const a=document.createElement("b"); a.className="sym"+(showNames?" nm":"")+(hotSyms.has(r.s)?" hot":""); a.textContent=symLabel(r.s); if (hotSyms.has(r.s)) a.title="接近買賣點／警示點";
     const a2=document.createElement("small"); a2.textContent=fmtSh(r.h.shares)+" 股"; c1.append(a,a2);
     const c2=document.createElement("span"); const b=document.createElement("b"); b.className=sg(d??0);
-    b.textContent=(d>0?"▲ ":d<0?"▼ ":"")+fmt(r.lc.close,2);
+    b.textContent=(d>0?"▲ ":d<0?"▼ ":"")+fmtPx(r.s, r.lc.close);
     const b2=document.createElement("small"); b2.className=sg(d??0);
     b2.textContent = d!=null ? `${d>=0?"+":""}${fmt(d,2)}　${pctS(d/pv,1)}` : "缺前收"; c2.append(b,b2);
     // 漲跌到或接近 ±10%（≥9.5%）：現價和漲跌% 亮燈，台股漲跌停、美股大漲大跌都看得到（Tony 2026-12-03）
@@ -2371,7 +2374,7 @@ function boardCard(r, totMV, usd){
   hd.append(name, rt); c.appendChild(hd);
   const kv=document.createElement("div"); kv.className="kv";
   const add=(k,v,cls)=>{ const d=document.createElement("div"); const a=document.createElement("span"); a.textContent=k; const b=document.createElement("b"); b.textContent=v; if(cls) b.className=cls; d.append(a,b); kv.appendChild(d); };
-  add(["Alpha Vantage","Google Finance"].includes(r.lc?.src) && (Date.now()-Date.parse(r.lc.updatedAt||0))<864e5 ? "現價" : "收盤", close!=null?fmt(close,2)+(r.lc?.chg!=null?` (${r.lc.chg>=0?"+":""}${r.lc.chg.toFixed(2)}%)`:""):"—", r.lc?.chg!=null?(r.lc.chg>=0?"up":"down"):"");
+  add(["Alpha Vantage","Google Finance"].includes(r.lc?.src) && (Date.now()-Date.parse(r.lc.updatedAt||0))<864e5 ? "現價" : "收盤", close!=null?fmtPx(r.s, close)+(r.lc?.chg!=null?` (${r.lc.chg>=0?"+":""}${r.lc.chg.toFixed(2)}%)`:""):"—", r.lc?.chg!=null?(r.lc.chg>=0?"up":"down"):"");
   add("成本", r.h?money(r.h.cost,usd):"—");
   const sgn = v => (v>=0?"+":"")+money(v,usd), cl = v => v>=0?"up":"down";
   const rz = r.h?.realized||0, dv = r.h?.div||0;
@@ -2391,7 +2394,7 @@ function boardCard(r, totMV, usd){
     sellPrice = avg*(1+thr/100)*(1+FEE_B); if (usOf(r.s)) sellPrice = Math.ceil(sellPrice*100-1e-6)/100;
     const dist = (sellPrice-close)/close;
     const stopS = wt!=null && st.stopSell!=null && wt*100<st.stopSell;
-    line(`停利第 ${stage} 階（報酬 >${thr}%${stage===5?"，賣至最低風控佔比":`，賣 ${st.sellN||st.N||1} 股`}）`, `${fmt(sellPrice,2)}（距 ${pctS(dist)}）${stopS?"・停賣":""}`, dist<=0.06 && !stopS, true);
+    line(`停利第 ${stage} 階（報酬 >${thr}%${stage===5?"，賣至最低風控佔比":`，賣 ${st.sellN||st.N||1} 股`}）`, `${fmtPx(r.s, sellPrice)}（距 ${pctS(dist)}）${stopS?"・停賣":""}`, dist<=0.06 && !stopS, true);
   }
   // 買入階梯
   if (st.buy && (st.ladder||LADDER[st.buy])){
@@ -2402,10 +2405,10 @@ function boardCard(r, totMV, usd){
       const sn = us && usSnap(), startTier = (sn && !/^\d{4}-\d{2}-\d{2}$/.test(from)) ? (sn.nextOrders?.[r.s]?.stage||1) : 1;
       if (us) levels.forEach(l=>{ l.px = Math.floor(l.px*100+1e-6)/100; });
       const next = levels.slice(startTier-1).find(l=>l.px<close);
-      line(`基準 P（${st.buy} 階梯）`, `${fmt(P,2)}・${from}`);
+      line(`基準 P（${st.buy} 階梯）`, `${fmtPx(r.s, P)}・${from}`);
       if (next){
         const dist=(close-next.px)/close, cancel = sellPrice!=null && next.px>sellPrice, stopB = wt!=null && st.stopBuy!=null && wt*100>st.stopBuy;
-        line(`下個買點 第 ${next.i+1} 階 −${next.d}%（買 ${next.n} 股）`, `${fmt(next.px,2)}（距 −${(dist*100).toFixed(1)}%）${cancel?"・高於停利價取消":stopB?"・停買":""}`, dist<=0.06 && !cancel && !stopB, true);
+        line(`下個買點 第 ${next.i+1} 階 −${next.d}%（買 ${next.n} 股）`, `${fmtPx(r.s, next.px)}（距 −${(dist*100).toFixed(1)}%）${cancel?"・高於停利價取消":stopB?"・停買":""}`, dist<=0.06 && !cancel && !stopB, true);
       } else line("買入階梯", "已低於最後一階");
     } else line("基準 P", "需要收盤價紀錄");
   }
@@ -2493,7 +2496,7 @@ const TRADE_APP = {
   "vault-sec": {name:"富貴角6號", url:"shortcuts://run-shortcut?name=%E5%AF%8C%E8%B2%B4%E8%A7%926%E8%99%9F"}
 };
 // 點開一列：只顯示今買賣給的單（買或賣、數量、價格）
-function orderCard(od, usd){
+function orderCard(od, usd, sym){
   const c=document.createElement("div"); c.className="bcard ocard";
   if (!od.length){ const e=document.createElement("div"); e.className="oempty"; e.textContent="今買賣：這檔今天沒有單"; c.appendChild(e); return c; }
   od.forEach(o=>{
@@ -2502,7 +2505,7 @@ function orderCard(od, usd){
     const sd=document.createElement(app?"a":"b"); sd.className="oside "+(o.side==="買"?"up":"down"); sd.textContent=o.side;
     if (app){ sd.href=app.url; sd.title=`開啟 ${app.name}`; sd.addEventListener("click", e=>e.stopPropagation()); }
     const m=document.createElement("div"); m.className="omain";
-    const q=document.createElement("b"); q.textContent=[o.qty, o.price!=null?"@ "+fmt(o.price, o.price<50?2:o.price<1000?2:0):""].filter(Boolean).join("　");
+    const q=document.createElement("b"); q.textContent=[o.qty, o.price!=null?"@ "+fmtPx(o.symbol||sym, o.price):""].filter(Boolean).join("　");
     const sub=document.createElement("small"); sub.textContent=[o.type, o.condition].filter(Boolean).join("・");
     m.append(q, sub);
     const a=document.createElement("span"); a.className="oamt num"; a.textContent = o.amount!=null ? "$ "+fmt(o.amount, usd?2:0) : "";
@@ -2514,7 +2517,7 @@ function renderPxGrid(syms){
   const g=$("pxGrid"); const keep={}; g.querySelectorAll("input").forEach(i=>{ if(i.value) keep[i.dataset.s]=i.value; });
   g.textContent="";
   syms.forEach(s=>{ const l=document.createElement("label"); l.textContent=s; const i=document.createElement("input"); i.className="num"; i.type="number"; i.step="any"; i.inputMode="decimal"; i.dataset.s=s;
-    const lc=lastClose(s); i.placeholder = lc?`${fmt(lc.close,2)}（${lc.date.slice(5)}）`:"收盤價"; if(keep[s]) i.value=keep[s]; l.appendChild(i); g.appendChild(l); });
+    const lc=lastClose(s); i.placeholder = lc?`${fmtPx(s, lc.close)}（${lc.date.slice(5)}）`:"收盤價"; if(keep[s]) i.value=keep[s]; l.appendChild(i); g.appendChild(l); });
 }
 $("pxDate").value = today();
 function pxSay(t,err){ const m=$("pxMsg"); m.textContent=t; m.className="msg"+(err?" err":""); }
@@ -3073,7 +3076,7 @@ function homeToday(o){
     if (!bk && acctById(a0)?.owner!==o) return;
     [["買", od.buys], ["賣", od.sells]].forEach(([side, list])=>(list||[]).forEach(x=>{
       const a = bk ? tdAcctFor(bk, x.symbol) : a0, app = TRADE_APP[a], usd = acctById(a)?.currency==="USD";
-      const f = document.createDocumentFragment(); f.append(hEl("span", side==="買"?"up":"down", side), ` ${x.symbol}　${[x.qty, x.price!=null?"@ "+fmt(x.price, x.price<1000?2:0):""].filter(Boolean).join(" ")}`);
+      const f = document.createDocumentFragment(); f.append(hEl("span", side==="買"?"up":"down", side), ` ${x.symbol}　${[x.qty, x.price!=null?"@ "+fmtPx(x.symbol, x.price):""].filter(Boolean).join(" ")}`);
       let btn = null; if (app){ btn = hEl("a", "td-go f", "下單"); btn.href = app.url; btn.title = `開啟 ${app.name}`; }
       oRows.push(row(acctById(a)?.currency==="USD"?"🇺🇸":"📈", f, [bk?.symbols?.[x.symbol]?.name, acctName(a), x.condition||x.type].filter(Boolean).join("・"), btn));
       if (od.date && (!oDate || od.date>oDate)) oDate = od.date;
