@@ -665,7 +665,7 @@ section:has(> #hold){display:none!important}
 #pg-acct .bkamt input.lowr{color:var(--lowR);font-weight:800;text-shadow:0 0 8px color-mix(in srgb,var(--lowR) 70%,transparent);animation:hotBlink 1s ease-in-out infinite}
 @media (prefers-reduced-motion:reduce){#pg-acct .bkamt input.lowy,#pg-acct .bkamt input.lowr{animation:none}}
 .bkfx{font-size:.8rem;color:var(--muted);margin-left:2px;white-space:nowrap}
-.bklab{white-space:nowrap}
+.bklab{white-space:nowrap;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 .bknote:empty{display:none}
 /* ---- 總覽頁 ---- */
 .wrap:has(#pg-home:not([hidden])){gap:8px;padding-top:6px}
@@ -1748,7 +1748,8 @@ function renderAcctPage(){
       if (!solo){ const bn = document.createElement("div"); bn.className="bkname"; bn.textContent = bank; g.appendChild(bn); }
       inBank.forEach(a=>{
         const r = document.createElement("div"); r.className="bkrow"+(a.active===false?" off":"")+(solo?" solo":"");
-        const l = document.createElement("span"); l.className="bklab"+(solo?" bkname":"");   // Tony 12/04：點帳戶名稱不做事，新增帳戶只從右下角＋按鈕
+        const l = document.createElement("span"); l.className="bklab"+(solo?" bkname":""); l.title="長按編輯帳戶";   // Tony 12/04：點一下不做事；長按 0.5 秒編輯這個帳戶；新增只從右下角＋按鈕
+        acctLongPress(l, a);
         l.textContent = solo ? bank : BANK_LABEL(a);
         { const c=document.createElement("span"); c.className="chip"; c.textContent = a.currency==="USD" ? "USD" : "NTD"; l.appendChild(c);
           if (a.currency==="USD" && rate){ const fx=document.createElement("span"); fx.className="bkfx num"; fx.textContent=`（匯率 ${fmt(rate,2)}）`; l.appendChild(fx); } }
@@ -1789,6 +1790,14 @@ function resetAcctForm(){
   $("a-owner").value="tony"; $("a-type").value="cash"; $("a-cur").value="TWD"; $("a-active").checked=true;
   $("aFormTitle").textContent="新增銀行帳戶"; $("aSubmit").textContent="新增銀行帳戶"; $("aCancel").hidden=false; $("aCancel").textContent="取消"; shortVis();
 }
+function acctLongPress(el, a){
+  let t = null, x0 = 0, y0 = 0;
+  const stop = ()=>{ clearTimeout(t); t = null; };
+  el.addEventListener("pointerdown", e=>{ x0 = e.clientX; y0 = e.clientY; stop(); t = setTimeout(()=>{ t = null; if (typeof haptic==="function") haptic(); editAcct(a); }, 500); });
+  el.addEventListener("pointermove", e=>{ if (t && Math.hypot(e.clientX-x0, e.clientY-y0) > 8) stop(); });
+  ["pointerup","pointercancel","pointerleave"].forEach(ev=>el.addEventListener(ev, stop));
+  el.addEventListener("contextmenu", e=>e.preventDefault());
+}
 function editAcct(a){
   editingAcct=a.id;
   $("a-name").value=a.name||""; $("a-bank").value=a.bank||""; $("a-short").value=a.short||"";
@@ -1807,11 +1816,13 @@ $("aform").addEventListener("submit", async e=>{
   const sh = $("a-short").value.trim(); if (["sec","trust"].includes(rec.type) && sh) rec.short = sh;
   if (!rec.name || !rec.bank){ asay("名稱和銀行要填。", true); return; }
   $("aSubmit").disabled = true;
+  // Tony 12/04：按下新增／更新就先收起表單和鍵盤；存檔失敗才重新打開並顯示原因
+  document.activeElement?.blur?.(); $("aPanel").hidden = true;
   try{
     if (editingAcct){
       const old = accounts.find(a=>a.id===editingAcct) || {};
       const used = allTrades.some(t=>acctOf(t)===editingAcct);
-      if (used && !["sec","trust"].includes(rec.type)){ asay("這個帳戶已有交易紀錄，類型只能是證券或持股信託。", true); return; }
+      if (used && !["sec","trust"].includes(rec.type)){ $("aPanel").hidden=false; asay("這個帳戶已有交易紀錄，類型只能是證券或持股信託。", true); return; }
       if (!sh) rec.short = old.short && ["sec","trust"].includes(rec.type) ? old.short : rec.name;
       const {id:_drop, ...oldRest} = old;
       await db.collection("accounts").doc(editingAcct).set({...oldRest, ...rec, order:old.order||99});
@@ -1822,7 +1833,7 @@ $("aform").addEventListener("submit", async e=>{
       await db.collection("accounts").add(rec); asay(`已新增 ${rec.name}。`);
     }
     resetAcctForm(); $("aPanel").hidden=true;
-  }catch(err){ asay(err?.code==="invalid_argument" ? "你目前沒有寫入權限，沒有存。" : "存檔失敗（"+(err?.code||"未知錯誤")+"），請再試一次。", true); }
+  }catch(err){ $("aPanel").hidden=false; asay(err?.code==="invalid_argument" ? "你目前沒有寫入權限，沒有存。" : "存檔失敗（"+(err?.code||"未知錯誤")+"），請再試一次。", true); }
   finally{ $("aSubmit").disabled=false; }
 });
 resetAcctForm();
