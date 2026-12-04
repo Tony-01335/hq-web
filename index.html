@@ -665,6 +665,8 @@ section:has(> #hold){display:none!important}
 #pg-acct .bkamt input.lowr{color:var(--lowR);font-weight:800;text-shadow:0 0 8px color-mix(in srgb,var(--lowR) 70%,transparent);animation:hotBlink 1s ease-in-out infinite}
 @media (prefers-reduced-motion:reduce){#pg-acct .bkamt input.lowy,#pg-acct .bkamt input.lowr{animation:none}}
 .bkfx{font-size:.8rem;color:var(--muted);margin-left:2px;white-space:nowrap}
+.hm-sub .bkfx{font-size:inherit;margin-left:0;color:inherit}
+.hm-sub .bkfx.fxlo{color:#12a150} .hm-sub .bkfx.fxhi{color:#ff1f1f}
 .bkfx.fxlo,.bkfx.fxhi{font-weight:800;animation:hotBlink 1s ease-in-out infinite}
 .bkfx.fxlo{color:#12a150;text-shadow:0 0 8px rgba(18,161,80,.7)}
 .bkfx.fxhi{color:#ff1f1f;text-shadow:0 0 8px rgba(255,31,31,.7)}
@@ -3175,8 +3177,8 @@ function renderHome(){
     if (prev && me.total>0){
       const d = me.total-prev.total, b = hEl("b", d>0?"up":d<0?"down":"", `${d>=0?"+":""}${hMoney(d)}（${pctS(d/prev.total,1)}）`);
       sub.append("日增 ", b);   // Tony 12/04：原「較 MM/DD」改叫日增值
-      if (o==="tony" && rate) sub.append(`・匯率 ${fmt(rate,2)}`);
-    } else if (o==="tony" && rate) sub.textContent = `美元匯率 ${fmt(rate,2)}`;
+      if (o==="tony" && rate){ sub.append("・"); sub.append(hEl("span", "bkfx"+(rate<31.5?" fxlo":rate>33.5?" fxhi":""), `匯率 ${fmt(rate,2)}`)); }
+    } else if (o==="tony" && rate) sub.append(hEl("span", "bkfx"+(rate<31.5?" fxlo":rate>33.5?" fxhi":""), `美元匯率 ${fmt(rate,2)}`));   /* 匯率門檻同銀行頁（Tony 12/04） */
     sec.appendChild(sub);
     const keys = (o==="tony" ? ["stock","cash","pension"] : ["stock","cash"]).filter(k=>me.g[k] && me.g[k].v>0);
     const st = hEl("div", "hm-stack"); st.setAttribute("aria-hidden","true");
