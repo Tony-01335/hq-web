@@ -1030,6 +1030,11 @@ body{-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
 .hm-td .td-m{flex:1;min-width:0}
 .hm-td .td-m div{font-weight:650;font-size:.9rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .hm-td .td-m>span{display:block;font-size:.76rem;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hm-td .td-msg{cursor:pointer;align-items:flex-start}
+.hm-td .td-msg .td-body{white-space:normal;font-size:.8rem;line-height:1.5;color:var(--fg);margin-top:6px}
+.hm-td .td-msg .td-body p{margin:6px 0 0;color:var(--muted)}
+.hm-td .td-msg.open .td-m div{white-space:normal}
+.hm-td .td-done{font-size:.74rem;color:var(--muted);padding:8px 0 0;border-top:1px solid var(--line)}
 .hm-td .td-go{flex:none;border:1px solid var(--fg);border-radius:999px;padding:5px 12px;font:inherit;font-size:.8rem;font-weight:650;background:none;color:var(--fg);text-decoration:none;cursor:pointer}
 .hm-td .td-go.f{background:var(--fg);color:var(--panel)}
 .hm-td .td-ok{flex:none;font-size:.78rem;color:var(--muted)}
@@ -3026,7 +3031,7 @@ showPage(page);
 // 不扣信用卡；國泰美金就是美股剩餘資金，只算這一次。
 // 小C、小金庫（代管）各有自己的淨值卡（股票總和＋現金總和），不算進 Tony 淨值（Tony 2026-12-03）。
 // 每天開總覽且資料完整時把當天淨值存進 db networth：Tony 的 id = 日期；小C／小金庫 id = 歸屬_日期（欄位 owner）。
-let hEntries = [], hNet = [], hTimer = null;
+let hEntries = [], hNet = [], hMsgs = [], hTimer = null;
 const hLastSaved = {};
 // Tony 2026-12-03：台股＋美股複委託＋信託 = 股票；台幣＋美金 = 現金
 const H_COLS = {stock:"#587086", cash:"#c18c5c", pension:"#879a78"};   // 和走勢線同色（Tony 12/04：方塊顏色要對上線條）
@@ -3086,7 +3091,7 @@ function homeToday(o){
   const box = hEl("div", "hm-td"), t = today(), now = new Date(), items = [];
   const row = (icon, title, sub, btn, cls) => { const r = hEl("div", "td-r"), m = hEl("div", "td-m"); const tt = hEl("div", cls||""); if (title instanceof Node) tt.append(title); else tt.textContent = title; m.append(tt, hEl("span", "", sub)); r.append(hEl("div", "td-i", icon), m); if (btn) r.append(btn); return r; };
   const goBtn = (label, acctId, sym) => { const b = hEl("button", "td-go", label); b.type = "button"; b.addEventListener("click", ()=>{ bAcct = acctId; try{ localStorage.setItem("board-acct", acctId); }catch(e){} goTrade(sym); }); return b; };
-  const sec = (label, rows) => { if (!rows.length) return; box.append(hEl("div", "td-s", label)); rows.forEach(r=>box.append(r)); items.push(...rows); };
+  const sec = (label, rows, noCount) => { if (!rows.length) return; box.append(hEl("div", "td-s", label)); rows.forEach(r=>box.append(r)); if (!noCount) items.push(...rows); };
   const bks = tdBooks(o);
   // 1) 今買賣的單
   const oRows = []; let oDate = null;
@@ -3139,10 +3144,27 @@ function homeToday(o){
       else if (cap.stopBuyUsd && mv>=cap.stopBuyUsd) rRows.push(row("🔔", "美國註冊證券到停買線", `US$ ${fmt(mv,0)}／停買 ${fmt(cap.stopBuyUsd,0)}・美股停止買進`, null, "wn")); }
   }
   sec("提醒", rRows);
+  // 5) 留言板（Tony 2026-12-04）：各顧問對話與財務總部之間的留言（試算表 db_messages）。等你決定的排前面，再來還沒處理的；點一下展開內容
+  if (o==="tony"){
+    const MN = {hq:"財務總部","tony-us":"Tony美股","tony-tw":"Tony台股","c-tw":"小C","vault-tw":"小金庫","tony-retirement":"退休金計劃"}, nm = k => MN[k]||k;
+    const ago = x => { const d = Math.floor((Date.now()-Date.parse(x.createdAt||""))/864e5); return d>=1 ? `・${d} 天前` : ""; };
+    const mrow = (x, wait) => {
+      const r = row(wait?"❓":"✉️", x.subject||"（沒有標題）", `${nm(x.from)} → ${nm(x.to)}・${wait?"等你決定":"等"+nm(x.to)+"處理"}${ago(x)}`, null, wait?"wn":"");
+      r.classList.add("td-msg"); const body = hEl("div", "td-body", x.text||""); if (x.reply) body.append(hEl("p", "", "回覆："+x.reply)); body.hidden = true;
+      r.querySelector(".td-m").append(body); r.addEventListener("click", ()=>{ body.hidden = !body.hidden; r.classList.toggle("open", !body.hidden); });
+      return r;
+    };
+    const by = (a,b) => String(a.createdAt||"").localeCompare(String(b.createdAt||""));
+    const wait = hMsgs.filter(x=>x.status==="等Tony").sort(by), pend = hMsgs.filter(x=>x.status==="待處理").sort(by);
+    sec("留言板・等你決定", wait.map(x=>mrow(x, true)));
+    sec("留言板・對話之間還沒處理", pend.map(x=>mrow(x, false)), true);   // 不算進「件」：那是顧問的事，不是 Tony 的
+    const done = hMsgs.filter(x=>x.status==="已完成" && String(x.doneAt||"").slice(0,10)===t).length;
+    if (done) box.append(hEl("div", "td-done", `留言板今天已處理 ${done} 封`));
+  }
   const wd = "日一二三四五六"[now.getDay()], head = hEl("div", "td-h");
   head.append("今日", hEl("small", "", `${t.slice(5).replace("-","/")}（${wd}）`)); if (items.length) head.append(hEl("b", "", items.length+" 件"));
   box.prepend(head);
-  if (!items.length) box.append(hEl("div", "td-none", "今天沒有要做的事。"));
+  if (!items.length) box.querySelector(".td-h").after(hEl("div", "td-none", "今天沒有要你做的事。"));
   return box;
 }
 function renderHome(){
@@ -3364,6 +3386,7 @@ function renderHomeTrend(box, list, now, keys, o){
   const d = await window.claude?.use?.("db"); if (!d) return;
   d.collection("balances").onSnapshot(()=>homeSoon(), ()=>{});
   d.collection("networth").onSnapshot(s=>{ hNet = s.docs.map(x=>({id:x.id, ...x.data()})).filter(x=>x.date && typeof x.total==="number"); homeSoon(); }, ()=>{});
+  d.collection("messages").onSnapshot(s=>{ hMsgs = s.docs.map(x=>({id:x.id, ...x.data()})).filter(x=>x.from && x.to); homeSoon(); }, ()=>{});
 })();
 // 總覽左右滑：切換 Tony／小C／小金庫（順序同上方 icon；門檻同股票頁：水平 50px 且大於垂直 1.5 倍）
 // 翻頁感：卡片跟著手指橫移，放開後整張滑出、下一張從另一側滑入；不到門檻就彈回（Tony 2026-12-03）
