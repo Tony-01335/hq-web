@@ -396,6 +396,10 @@ input:focus-visible,button:focus-visible,select:focus-visible{outline:2px solid 
 #pg-exp .xsay{display:flex;gap:6px;align-items:center;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:3px 3px 3px 12px}
 #pg-exp .xsay svg{width:18px;height:18px;flex:none;fill:none;stroke:var(--muted);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 #pg-exp .xsay input{flex:1;border:0;background:transparent;padding:8px 4px}
+#pg-exp .xsay .micL{flex:none;border:0;background:transparent;padding:0;margin:-3px 0 -3px -12px;width:44px;height:44px;display:grid;place-items:center;border-radius:12px;cursor:pointer}
+#pg-exp .xsay .micL.on svg{stroke:var(--exp)}
+#pg-exp .xsay .micL.on{animation:pulse 1.2s infinite}
+@media (prefers-reduced-motion:reduce){#pg-exp .xsay .micL.on{animation:none}}
 #pg-exp .xsay input:focus-visible{outline:none}
 #pg-exp .xsay .xgo{flex:none;border:0;border-radius:9px;background:var(--accent);color:var(--accent-ink);font-weight:700;padding:8px 14px}
 #pg-exp .mic{flex:none;border:0;background:transparent;font-size:1.1rem;padding:6px}
@@ -1001,10 +1005,10 @@ body{-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
 
       <form class="card" id="x-form" autocomplete="off">
         <div class="xsay">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>
+          <button type="button" class="micL" id="x-micL" aria-label="語音輸入"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg></button>
+          <button type="button" class="xgo" id="x-parse">解析</button>
           <input id="x-say" lang="zh-Hant-TW" inputmode="text" placeholder="說一句：午餐牛肉麵 180" aria-label="說一句話記帳">
           <button type="button" class="mic" id="x-mic" aria-label="語音輸入" hidden>🎤</button>
-          <button type="button" class="xgo" id="x-parse">解析</button>
         </div>
         <div class="hint" id="x-sayHint"></div>
         <div class="xamtrow">
@@ -2705,6 +2709,29 @@ $("mic").onclick=()=>{
     if(e&&e.code==="not_granted"){$("mic").hidden=true;$("sayHint").textContent="麥克風未授權，可改用手機鍵盤的語音輸入。"}
   });
 };
+/* Tony 2026-12-04：左手持機，按輸入框左邊這顆麥克風就直接語音輸入（瀏覽器語音辨識）；
+   不支援或沒授權時，退而叫出鍵盤。 */
+(function(){
+  const btn=$("micL"), SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  let rec=null, on=false, got="";
+  const fallback=msg=>{ $("sayHint").className="hint"; $("sayHint").textContent=msg; $("say").focus(); };
+  btn.onclick=()=>{
+    if(dict){ $("mic").onclick(); return; }
+    if(on&&rec){ try{rec.stop()}catch(e){} return; }
+    if(!SR){ fallback("這個瀏覽器不支援直接語音，請用鍵盤上的麥克風。"); return; }
+    try{
+      rec=new SR(); rec.lang="zh-TW"; rec.interimResults=true; rec.continuous=false; got="";
+      rec.onstart=()=>{ on=true; btn.classList.add("on"); $("say").value=""; $("sayHint").className="hint"; $("sayHint").textContent="請說，例如：午餐牛肉麵 180"; };
+      rec.onresult=e=>{ let t=""; for(const r of e.results) t+=r[0].transcript; got=t; $("say").value=t; };
+      rec.onerror=e=>{ const c=e&&e.error;
+        if(c==="not-allowed"||c==="service-not-allowed") fallback("麥克風或語音辨識沒有授權，請到 iPhone 設定允許，或先用鍵盤上的麥克風。");
+        else if(c==="no-speech") { $("sayHint").textContent="沒聽到聲音，再按一次麥克風。"; }
+        else if(c!=="aborted") fallback("語音辨識暫時不能用，請先用鍵盤上的麥克風。"); };
+      rec.onend=()=>{ on=false; btn.classList.remove("on"); if(got.trim()) doParse(); };
+      rec.start();
+    }catch(e){ on=false; btn.classList.remove("on"); fallback("語音辨識啟動失敗，請先用鍵盤上的麥克風。"); }
+  };
+})();
 claude.use("sample").then(s=>{sample=s});
 
 /* ---------- save ---------- */
