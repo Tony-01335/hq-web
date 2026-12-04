@@ -665,6 +665,12 @@ section:has(> #hold){display:none!important}
 #pg-acct .bkamt input.lowr{color:var(--lowR);font-weight:800;text-shadow:0 0 8px color-mix(in srgb,var(--lowR) 70%,transparent);animation:hotBlink 1s ease-in-out infinite}
 @media (prefers-reduced-motion:reduce){#pg-acct .bkamt input.lowy,#pg-acct .bkamt input.lowr{animation:none}}
 .bkfx{font-size:.8rem;color:var(--muted);margin-left:2px;white-space:nowrap}
+.bkfx.fxlo,.bkfx.fxhi{font-weight:800;animation:hotBlink 1s ease-in-out infinite}
+.bkfx.fxlo{color:#12a150;text-shadow:0 0 8px rgba(18,161,80,.7)}
+.bkfx.fxhi{color:#ff1f1f;text-shadow:0 0 8px rgba(255,31,31,.7)}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .bkfx.fxlo{color:#34d27a}}
+:root[data-theme="dark"] .bkfx.fxlo{color:#34d27a}
+@media (prefers-reduced-motion:reduce){.bkfx.fxlo,.bkfx.fxhi{animation:none}}
 .bklab{white-space:nowrap;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 .bknote:empty{display:none}
 /* ---- 總覽頁 ---- */
@@ -1755,7 +1761,7 @@ function renderAcctPage(){
         acctLongPress(l, a);
         l.textContent = solo ? bank : BANK_LABEL(a);
         { const c=document.createElement("span"); c.className="chip"; c.textContent = a.currency==="USD" ? "USD" : "NTD"; l.appendChild(c);
-          if (a.currency==="USD" && rate){ const fx=document.createElement("span"); fx.className="bkfx num"; fx.textContent=`（匯率 ${fmt(rate,2)}）`; l.appendChild(fx); } }
+          if (a.currency==="USD" && rate){ const fx=document.createElement("span"); fx.className="bkfx num"+(rate<31.5?" fxlo":rate>33.5?" fxhi":""); fx.textContent=`（匯率 ${fmt(rate,2)}）`; /* Tony 12/04：<31.5 綠閃、>33.5 紅閃 */ l.appendChild(fx); } }
         if (a.active===false){ const c=document.createElement("span"); c.className="chip"; c.textContent="停用"; l.appendChild(c); }
         const b = lastBal(a.id), dp = a.currency==="USD"?2:0;
         const wrap = document.createElement("label"); wrap.className="bkamt";
