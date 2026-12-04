@@ -1627,7 +1627,7 @@ render();
 
 // ---------- Page tabs ----------
 let page = "home";
-try { const p = localStorage.getItem("hq-page"); if (["acct","exp","board","home","ret"].includes(p)) page = p; } catch(e){}
+// Tony 2026-12-04：每次重開一律從總覽開始，不記上次停在哪一頁
 function showPage(p){
   page = p;
   try { localStorage.setItem("hq-page", p); } catch(e){}
@@ -2923,7 +2923,7 @@ const H_LAB = {stock:"股票總和", cash:"現金總和", pension:"勞退新制"
 const H_OWNERS = [{o:"tony", n:"Tony", icon:"👤"}, {o:"c", n:"小C", icon:"🧒"}, {o:"vault", n:"小金庫", icon:"💰"}];
 // Tony 2026-12-03：總覽跟股票頁一樣，上方三個 icon 切換 Tony／小C／小金庫
 let hSel = "tony";
-try { const v = localStorage.getItem("home-owner"); if (["tony","c","vault"].includes(v)) hSel = v; } catch(e){}
+// Tony 2026-12-04：每次重開一律先看 Tony，不記上次選誰
 function homeSoon(){ clearTimeout(hTimer); hTimer = setTimeout(renderHome, 80); }
 function acctMV(id){
   const H = holdings(allTrades.filter(t=>acctOf(t)===id)); let mv=0, cost=0; const miss=[];
