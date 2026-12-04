@@ -714,7 +714,7 @@ section:has(> #hold){display:none!important}
 .hm-rg button{font:inherit;font-size:.72rem;border:0;background:none;color:var(--muted);padding:3px 5px;border-radius:6px;cursor:pointer;min-height:26px}
 .hm-rg button[aria-pressed="true"],.hm-yr[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink);font-weight:600}
 .hm-yr{display:inline-flex;flex-direction:row;gap:0;margin:0;flex-shrink:0;align-items:center;white-space:nowrap;flex-wrap:nowrap;font-size:.72rem;color:var(--muted);padding:3px 5px 3px 2px;border-radius:6px;cursor:pointer;min-height:26px;box-sizing:border-box}
-.hm-yr input{width:1.4em;min-width:0;flex:none;border:0;outline:0;background:transparent;color:inherit;font:inherit;font-weight:inherit;text-align:right;padding:0;margin:0;-moz-appearance:textfield;appearance:textfield}
+.hm-yr input{width:22px;min-width:0;flex:none;border:0;outline:0;background:transparent;color:inherit;font:inherit;font-weight:inherit;text-align:right;padding:0;margin:0 0 0 -6px;font-size:16px;transform:scale(.72);transform-origin:right center;-moz-appearance:textfield;appearance:textfield}
 .hm-yr input::-webkit-outer-spin-button,.hm-yr input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
 .hm-proj{font-size:.78rem;color:var(--muted);text-align:center;margin-top:6px;line-height:1.4}
 .hm-proj b{color:var(--fg);font-family:var(--font-num)}
@@ -3151,7 +3151,7 @@ function renderHomeTrend(box, list, now, keys, o){
       const inp = hEl("input"); inp.type = "number"; inp.inputMode = "numeric"; inp.min = "1"; inp.max = "30"; inp.value = String(hYears); inp.setAttribute("aria-label", "幾年");
       const pick = ()=>{ hRange = "y"; try { localStorage.setItem("home-range", "y"); } catch(e){} };
       inp.addEventListener("focus", ()=>{ inp.select(); if (hRange!=="y"){ pick(); w.setAttribute("aria-pressed", true); seg.querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed", false)); } });
-      inp.addEventListener("change", ()=>{ const n = Math.min(30, Math.max(1, parseInt(inp.value)||1)); hYears = n; try { localStorage.setItem("home-years", String(n)); } catch(e){} pick(); homeSoon(); });
+      inp.addEventListener("change", ()=>{ inp.blur(); const n = Math.min(30, Math.max(1, parseInt(inp.value)||1)); hYears = n; try { localStorage.setItem("home-years", String(n)); } catch(e){} pick(); homeSoon(); });
       inp.addEventListener("keydown", e=>{ if (e.key==="Enter") inp.blur(); });
       w.addEventListener("click", e=>{ if (e.target!==inp){ pick(); homeSoon(); } });
       w.append(inp, "年"); seg.appendChild(w); return;
