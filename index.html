@@ -744,6 +744,7 @@ section:has(> #hold){display:none!important}
 .hm-yr input::-webkit-outer-spin-button,.hm-yr input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
 .hm-proj{font-size:.78rem;color:var(--muted);text-align:center;margin-top:6px;line-height:1.4}
 .hm-proj b{color:var(--fg);font-family:var(--font-num)}
+.hm-proj .hm-band{display:block;font-size:.68rem;font-family:var(--font-num)}
 .hm-proj small{display:block;font-size:.68rem}
 #pg-home .own-c .sh .cchip,#pg-home .own-vault .sh .cchip{letter-spacing:0}
 #bSum b{white-space:nowrap}
@@ -3290,7 +3291,11 @@ function hProjector(o, base){
     const M = t => { if (pts.length<2) return null; let i = pts.findIndex(p=>p[0]>=t); if (i<=0) i = i<0 ? pts.length-1 : 1;
       const [t0,v0] = pts[i-1], [t1,v1] = pts[i]; return v0 + (v1-v0)*(t-t0)/(t1-t0); };
     const t0 = hDay(base.d), m0 = M(t0);
+    // 保守～樂觀範圍（Tony 12/04，同退休頁）：從今天實際值直線拉到 65 歲的 goal.scenarios 保守／樂觀
+    const sc = plan && plan.goal && plan.goal.scenarios, scEnd = v => v==null ? null : typeof v==="number" ? v : Object.entries(v).sort((a,b)=>a[0].localeCompare(b[0])).at(-1)?.[1];
+    const tR = hDay(((plan && plan.goal && plan.goal.retireDate) || "2038-08")+"-28"), cLo = sc && scEnd(sc.conservative), cHi = sc && scEnd(sc.optimistic);
     return d => { const t = hDay(d), mon = (t-t0)/MON, r = {};
+      if (cLo && cHi && tR>t0){ const f = Math.min(1, (t-t0)/(tR-t0)); r.lo = base.total + (cLo-base.total)*f; r.hi = base.total + (cHi-base.total)*f; }
       const total = m0!=null ? base.total + (M(t)-m0) : base.total*Math.pow(1.07, mon/12);
       r.cash = base.cash!=null ? base.cash + saveCash*mon : null;
       r.pension = base.pension!=null ? base.pension + 18000*mon : null;
@@ -3337,6 +3342,8 @@ function renderHomeTrend(box, list, now, keys, o){
   const allSeries = ["total", ...keys];
   let series = allSeries.filter(k=>!hLinesOff.has(k)); if (!series.length) series = allSeries;
   const vals = []; [...pts, ...proj].forEach(p=>series.forEach(k=>{ if (typeof p[k]==="number") vals.push(p[k]); }));
+  const band = series.includes("total") && proj.some(p=>typeof p.hi==="number");
+  if (band) proj.forEach(p=>{ if (typeof p.hi==="number") vals.push(p.lo, p.hi); });
   const W=360, Hh=150, L=44, Rr=8, T=10, B=20, pw=W-L-Rr, ph=Hh-T-B;
   // Y 軸照顯示中的線的高低點自動縮放，不從 0 起（Tony 12/04：看得出差異）
   let lo = Math.min(...vals), hi = Math.max(...vals);
@@ -3352,6 +3359,8 @@ function renderHomeTrend(box, list, now, keys, o){
     const t = el("text",{x:Math.min(xx+3, W-Rr-24),y:T+8}); t.textContent = "推估"; svg.appendChild(t); }
   const acc = css("--fg"), col = k => k==="total" ? acc : H_LINE[k];
   const path = (ps, k) => ps.map((p,i)=>`${i?"L":"M"}${X(p.d).toFixed(1)} ${Y(p[k]).toFixed(1)}`).join("");
+  if (band){ const bp = proj.filter(p=>typeof p.hi==="number");   // 灰色保守～樂觀範圍，畫在線的下面
+    svg.appendChild(el("polygon",{points:[...bp.map(p=>`${X(p.d).toFixed(1)},${Y(p.hi).toFixed(1)}`), ...bp.slice().reverse().map(p=>`${X(p.d).toFixed(1)},${Y(p.lo).toFixed(1)}`)].join(" "), fill:acc, "fill-opacity":"0.1"})); }
   series.slice().reverse().forEach(k=>{ // 總淨值最後畫，蓋在最上面
     const sw = k==="total"?2.5:1.6;
     const pf = proj.filter(p=>typeof p[k]==="number");
@@ -3377,6 +3386,7 @@ function renderHomeTrend(box, list, now, keys, o){
     const nk = series.length===1 ? series : ["total"];
     note.append(`推估 ${e.d.slice(0,7).replace("-","/")} `);
     nk.forEach((k,i)=>{ if (typeof e[k]!=="number") return; if (i) note.append("・"); const it = hEl("span"); it.style.whiteSpace = "nowrap"; it.append(`${k==="total"?"總淨值":H_LAB[k]} `, hEl("b", "", hMoney(Math.round(e[k])))); note.append(it); });
+    if (nk[0]==="total" && band && typeof e.lo==="number"){ const rg = hEl("small", "hm-band"); rg.textContent = `保守 ${hMoney(Math.round(e.lo))}～樂觀 ${hMoney(Math.round(e.hi))}`; note.appendChild(rg); }
     box.appendChild(note);
   }
 }
