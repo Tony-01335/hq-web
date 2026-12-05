@@ -3012,7 +3012,7 @@ $("subnav").onclick=e=>{const v=e.target.dataset.v;if(!v||v===xCur||(v==="chart"
 (()=>{
   const pg=document.getElementById("pg-exp"); let sx=0,sy=0,dx=0,mode=null,el=null;
   pg.addEventListener("touchstart",e=>{
-    if(e.touches.length!==1||e.target.closest(".xtop,.sheet,.chart,input,select,textarea")){mode="off";return}
+    const ch=e.target.closest(".chart"); if(e.touches.length!==1||e.target.closest(".xtop,.sheet,input,select,textarea")||(ch&&ch.scrollWidth>ch.clientWidth+2)){mode="off";return}   // 圖表本身能橫向捲才讓給它，否則照樣可滑換頁
     el=$("v-"+xCur); sx=e.touches[0].clientX; sy=e.touches[0].clientY; dx=0; mode=null;
   },{passive:true});
   pg.addEventListener("touchmove",e=>{
