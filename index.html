@@ -509,6 +509,9 @@ input:focus-visible,button:focus-visible,select:focus-visible{outline:2px solid 
 #pg-exp .xsave{padding:9px}
 
 #pg-exp .xview{touch-action:pan-y}
+#pg-exp .xdots{display:flex;justify-content:center;gap:6px;padding:2px 0}
+#pg-exp .xdots i{width:7px;height:7px;border-radius:50%;background:var(--line)}
+#pg-exp .xdots i.on{background:var(--fg);width:16px;border-radius:4px}
 #pg-exp .xview.xin-l{animation:pgInL .24s cubic-bezier(.2,.8,.2,1)} #pg-exp .xview.xin-r{animation:pgInR .24s cubic-bezier(.2,.8,.2,1)}
 @media (prefers-reduced-motion: reduce){#pg-exp .xview.xin-l,#pg-exp .xview.xin-r{animation:none}}
 /* ---- 股票頁：再擠緊 ---- */
@@ -1127,11 +1130,16 @@ body{-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
         </div>
         <div class="pie" id="x-pie"></div>
       </div>
+      <div class="xdots" aria-hidden="true"><i class="on"></i><i></i></div>
+    </section>
+
+    <section id="x-v-bar" class="xview" hidden>
       <div class="card">
         <div class="monthbar"><h2 id="x-yTitle">年度趨勢</h2><span class="xkey"><span><i style="background:var(--exp)"></i>支出</span><span><i style="background:var(--inc)"></i>收入</span></span></div>
         <div class="chart" id="x-trend"></div>
         <div class="sum" id="x-ySum"></div>
       </div>
+      <div class="xdots" aria-hidden="true"><i></i><i class="on"></i></div>
     </section>
 
     <div class="sheet" id="x-sheet" hidden>
@@ -2991,14 +2999,14 @@ $("eDel").onclick=async()=>{const b=$("eDel"); if(!b.dataset.armed){b.dataset.ar
   try{await db.collection("entries").doc(editing.id).delete();closeEdit()}catch(err){$("eHint").className="hint err";$("eHint").textContent="刪除失敗："+(err&&err.message||"")}};
 
 /* ---------- tabs ---------- */
-const XV=["add","list","chart"]; let xCur="add";
+const XV=["add","list","chart","bar"]; let xCur="add";
 function showView(v,dir){
   xCur=v;
   XV.forEach(k=>{const s=$("v-"+k);s.hidden=k!==v; s.classList.remove("xin-l","xin-r"); if(k===v){s.style.transform="";if(dir){void s.offsetWidth;s.classList.add(dir>0?"xin-l":"xin-r")}}});
-  [...$("subnav").children].forEach(b=>b.classList.toggle("sel",b.dataset.v===v));
+  [...$("subnav").children].forEach(b=>b.classList.toggle("sel",b.dataset.v===(v==="bar"?"chart":v)));
   const pg=document.getElementById("pg-exp"); const y=pg.getBoundingClientRect().top; if(y<0) (document.scrollingElement||document.documentElement).scrollBy(0,y); document.body.scrollTop+=Math.min(0,y);
 }
-$("subnav").onclick=e=>{const v=e.target.dataset.v;if(!v||v===xCur)return; showView(v, XV.indexOf(v)>XV.indexOf(xCur)?1:-1)};
+$("subnav").onclick=e=>{const v=e.target.dataset.v;if(!v||v===xCur||(v==="chart"&&xCur==="bar"))return; showView(v, XV.indexOf(v)>XV.indexOf(xCur)?1:-1)};
 
 /* ---------- 左右滑切換 記一筆／明細／圖表（卡片跟著手指走，放開超過 50px 換頁） ---------- */
 (()=>{
