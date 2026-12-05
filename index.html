@@ -1784,8 +1784,8 @@ function renderAcctPage(){
         if (b && a.alertRed!=null && b.amount < a.alertRed) inp.classList.add("lowr");
         else if (b && a.alertOrange!=null && b.amount < a.alertOrange) inp.classList.add("lowo");
         else if (b && a.alertYellow!=null && b.amount < a.alertYellow) inp.classList.add("lowy");
-        // Tony 12/04：超過 7 天沒更新的餘額變淡灰（只變色，不另外通知）
-        if (b && b.date && (Date.parse(today())-Date.parse(b.date))/864e5 > 7){ inp.classList.add("stale"); inp.title = `${b.date} 更新，已超過 7 天`; }
+        // Tony 12/04：超過 7 天沒更新的餘額變淡灰（只變色，不另外通知）；定存不套用（12/05）
+        if (b && b.date && a.type!=="td" && (Date.parse(today())-Date.parse(b.date))/864e5 > 7){ inp.classList.add("stale"); inp.title = `${b.date} 更新，已超過 7 天`; }
         const note = document.createElement("small"); note.className="bkwhen"; note.textContent = "";
         inp.addEventListener("focus",()=>{ inp.value = inp.value.replace(/,/g,""); });
         inp.addEventListener("keydown",e=>{ if (e.key==="Enter"){ e.preventDefault(); inp.blur(); } });
