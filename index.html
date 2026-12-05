@@ -3448,7 +3448,7 @@ function renderHomeTrend(box, list, now, keys, o){
   [lo,(lo+hi)/2,hi].forEach(v=>{ const yy=Y(v); svg.appendChild(el("line",{x1:L,x2:W-Rr,y1:yy,y2:yy,stroke:css("--line"),"stroke-width":1}));
     const t=el("text",{x:L-4,y:yy+3,"text-anchor":"end"}); const dp = (hi-lo)/10000 >= 20 ? 0 : (hi-lo)/10000 >= 2 ? 1 : 2; t.textContent=Math.abs(v)<1 ? "0" : (v/10000).toFixed(dp)+"萬"; svg.appendChild(t); });
   if (proj.length){ const xx = X(last.d); svg.appendChild(el("line",{x1:xx,x2:xx,y1:T,y2:T+ph,stroke:css("--muted"),"stroke-width":1,"stroke-dasharray":"2 3","stroke-opacity":".6"}));
-    const t = el("text",{x:Math.min(xx+3, W-Rr-24),y:T+8}); t.textContent = "推估"; svg.appendChild(t); }
+    const t = el("text",{x:Math.min(xx+3, W-Rr-60),y:T+8}); t.textContent = "今天 ▸ 推估"; svg.appendChild(t); }
   const acc = css("--fg"), col = k => k==="total" ? acc : H_LINE[k];
   const path = (ps, k) => ps.map((p,i)=>`${i?"L":"M"}${X(p.d).toFixed(1)} ${Y(p[k]).toFixed(1)}`).join("");
   if (band){ const bp = proj.filter(p=>typeof p.hi==="number");   // 灰色保守～樂觀範圍，畫在線的下面
@@ -3461,8 +3461,27 @@ function renderHomeTrend(box, list, now, keys, o){
     if (ps.length>1) svg.appendChild(el("path",{d:path(ps,k), fill:"none", stroke:col(k), "stroke-width":sw, "stroke-linejoin":"round", "stroke-linecap":"round"}));
     const lp = ps.at(-1); svg.appendChild(el("circle",{cx:X(lp.d),cy:Y(lp[k]),r:k==="total"?3.5:2.5,fill:col(k)}));
   });
-  const lab = d => R.m>=12 ? d.slice(0,7).replace("-","/") : d.slice(5).replace("-","/");
-  [start, end].forEach((d,i)=>{ const t=el("text",{x:X(d),y:Hh-5,"text-anchor":i?"end":"start"}); t.textContent=lab(d); svg.appendChild(t); });
+  // X 軸（Tony 12/05：日期要看得懂）：刻度放在整年／整月／整週的位置，寫「2027年」「4月」「12/09」，右邊「今天」標出推估的分界
+  { const days = (t1-t0)/864e5, ymd = ms => new Date(ms).toISOString().slice(0,10), U = (y,m,d)=>Date.UTC(y,m,d);
+    const s0 = new Date(t0), ticks = [];
+    const addMonths = (stepM, lab) => { let y = s0.getUTCFullYear(), m = Math.floor(s0.getUTCMonth()/stepM)*stepM; for (let i=0; i<400; i++){ const ms = U(y, m, 1); if (ms>t1) break; if (ms>=t0) ticks.push({ms, lab:lab(y,m)}); m += stepM; while (m>=12){ m -= 12; y++; } } };
+    const yl = (y,m)=> m===0 ? y+"年" : (m+1)+"月";
+    if (days > 365*4) { const st = days>365*9 ? 2 : 1; for (let y=s0.getUTCFullYear(); U(y,0,1)<=t1; y++){ const ms = U(y,0,1); if (ms>=t0 && (y%st===0)) ticks.push({ms, lab:y+"年"}); } }
+    else if (days > 365*1.6) addMonths(6, yl);
+    else if (days > 200) addMonths(3, yl);
+    else if (days > 75) addMonths(1, yl);
+    else if (days > 20) { const d0 = new Date(U(s0.getUTCFullYear(), s0.getUTCMonth(), s0.getUTCDate())); d0.setUTCDate(d0.getUTCDate() + ((8 - d0.getUTCDay()) % 7)); for (let ms=d0.getTime(); ms<=t1; ms+=7*864e5*(days>45?2:1)) ticks.push({ms, lab:(new Date(ms).getUTCMonth()+1)+"/"+new Date(ms).getUTCDate()}); }
+    else { const st = days>9 ? 3 : days>4 ? 2 : 1; for (let ms=U(s0.getUTCFullYear(), s0.getUTCMonth(), s0.getUTCDate()+1); ms<=t1; ms+=st*864e5) ticks.push({ms, lab:(new Date(ms).getUTCMonth()+1)+"/"+new Date(ms).getUTCDate()}); }
+    const xOf = ms => L + (t1>t0 ? (ms-t0)/(t1-t0) : 0.5)*pw;
+    const todayX = xOf(hDay(last.d)), hasToday = proj.length>0 || true;
+    const put = (x, txt, anchor, strong) => { const t = el("text",{x, y:Hh-5, "text-anchor":anchor}); if (strong) t.setAttribute("font-weight","700"); t.textContent = txt; svg.appendChild(t); };
+    // 「今天」固定標在最新資料那天；其他刻度離它、離左右邊太近就略過
+    const keep = ticks.filter(k=>{ const x = xOf(k.ms); return (proj.length || Math.abs(x-todayX)>=62) && x>=L+14 && x<=W-Rr-14; });
+    keep.forEach(k=>{ const x = xOf(k.ms); svg.appendChild(el("line",{x1:x,x2:x,y1:T+ph,y2:T+ph+3,stroke:css("--muted"),"stroke-width":1,"stroke-opacity":".6"})); put(x, k.lab, "middle"); });
+    if (!proj.length) put(W-Rr, "今天", "end", true);   // 有推估時，「今天」標在分界線上方
+    if (!keep.length && !proj.length){ /* 只有「今天」也可以，左端補起始日 */ }
+    if (!keep.length && todayX-L > 70) put(L, days>200 ? start.slice(0,4)+"年"+(+start.slice(5,7))+"月" : (+start.slice(5,7))+"/"+(+start.slice(8)), "start");   // 一個刻度都放不下時才標起始日
+  }
   box.appendChild(svg);
   const lg = hEl("div", "hm-lg");
   const lv = k => { const p = pts.filter(p=>typeof p[k]==="number").at(-1); return p ? p[k] : -1; };   // 圖例照目前金額大小排（Tony 12/04）
