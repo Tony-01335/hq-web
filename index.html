@@ -526,6 +526,10 @@ input:focus-visible,button:focus-visible,select:focus-visible{outline:2px solid 
 
 #pg-exp .xview{touch-action:pan-y}
 #pg-exp .xseg5{grid-template-columns:repeat(5,1fr)}
+#pg-exp .xlines{display:flex;flex-wrap:wrap;gap:5px;align-items:center}
+#pg-exp .xlines .xsep{font-size:.72rem;color:var(--muted);margin:0 2px 0 4px}
+#pg-exp .xln{border:1px solid var(--line);background:transparent;border-radius:999px;padding:3px 10px;font-size:.8rem;color:var(--muted)}
+#pg-exp .xln.on{background:var(--lc);border-color:var(--lc);color:#fff;font-weight:700}
 #pg-exp .xprobe{font-size:.82rem;color:var(--muted);font-family:var(--font-num);min-height:1.2em}
 #pg-exp .xdots{display:flex;justify-content:center;gap:6px;padding:2px 0}
 #pg-exp .xdots i{width:7px;height:7px;border-radius:50%;background:var(--line)}
@@ -1153,8 +1157,9 @@ body{-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
 
     <section id="x-v-bar" class="xview" hidden>
       <div class="card">
-        <div class="monthbar"><h2 id="x-yTitle">收支趨勢</h2><span class="xkey"><span><i style="background:var(--exp)"></i>支出</span><span><i style="background:var(--inc)"></i>收入</span></span></div>
+        <div class="monthbar"><h2 id="x-yTitle">收支趨勢</h2></div>
         <div class="xseg xseg5" id="x-tG"><button type="button" data-g="day">日</button><button type="button" data-g="week">週</button><button type="button" data-g="month" class="sel">月</button><button type="button" data-g="quarter">季</button><button type="button" data-g="year">年</button></div>
+        <div class="xlines" id="x-tLines"></div>
         <div class="xprobe" id="x-tProbe">點圖上的位置看數字</div>
         <div class="chart" id="x-trend"></div>
         <div class="sum" id="x-ySum"></div>
@@ -3012,7 +3017,7 @@ $("pMode").onclick=e=>{const m=e.target.dataset.m;if(!m)return;pMode=m;pOpen=nul
 $("pPrev").onclick=()=>{pOpen=null;pOpen2=null;pMode==="month"?pCursor.setMonth(pCursor.getMonth()-1):pCursor.setFullYear(pCursor.getFullYear()-1);renderPie();renderTrend()};
 $("pNext").onclick=()=>{pOpen=null;pOpen2=null;pMode==="month"?pCursor.setMonth(pCursor.getMonth()+1):pCursor.setFullYear(pCursor.getFullYear()+1);renderPie();renderTrend()};
 
-let tG="month", tSel=null;   // 趨勢圖的時間單位（日／週／月／季／年）與被點到的那一期
+let tG="month", tSel=null, tOn=new Set(["exp","inc"]);   // 趨勢圖的時間單位（日／週／月／季／年）與被點到的那一期
 const TGN={day:30,week:12,month:12,quarter:8,year:5}, TGU={day:"天",week:"週",month:"個月",quarter:"季",year:"年"};
 function tgPeriods(g){
   const n=TGN[g], t=new Date(), out=[];
@@ -3037,9 +3042,21 @@ function renderTrend(){
   $("yTitle").textContent=`近 ${n} ${TGU[g]}收支`;
   [...$("tG").children].forEach(b=>b.classList.toggle("sel",b.dataset.g===g));
   const idx={}; per.forEach((p,i)=>idx[p.k]=i);
-  const exp=Array(n).fill(0), inc=Array(n).fill(0);
-  entries.forEach(x=>{const i=idx[tgKey(x.date,g)]; if(i!=null)(x.kind==="income"?inc:exp)[i]+=x.amount});
-  const max=Math.max(...exp,...inc,1);
+  const zero=()=>Array(n).fill(0);
+  const L0=[{id:"exp",name:"支出",col:css("--exp"),arr:zero()},{id:"inc",name:"收入",col:css("--inc"),arr:zero()}];
+  CATS.expense.forEach(c=>L0.push({id:"c:"+c,name:c,col:catColor("expense",c),arr:zero()}));
+  const byId={}; L0.forEach(l=>byId[l.id]=l);
+  entries.forEach(x=>{const i=idx[tgKey(x.date,g)]; if(i==null)return;
+    if(x.kind==="income"){byId.inc.arr[i]+=x.amount}
+    else{byId.exp.arr[i]+=x.amount; const l=byId["c:"+x.category]; if(l)l.arr[i]+=x.amount}});
+  const exp=byId.exp.arr, inc=byId.inc.arr;
+  // 選線的按鈕：支出、收入，加上每個支出分類（想看保險、汽車的高高低低就點它）
+  const lb=$("tLines"); lb.textContent="";
+  L0.forEach((l,k)=>{ if(k===2){const sp=document.createElement("span");sp.className="xsep";sp.textContent="分類";lb.appendChild(sp)}
+    const b=document.createElement("button"); b.type="button"; const on=tOn.has(l.id); b.className="xln"+(on?" on":""); b.style.setProperty("--lc",l.col); b.setAttribute("aria-pressed",on?"true":"false");
+    b.textContent=l.name; b.onclick=()=>{ if(tOn.has(l.id)){ if(tOn.size>1)tOn.delete(l.id) } else tOn.add(l.id); renderTrend() }; lb.appendChild(b)});
+  const act=L0.filter(l=>tOn.has(l.id));
+  const max=Math.max(...act.flatMap(l=>l.arr),1);
   const step=Math.pow(10,Math.floor(Math.log10(max))); const nice=[1,2,2.5,5,10].map(k=>k*step).find(v=>v*4>=max)||step*10; const top=nice*4;
   const W=360,H=200,L=40,B=20,T=10,pw=W-L-10,ph=H-B-T, X=i=>L+8+(pw-16)*i/Math.max(n-1,1), Y=v=>T+ph-(v/top)*ph;
   const svg=svgEl("svg",{viewBox:`0 0 ${W} ${H}`});
@@ -3048,16 +3065,14 @@ function renderTrend(){
     const t=svgEl("text",{x:L-4,y:yy+3,"text-anchor":"end"}); t.textContent=v>=10000?(v/10000)+"萬":fmt(v); svg.appendChild(t)}
   const stride={day:5,week:2}[g]||1;
   per.forEach((p,i)=>{ if((n-1-i)%stride) return; const t=svgEl("text",{x:X(i),y:H-6,"text-anchor":"middle"}); t.textContent=p.l; svg.appendChild(t)});
-  const line=(arr,col)=>{ svg.appendChild(svgEl("polyline",{points:arr.map((v,i)=>X(i)+","+Y(v)).join(" "),fill:"none",stroke:col,"stroke-width":"2","stroke-linejoin":"round","stroke-linecap":"round"}));
-    if(n<=12) arr.forEach((v,i)=>svg.appendChild(svgEl("circle",{cx:X(i),cy:Y(v),r:"2.6",fill:col}))) };
-  line(exp,css("--exp")); line(inc,css("--inc"));
+  act.forEach(l=>{ svg.appendChild(svgEl("polyline",{points:l.arr.map((v,i)=>X(i)+","+Y(v)).join(" "),fill:"none",stroke:l.col,"stroke-width":"2","stroke-linejoin":"round","stroke-linecap":"round"}));
+    if(n<=12) l.arr.forEach((v,i)=>svg.appendChild(svgEl("circle",{cx:X(i),cy:Y(v),r:"2.6",fill:l.col}))) });
   const probe=$("tProbe");
   const mark=i=>{ if(i==null||i<0||i>=n){probe.textContent="點圖上的位置看數字"; return}
     svg.appendChild(svgEl("line",{x1:X(i),x2:X(i),y1:T,y2:T+ph,stroke:css("--fg"),"stroke-width":"1","stroke-opacity":".35"}));
-    svg.appendChild(svgEl("circle",{cx:X(i),cy:Y(exp[i]),r:"4",fill:css("--exp"),stroke:css("--panel"),"stroke-width":"1.5"}));
-    svg.appendChild(svgEl("circle",{cx:X(i),cy:Y(inc[i]),r:"4",fill:css("--inc"),stroke:css("--panel"),"stroke-width":"1.5"}));
+    act.forEach(l=>svg.appendChild(svgEl("circle",{cx:X(i),cy:Y(l.arr[i]),r:"4",fill:l.col,stroke:css("--panel"),"stroke-width":"1.5"})));
     const lab=g==="week"?per[i].l+" 起該週":g==="quarter"?per[i].k.replace("-Q"," 第")+"季":g==="month"?per[i].k.replace("-"," 年 ")+" 月":g==="day"?per[i].k:per[i].l+" 年";
-    probe.textContent=`${lab}　支出 ${fmt(exp[i])}　收入 ${fmt(inc[i])}`};
+    probe.textContent=`${lab}　`+act.map(l=>`${l.name} ${fmt(l.arr[i])}`).join("　")};
   const selIdx=tSel?idx[tSel]:null; mark(selIdx);
   svg.style.touchAction="pan-y";
   svg.addEventListener("click",ev=>{const r=svg.getBoundingClientRect(), vx=(ev.clientX-r.left)/r.width*W; let best=0,bd=1e9; for(let i=0;i<n;i++){const d=Math.abs(X(i)-vx); if(d<bd){bd=d;best=i}} tSel=per[best].k===tSel?null:per[best].k; renderTrend()});
