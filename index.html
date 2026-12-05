@@ -3486,7 +3486,7 @@ function renderHomeTrend(box, list, now, keys, o){
   }
   box.appendChild(svg);
   // 手指按住圖表左右滑動，浮出各線的值；放開後停住，再點一下（或點別處）就收起來（Tony 12/05）
-  { svg.style.touchAction = "none"; svg.style.userSelect = "none"; svg.style.webkitUserSelect = "none"; svg.style.webkitTouchCallout = "none";
+  { svg.style.touchAction = "pan-y"; svg.style.userSelect = "none"; svg.style.webkitUserSelect = "none"; svg.style.webkitTouchCallout = "none";
     const g = el("g",{}); g.style.pointerEvents = "none"; svg.appendChild(g);
     const actual = pts, fut = proj.length ? proj : [];
     const valAt = (k, ms) => { const arr = (ms<=hDay(last.d) || !fut.length ? actual : fut).filter(p=>typeof p[k]==="number"); if (!arr.length) return null;
