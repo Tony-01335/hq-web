@@ -525,6 +525,9 @@ input:focus-visible,button:focus-visible,select:focus-visible{outline:2px solid 
 #pg-exp .xsave{padding:9px}
 
 #pg-exp .xview{touch-action:pan-y}
+#pg-exp .xstep{display:flex;align-items:center;gap:4px;font-size:.85rem;color:var(--muted)}
+#pg-exp .xstep em{font-style:normal}
+#pg-exp .xstep input{width:3.2rem;height:32px;text-align:center;border:1px solid var(--line);border-radius:10px;background:transparent;color:var(--fg);font-size:1rem;padding:0;-moz-appearance:textfield}
 #pg-exp .xseg5{grid-template-columns:repeat(5,1fr)}
 #pg-exp .xlines{display:flex;flex-wrap:wrap;gap:5px;align-items:center}
 #pg-exp .xlines .xsep{font-size:.72rem;color:var(--muted);margin:0 2px 0 4px}
@@ -1158,7 +1161,7 @@ body{-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
 
     <section id="x-v-bar" class="xview" hidden>
       <div class="card">
-        <div class="monthbar"><h2 id="x-yTitle">收支趨勢</h2></div>
+        <div class="monthbar"><h2 id="x-yTitle">收支趨勢</h2><span class="xstep" id="x-tN"><button type="button" data-d="-1" aria-label="少一期">−</button><input type="number" inputmode="numeric" id="x-tNv" aria-label="要看幾期"><em id="x-tNu"></em><button type="button" data-d="1" aria-label="多一期">+</button></span></div>
         <div class="xseg xseg5" id="x-tG"><button type="button" data-g="day">日</button><button type="button" data-g="week">週</button><button type="button" data-g="month" class="sel">月</button><button type="button" data-g="quarter">季</button><button type="button" data-g="year">年</button></div>
         <div class="xlines" id="x-tLines"></div>
         <div class="xprobe" id="x-tProbe">點圖上的位置看數字</div>
@@ -3032,7 +3035,10 @@ $("pNext").onclick=()=>{pOpen=null;pOpen2=null;pMode==="month"?pCursor.setMonth(
 
 let tDrag=0, tPend=false;   // 手指正在圖上滑時，資料同步不要重畫
 let tG="month", tSel=null, tOn=new Set(["exp","inc"]);   // 趨勢圖的時間單位（日／週／月／季／年）與被點到的那一期
-const TGN={day:30,week:12,month:12,quarter:8,year:5}, TGU={day:"天",week:"週",month:"個月",quarter:"季",year:"年"};
+const TGD={day:30,week:12,month:12,quarter:8,year:5}, TGMAX={day:366,week:104,month:120,quarter:40,year:30}, TGN=Object.assign({},TGD);
+try{const sv=JSON.parse(localStorage.getItem("hq-tgn")||"{}"); for(const k in TGD){const v=+sv[k]; if(v>=2&&v<=TGMAX[k])TGN[k]=Math.round(v)}}catch(_){}
+function tgSave(){try{localStorage.setItem("hq-tgn",JSON.stringify(TGN))}catch(_){}}
+const TGU={day:"天",week:"週",month:"個月",quarter:"季",year:"年"};
 function tgPeriods(g){
   const n=TGN[g], t=new Date(), out=[];
   for(let i=n-1;i>=0;i--){
@@ -3054,7 +3060,7 @@ function tgKey(date,g){
 function renderTrend(){
   if(tDrag&&Date.now()-tDrag<8000){tPend=true;return}
   const g=tG, per=tgPeriods(g), n=per.length;
-  $("yTitle").textContent=`近 ${n} ${TGU[g]}收支`;
+  $("yTitle").textContent="近期收支"; $("tNu").textContent=TGU[g]; if(document.activeElement!==$("tNv"))$("tNv").value=n;
   [...$("tG").children].forEach(b=>b.classList.toggle("sel",b.dataset.g===g));
   const idx={}; per.forEach((p,i)=>idx[p.k]=i);
   const zero=()=>Array(n).fill(0);
@@ -3085,10 +3091,10 @@ function renderTrend(){
   for(let i=0;i<=nT;i++){const v=lo+step*i, yy=Y(v);
     svg.appendChild(svgEl("line",{x1:L,x2:W-6,y1:yy,y2:yy,stroke:css("--line"),"stroke-width":"1"}));
     const t=svgEl("text",{x:L-4,y:yy+3,"text-anchor":"end"}); t.textContent=lab(v); svg.appendChild(t)}
-  const stride={day:5,week:2}[g]||1;
+  const stride=Math.max(1,Math.ceil(n/7));
   per.forEach((p,i)=>{ if((n-1-i)%stride) return; const t=svgEl("text",{x:X(i),y:H-6,"text-anchor":"middle"}); t.textContent=p.l; svg.appendChild(t)});
   act.forEach(l=>{ svg.appendChild(svgEl("polyline",{points:l.arr.map((v,i)=>X(i)+","+Y(v)).join(" "),fill:"none",stroke:l.col,"stroke-width":"2","stroke-linejoin":"round","stroke-linecap":"round"}));
-    if(n<=12) l.arr.forEach((v,i)=>svg.appendChild(svgEl("circle",{cx:X(i),cy:Y(v),r:"2.6",fill:l.col}))) });
+    if(n<=16) l.arr.forEach((v,i)=>svg.appendChild(svgEl("circle",{cx:X(i),cy:Y(v),r:"2.6",fill:l.col}))) });
   const probe=$("tProbe"), ov=svgEl("g",{}); ov.style.pointerEvents="none"; svg.appendChild(ov);
   const mark=i=>{ ov.textContent="";
     if(i==null||i<0||i>=n){probe.textContent="點一下或按住左右滑，看那一期的數字"; return}
@@ -3114,6 +3120,9 @@ function renderTrend(){
   sumBox($("ySum"),{e:te,i:ti,n:ti-te});
 }
 if(!window.__tOut){window.__tOut=1; document.addEventListener("pointerdown",e=>{ if(tSel&&!(e.target.closest&&e.target.closest("#x-trend"))){tSel=null; if(!$("v-bar").hidden)renderTrend()} },true)}
+function tgSet(v){v=Math.round(+v); if(!(v>=2))return; v=Math.min(v,TGMAX[tG]); if(v===TGN[tG])return; TGN[tG]=v; tgSave(); tSel=null; renderTrend()}
+$("tN").onclick=e=>{const d=+(e.target.dataset||{}).d; if(d)tgSet(TGN[tG]+d*(tG==="day"?5:1))};
+$("tNv").onchange=()=>{tgSet($("tNv").value); $("tNv").value=TGN[tG]};
 $("tG").onclick=e=>{const g=e.target.dataset.g; if(!g||g===tG)return; tG=g; tSel=null; renderTrend()};
 
 /* ---------- edit sheet ---------- */
