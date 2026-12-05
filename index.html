@@ -1826,7 +1826,7 @@ function resetAcctForm(){
   $("aFormTitle").textContent="新增銀行帳戶"; $("aSubmit").textContent="新增銀行帳戶"; $("aCancel").hidden=false; $("aCancel").textContent="取消"; shortVis();
 }
 // Tony 12/05：點銀行名稱用 iPhone 捷徑打開該銀行 APP（只列已建好捷徑的銀行；長按仍是編輯）
-const BANK_SC = {"中國信託":"開中信","國泰世華":"開國泰"};
+const BANK_SC = {"中國信託":"開中信","國泰世華":"開國泰","永豐銀行":"開永豐"};
 let lpFired = 0;
 document.addEventListener("pointerdown", ()=>{ lpFired = 0; }, true);   // 每次新的觸碰重新算，避免長按旗標殘留吃掉下一次點擊
 function openBankApp(bank, el){
