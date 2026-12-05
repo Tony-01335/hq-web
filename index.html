@@ -1828,15 +1828,17 @@ function resetAcctForm(){
 // Tony 12/05：點銀行名稱用 iPhone 捷徑打開該銀行 APP（只列已建好捷徑的銀行；長按仍是編輯）
 const BANK_SC = {"中國信託":"開中信"};
 let lpFired = 0;
+document.addEventListener("pointerdown", ()=>{ lpFired = 0; }, true);   // 每次新的觸碰重新算，避免長按旗標殘留吃掉下一次點擊
 function openBankApp(bank, el){
   const n = BANK_SC[bank]; if (!n || !/iPhone|iPad/.test(navigator.userAgent)) return;
   el.classList.add("bkopen");
-  el.addEventListener("click", ()=>{ if (Date.now()-lpFired < 800) return; location.href = "shortcuts://run-shortcut?name="+encodeURIComponent(n); });
+  el.addEventListener("click", ()=>{ if (lpFired){ lpFired = 0; return; }   // 這一下是長按編輯放手產生的點擊，不開 APP（不看時間，按多久都一樣）
+    location.href = "shortcuts://run-shortcut?name="+encodeURIComponent(n); });
 }
 function acctLongPress(el, a){
   let t = null, x0 = 0, y0 = 0;
   const stop = ()=>{ clearTimeout(t); t = null; };
-  el.addEventListener("pointerdown", e=>{ x0 = e.clientX; y0 = e.clientY; stop(); t = setTimeout(()=>{ t = null; lpFired = Date.now(); if (typeof haptic==="function") haptic(); editAcct(a); }, 500); });
+  el.addEventListener("pointerdown", e=>{ x0 = e.clientX; y0 = e.clientY; stop(); t = setTimeout(()=>{ t = null; lpFired = 1; if (typeof haptic==="function") haptic(); editAcct(a); }, 500); });
   el.addEventListener("pointermove", e=>{ if (t && Math.hypot(e.clientX-x0, e.clientY-y0) > 8) stop(); });
   ["pointerup","pointercancel","pointerleave"].forEach(ev=>el.addEventListener(ev, stop));
   el.addEventListener("contextmenu", e=>e.preventDefault());
@@ -3063,7 +3065,8 @@ const H_OWNERS = [{o:"tony", n:"Tony", icon:"👤"}, {o:"c", n:"小C", icon:"�
 let hSel = "tony";
 // Tony 2026-12-04：每次重開一律先看 Tony，不記上次選誰
 let hProbe = null, hDrag = false;   // 走勢圖數值框：停在哪個時間點（重畫總覽後要還原）、手指是否正在滑
-function homeSoon(){ clearTimeout(hTimer); hTimer = setTimeout(()=>{ if (hDrag) return homeSoon(); renderHome(); }, hDrag ? 400 : 80); }   // 手指正在圖上滑時先不重畫（資料同步會打斷）
+function homeSoon(){ clearTimeout(hTimer); if (hDrag && Date.now()-hDrag > 8000) hDrag = false;   // 保險：觸控結束事件萬一沒收到（切到別的 APP 等），最多擋 8 秒，總覽不會卡住不更新
+  hTimer = setTimeout(()=>{ if (hDrag) return homeSoon(); renderHome(); }, hDrag ? 400 : 80); }   // 手指正在圖上滑時先不重畫（資料同步會打斷）
 function acctMV(id){
   const H = holdings(allTrades.filter(t=>acctOf(t)===id)); let mv=0, cost=0; const miss=[];
   Object.keys(H).forEach(k=>{ const h=H[k]; if (!(h.shares>1e-9)) return; cost+=h.cost; const lc=lastClose(k); if (lc) mv+=h.shares*lc.close; else miss.push(k); });
@@ -3526,7 +3529,7 @@ function renderHomeTrend(box, list, now, keys, o){
     let down = null;
     svg.addEventListener("pointerdown", e=>{ down = {x:e.clientX, y:e.clientY, was:g.childNodes.length>0, moved:false}; });
     svg.addEventListener("pointermove", e=>{ if (!down) return; const dx = Math.abs(e.clientX-down.x), dy = Math.abs(e.clientY-down.y);
-      if (!down.moved && dx>6 && dx>dy){ down.moved = true; hDrag = true; try{ svg.setPointerCapture(e.pointerId); }catch(_){} }
+      if (!down.moved && dx>6 && dx>dy){ down.moved = true; hDrag = Date.now(); try{ svg.setPointerCapture(e.pointerId); }catch(_){} }
       if (down.moved) show(e.clientX); });
     const end = e=>{ if (down && !down.moved && e.type==="pointerup"){ if (down.was) hide(); else show(e.clientX); } down = null; hDrag = false; };
     svg.addEventListener("pointerup", end); svg.addEventListener("pointercancel", end);
@@ -3612,8 +3615,8 @@ if (page==="home") homeSoon();
   let plan = null, tw = null, us = null, nets = [], timer = null;
   const $r = id => document.getElementById(id);
   let rProbe = null, rHold = false, rPending = false;   // 數值框停在哪個時間點；手指正在圖上橫滑時先不重畫（資料同步會打斷）
-  const rHoldSet = on => { rHold = on; if (!on && rPending){ rPending = false; soon(); } };
-  const soon = () => { if (rHold){ rPending = true; return; } clearTimeout(timer); timer = setTimeout(()=>{ try{ alerts(); }catch(e){} render(); }, 80); };
+  const rHoldSet = on => { rHold = on ? Date.now() : 0; if (!on && rPending){ rPending = false; soon(); } };
+  const soon = () => { if (rHold && Date.now()-rHold < 8000){ rPending = true; return; }   /* 保險：最多擋 8 秒 */ clearTimeout(timer); timer = setTimeout(()=>{ try{ alerts(); }catch(e){} render(); }, 80); };
   // 兩個門檻（Tony 2026-12-03）：高股息三檔年配息合計 ≥ 120,000 → 停止定期定額、改買 009826；美國註冊證券 ≥ 54,000 美元停買、> 60,000 年底賣超出部分。
   const HD = ["0056","00878","00919"];
   function hdStatus(){
