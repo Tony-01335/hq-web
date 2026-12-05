@@ -476,6 +476,13 @@ input:focus-visible,button:focus-visible,select:focus-visible{outline:2px solid 
 #pg-exp .srow .sb{height:5px;border-radius:3px;background:color-mix(in srgb,var(--line) 60%,transparent);overflow:hidden}
 #pg-exp .srow .sb i{display:block;height:100%;border-radius:3px;background:var(--cc)}
 #pg-exp .srow .lv{font-family:var(--font-num);font-weight:700;text-align:right;white-space:nowrap}
+#pg-exp .srow.tap{cursor:pointer;border-radius:8px;-webkit-tap-highlight-color:transparent}
+#pg-exp .srow.open .sn{color:var(--cc)}
+#pg-exp .stx{display:flex;flex-direction:column;margin:0 0 4px 8px;padding:2px 0 2px 10px;border-left:2px solid var(--cc,var(--line))}
+#pg-exp .trow2{display:grid;grid-template-columns:3.2em minmax(0,1fr) auto;gap:8px;align-items:baseline;padding:4px 0;font-size:.82rem}
+#pg-exp .trow2 .td{color:var(--muted);font-family:var(--font-num)}
+#pg-exp .trow2 .tn{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#pg-exp .trow2 .ta{font-family:var(--font-num);font-weight:700;color:var(--exp)}
 #pg-exp .srow .lp{font-family:var(--font-num);font-size:.78rem;color:var(--muted);text-align:right}
 #pg-exp .lrow .lp{font-family:var(--font-num);font-size:.8rem;color:var(--muted);text-align:right}
 #pg-exp .chart{overflow-x:auto}
@@ -2934,7 +2941,7 @@ $("mNext").onclick=()=>{mCursor.setMonth(mCursor.getMonth()+1);renderAll()};
 /* ---------- charts ---------- */
 const NS="http://www.w3.org/2000/svg";
 const svgEl=(n,a)=>{const e=document.createElementNS(NS,n);for(const k in a)e.setAttribute(k,a[k]);return e};
-let pOpen=null;   // 圓餅圖清單中展開的那一列（點分類 → 底下拆出對象；點對象 → 拆出分類）
+let pOpen=null, pOpen2=null;   // 圓餅圖清單中展開的那一列（點分類 → 底下拆出對象；點對象 → 拆出分類）
 function renderPie(){
   const key=pMode==="month"?ym(pCursor):String(pCursor.getFullYear());
   $("pTitle").textContent=pMode==="month"?`${pCursor.getFullYear()} 年 ${pCursor.getMonth()+1} 月支出`:`${pCursor.getFullYear()} 年支出`;
@@ -2965,7 +2972,7 @@ function renderPie(){
     d.append(dot,ln,n,pc);
     const sub2=pBy==="who"?(x=>x.category):whoOf, colSub=k=>pBy==="who"?catColor("expense",k):(WHO_COLOR[k]||"#8a929c");
     const isOpen=pOpen===c; d.setAttribute("role","button"); d.tabIndex=0; d.setAttribute("aria-expanded",isOpen?"true":"false"); d.classList.add("tap"); if(isOpen)d.classList.add("open");
-    const tog=()=>{pOpen=pOpen===c?null:c; renderPie()};
+    const tog=()=>{pOpen=pOpen===c?null:c; pOpen2=null; renderPie()};
     d.onclick=tog; d.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();tog()}};
     lg.appendChild(d);
     if(isOpen){
@@ -2976,16 +2983,30 @@ function renderPie(){
         const nm=document.createElement("span");nm.className="sn";nm.textContent=(pBy==="who"?(CAT_ICON[k]||"•")+" ":"")+k;
         const bb=document.createElement("span");bb.className="sb";const bi2=document.createElement("i");bi2.style.width=(val/pr[0][1]*100)+"%";bb.appendChild(bi2);
         const nv=document.createElement("span");nv.className="lv";nv.textContent=fmt(val);const np=document.createElement("span");np.className="lp";np.textContent=(val/pt*100).toFixed(0)+"%";
-        r.append(nm,bb,nv,np);bx.appendChild(r)});
+        r.append(nm,bb,nv,np);
+        const open2=pOpen2===k; r.classList.add("tap"); if(open2)r.classList.add("open"); r.setAttribute("role","button"); r.tabIndex=0; r.setAttribute("aria-expanded",open2?"true":"false");
+        const tog2=()=>{pOpen2=pOpen2===k?null:k; renderPie()};
+        r.onclick=tog2; r.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();tog2()}};
+        bx.appendChild(r);
+        if(open2){
+          const tl=document.createElement("div"); tl.className="stx";
+          list.filter(x=>keyOf(x)===c&&sub2(x)===k).sort((a,b)=>b.date.localeCompare(a.date)||(b.ts||0)-(a.ts||0)).forEach(x=>{
+            const tr=document.createElement("div"); tr.className="trow2";
+            const dd=document.createElement("span"); dd.className="td"; dd.textContent=x.date.slice(5).replace("-","/");
+            const nt=document.createElement("span"); nt.className="tn"; nt.textContent=x.note||(pBy==="who"?x.category:c);
+            const am=document.createElement("span"); am.className="ta"; am.textContent=fmt(x.amount);
+            tr.append(dd,nt,am); tl.appendChild(tr)});
+          bx.appendChild(tl);
+        }});
       lg.appendChild(bx);
     }});
-  if(pOpen&&!by[pOpen])pOpen=null;
+  if(pOpen&&!by[pOpen]){pOpen=null;pOpen2=null}
   box.append(svg,lg);
 }
-$("pBy").onclick=e=>{const b=e.target.dataset.b;if(!b)return;pBy=b;pOpen=null;[...$("pBy").children].forEach(x=>x.classList.toggle("sel",x.dataset.b===b));renderPie()};
-$("pMode").onclick=e=>{const m=e.target.dataset.m;if(!m)return;pMode=m;pOpen=null;[...$("pMode").children].forEach(b=>b.classList.toggle("sel",b.dataset.m===m));renderPie()};
-$("pPrev").onclick=()=>{pOpen=null;pMode==="month"?pCursor.setMonth(pCursor.getMonth()-1):pCursor.setFullYear(pCursor.getFullYear()-1);renderPie();renderTrend()};
-$("pNext").onclick=()=>{pOpen=null;pMode==="month"?pCursor.setMonth(pCursor.getMonth()+1):pCursor.setFullYear(pCursor.getFullYear()+1);renderPie();renderTrend()};
+$("pBy").onclick=e=>{const b=e.target.dataset.b;if(!b)return;pBy=b;pOpen=null;pOpen2=null;[...$("pBy").children].forEach(x=>x.classList.toggle("sel",x.dataset.b===b));renderPie()};
+$("pMode").onclick=e=>{const m=e.target.dataset.m;if(!m)return;pMode=m;pOpen=null;pOpen2=null;[...$("pMode").children].forEach(b=>b.classList.toggle("sel",b.dataset.m===m));renderPie()};
+$("pPrev").onclick=()=>{pOpen=null;pOpen2=null;pMode==="month"?pCursor.setMonth(pCursor.getMonth()-1):pCursor.setFullYear(pCursor.getFullYear()-1);renderPie();renderTrend()};
+$("pNext").onclick=()=>{pOpen=null;pOpen2=null;pMode==="month"?pCursor.setMonth(pCursor.getMonth()+1):pCursor.setFullYear(pCursor.getFullYear()+1);renderPie();renderTrend()};
 
 function renderTrend(){
   const y=pCursor.getFullYear(); $("yTitle").textContent=`${y} 年度趨勢`;
