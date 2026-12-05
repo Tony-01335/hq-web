@@ -3044,15 +3044,16 @@ function renderTrend(){
   const idx={}; per.forEach((p,i)=>idx[p.k]=i);
   const zero=()=>Array(n).fill(0);
   const L0=[{id:"exp",name:"支出",col:css("--exp"),arr:zero()},{id:"inc",name:"收入",col:css("--inc"),arr:zero()}];
-  CATS.expense.forEach(c=>L0.push({id:"c:"+c,name:c,col:catColor("expense",c),arr:zero()}));
+  CATS.expense.forEach(c=>L0.push({id:"c:"+c,name:c,col:catColor("expense",c),arr:zero(),sep:c===CATS.expense[0]?"支出分類":null}));
+  CATS.income.forEach(c=>L0.push({id:"i:"+c,name:c,col:catColor("income",c),arr:zero(),sep:c===CATS.income[0]?"收入分類":null}));
   const byId={}; L0.forEach(l=>byId[l.id]=l);
   entries.forEach(x=>{const i=idx[tgKey(x.date,g)]; if(i==null)return;
-    if(x.kind==="income"){byId.inc.arr[i]+=x.amount}
+    if(x.kind==="income"){byId.inc.arr[i]+=x.amount; const l=byId["i:"+x.category]; if(l)l.arr[i]+=x.amount}
     else{byId.exp.arr[i]+=x.amount; const l=byId["c:"+x.category]; if(l)l.arr[i]+=x.amount}});
   const exp=byId.exp.arr, inc=byId.inc.arr;
   // 選線的按鈕：支出、收入，加上每個支出分類（想看保險、汽車的高高低低就點它）
   const lb=$("tLines"); lb.textContent="";
-  L0.forEach((l,k)=>{ if(k===2){const sp=document.createElement("span");sp.className="xsep";sp.textContent="分類";lb.appendChild(sp)}
+  L0.forEach((l,k)=>{ if(l.sep){const sp=document.createElement("span");sp.className="xsep";sp.textContent=l.sep;lb.appendChild(sp)}
     const b=document.createElement("button"); b.type="button"; const on=tOn.has(l.id); b.className="xln"+(on?" on":""); b.style.setProperty("--lc",l.col); b.setAttribute("aria-pressed",on?"true":"false");
     b.textContent=l.name; b.onclick=()=>{ if(tOn.has(l.id)){ if(tOn.size>1)tOn.delete(l.id) } else tOn.add(l.id); renderTrend() }; lb.appendChild(b)});
   const act=L0.filter(l=>tOn.has(l.id));
