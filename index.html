@@ -1078,6 +1078,90 @@ body{-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
 .hm-td .up{color:var(--buy)}.hm-td .down{color:var(--sell)}.hm-td .wn{color:var(--warn)}
 .hm-td .td-none{color:var(--muted);font-size:.88rem;padding:8px 0 2px}
 </style>
+<style id="exp-ink">
+/* 記帳「墨印」外觀（Tony 12/5 核准）：印章字分類、墨色數字、細線帳本、文字式切換 */
+#pg-exp{--exp:var(--fg);--inc:#4f7a5c;--xwarn:#b84a30;--serif:"Newsreader","Songti TC","Noto Serif TC",ui-serif,serif}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) #pg-exp{--inc:#86b894;--xwarn:#ee8468}}
+:root[data-theme="dark"] #pg-exp{--inc:#86b894;--xwarn:#ee8468}
+#pg-exp .danger{color:var(--xwarn)!important;border-color:var(--xwarn)!important}
+#pg-exp .hint.err,#pg-exp .mic.on{color:var(--xwarn)}
+#pg-exp .xcat i{width:34px;height:34px;border-radius:9px;background:transparent;border:1.5px solid var(--line);color:var(--fg);font-family:var(--serif);font-weight:700;font-size:1.05rem}
+#pg-exp .xcat.sel i{background:var(--fg);border-color:var(--fg);color:var(--bg);box-shadow:none;transform:none}
+#pg-exp .row .dot,#pg-exp .lrow .dot{border-radius:8px;background:var(--cc);color:#fff;font-family:var(--serif);font-weight:700;font-size:.92rem}
+#pg-exp .row .dot{width:30px;height:30px}
+#pg-exp .row{grid-template-columns:30px minmax(0,1fr) auto;padding:9px 2px}
+#pg-exp .row .a{font-weight:700;font-size:1.02rem}
+#pg-exp .row .a.inc{color:var(--inc)}
+#pg-exp .day{border-top:1px solid var(--line);margin-top:6px;padding-top:10px;letter-spacing:.04em;font-weight:600}
+#pg-exp .day:first-child{border-top:0;margin-top:0}
+#pg-exp .list .row{border-bottom:0}
+#pg-exp .xbig{color:var(--fg);font-family:var(--serif)}
+#pg-exp .xmini b,#pg-exp .sum b{font-family:var(--serif);font-weight:700}
+
+#pg-exp .xkind button.sel[data-k="expense"]{background:var(--fg);color:var(--bg)}
+#pg-exp .xpill.sel{background:var(--fg)}
+#pg-exp .pie svg{width:200px;height:200px}
+#pg-exp .legend{gap:0}
+#pg-exp .lrow{padding:9px 0;border-bottom:1px solid var(--line)}
+#pg-exp .legend>.lrow:last-child{border-bottom:0}
+#pg-exp .lrow .lb{height:4px} #pg-exp .srow .sb{height:4px}
+#pg-exp .lrow.open{background:transparent;margin:0;padding:9px 0;border-bottom-color:transparent}
+#pg-exp .lrow.open .ln{font-weight:800}
+#pg-exp .lsub{margin:0 0 6px 13px;border-left:1.5px solid var(--fg)}
+#pg-exp .srow.open .sn{color:var(--fg);font-weight:800}
+#pg-exp .trow2 .ta{color:var(--fg)}
+#pg-exp .lrow .lv,#pg-exp .srow .lv{font-weight:700}
+#pg-exp .monthbar h2{font-family:var(--serif);font-size:1.08rem}
+#pg-exp .xln.on{background:var(--lc);border-color:var(--lc)}
+#pg-exp #x-form .xcat i{border-radius:9px}
+#pg-exp #x-form .xcat.sel i{box-shadow:none}
+#pg-exp .xkind button.sel[data-k="income"]{background:var(--inc)}
+#pg-exp .xln{font-size:.78rem}
+#pg-exp .monthbar button{border:0;background:transparent;width:40px;height:34px;font-size:1.5rem;color:var(--muted)}
+#pg-exp .xsegs{align-items:flex-end;gap:2px;border-bottom:1px solid var(--line)}
+#pg-exp .xseg{flex:none;display:flex;background:transparent;border:0;padding:0 0 6px;gap:0;border-radius:0}
+#pg-exp .xseg button{padding:4px 10px;border-radius:8px;font-size:.84rem;font-weight:600;color:var(--muted);background:transparent;box-shadow:none}
+#pg-exp .xseg button.sel{background:var(--fg);color:var(--bg);box-shadow:none}
+#pg-exp #x-pKind{margin-right:auto;padding:0;gap:16px}
+#pg-exp #x-pKind button{padding:6px 2px 8px;border-radius:0;font-size:1rem;font-weight:700}
+#pg-exp #x-pKind button.sel{background:transparent;color:var(--fg);box-shadow:inset 0 -2.5px 0 var(--fg)}
+#pg-exp #x-pBy{border-left:1px solid var(--line);margin-left:4px;padding-left:6px}
+#pg-exp #x-tG{display:flex;justify-content:space-between;border-bottom:1px solid var(--line);padding-bottom:8px}
+#pg-exp #x-tG button{padding:4px 14px}
+#pg-exp .xstep{gap:6px}
+#pg-exp .xstep button{width:28px;height:28px;border-radius:50%;border:1px solid var(--line);background:transparent;color:var(--fg);font-size:1rem;line-height:1;padding:0}
+#pg-exp .xstep input{border:0;border-bottom:1.5px solid var(--fg);border-radius:0;width:2.4rem;height:28px;font-family:var(--serif);font-weight:700;font-size:1.15rem;background:transparent}
+#pg-exp .xlines{gap:6px}
+#pg-exp .xln,#pg-exp .xln.on{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:transparent;border-radius:999px;padding:3px 10px 3px 8px;font-size:.78rem;font-weight:500;color:var(--muted)}
+#pg-exp .xln::before{content:"";width:12px;height:3px;border-radius:2px;background:var(--lc);opacity:.3}
+#pg-exp .xln.on{color:var(--fg);font-weight:700;border-color:color-mix(in srgb,var(--fg) 45%,var(--line))}
+#pg-exp .xln.on::before{opacity:1}
+#pg-exp .xlines .xsep{flex-basis:100%;margin:4px 0 0;font-size:.7rem;letter-spacing:.08em}
+#pg-exp .xprobe{font-size:.78rem}
+#pg-exp .xsay{background:transparent;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:0 0 2px}
+#pg-exp .xsay .xgo{border-radius:8px;padding:5px 12px;font-size:.85rem}
+#pg-exp .xkind{background:transparent;border:0;width:auto;display:flex;gap:16px;padding:0}
+#pg-exp .xkind button{padding:6px 2px;border-radius:0;font-size:1rem;font-weight:700}
+#pg-exp .xkind button.sel[data-k="expense"]{background:transparent;color:var(--fg);box-shadow:inset 0 -2.5px 0 var(--fg)}
+#pg-exp .xkind button.sel[data-k="income"]{background:transparent;color:var(--inc);box-shadow:inset 0 -2.5px 0 var(--inc)}
+#pg-exp label.xamt{border-bottom:1px solid var(--line)}
+#pg-exp .xamt span{font-size:.8rem;font-weight:600;letter-spacing:.06em}
+#pg-exp .xamt input{font-family:var(--serif)}
+#pg-exp .whoRow{border-top:1px solid var(--line);padding-top:6px}
+#pg-exp #x-form{gap:6px}
+#pg-exp .xpill{border:0;padding:4px 11px;font-weight:600}
+#pg-exp .xmeta input{border:0;border-bottom:1px solid var(--line);border-radius:0;background:transparent;padding-left:2px}
+#pg-exp .xsave{letter-spacing:.3em}
+#pg-exp .lrow.tap,#pg-exp .lrow{border-radius:0}
+#pg-exp .xln::before{opacity:.55}
+#pg-exp #x-tLines:not(.more) .xln:not(.on):nth-child(n+3),#pg-exp #x-tLines:not(.more) .xsep{display:none}
+#pg-exp .xmore{border:0;background:transparent;color:var(--muted);font-size:.78rem;padding:3px 6px;text-decoration:underline;text-underline-offset:3px}
+#pg-exp .xamtrow{align-items:flex-end;gap:18px}
+#pg-exp .xkind button{padding:6px 2px 8px}
+#pg-exp .xamt input{padding-bottom:4px}
+#pg-exp .dfmt-t{left:2px}
+#pg-exp #x-form .xmeta input{height:30px;min-height:30px}
+</style>
 <div class="wrap">
   <header>
     <h1 class="vh">財務總部</h1>
@@ -1149,8 +1233,7 @@ body{-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
     <section id="x-v-chart" class="xview" hidden>
       <div class="card">
         <div class="monthbar"><button type="button" id="x-pPrev" aria-label="上一期">‹</button><h2 id="x-pTitle" class="num"></h2><button type="button" id="x-pNext" aria-label="下一期">›</button></div>
-        <div class="xsegs"><div class="xseg" id="x-pKind"><button type="button" data-k="expense" class="sel">支出</button><button type="button" data-k="income">收入</button></div></div>
-        <div class="xsegs">
+        <div class="xsegs"><div class="xseg" id="x-pKind"><button type="button" data-k="expense" class="sel">支出</button><button type="button" data-k="income">收入</button></div>
           <div class="xseg" id="x-pMode"><button type="button" data-m="month" class="sel">月</button><button type="button" data-m="year">年</button></div>
           <div class="xseg" id="x-pBy"><button type="button" data-b="category" class="sel">分類</button><button type="button" data-b="who">對象</button></div>
         </div>
@@ -2715,6 +2798,11 @@ const CAT_ICON = {汽車交通:"🚗",彩券:"🎟️",必需品:"🧻",非必�
 const CAT_COLOR = {汽車交通:"#3d7fd6",彩券:"#9b59b6",必需品:"#8c9a3a",非必需品:"#c4569a",贈與:"#d4a12a",咖啡菸酒:"#8a6d5a",稅務保險:"#d9534f",醫療保險:"#d9534f",餐飲:"#e07a3f",交通:"#3d7fd6",日用:"#8c9a3a",購物:"#c4569a",家用:"#d4a12a",菸酒:"#8a6d5a",數位訂閱:"#6a5acd",醫療:"#d9534f",娛樂應酬:"#2fa4a9",娛樂:"#2fa4a9",居家:"#5c7fa3",教育:"#b0703a",保險:"#4f8a6a",人情:"#c0392b",投資:"#1f8a6a",其他:"#8a929c",
   薪資:"#1f8a5a",獎金:"#3aa06a",業外收入:"#2a9d8f",彩券發票:"#9b59b6",投資收益:"#2a9d8f",利息:"#5aa66e",退稅:"#7fb069",其他收入:"#4c9f70"};
 const WHO_COLOR = {自己:"#3d7fd6",老婆:"#c4569a",父母:"#d4a12a",小孩:"#2fa4a9",朋友:"#e07a3f"};
+/* 墨印外觀：分類圖示用單字印章、顏色用沉穩色（舊分類名也對照，舊資料照樣顯示） */
+(()=>{const GL={餐飲:"食",汽車交通:"車",必需品:"需",非必需品:"購",贈與:"贈",咖啡菸酒:"菸",數位訂閱:"訂",稅務保險:"稅",娛樂應酬:"樂",彩券:"彩",薪資:"薪",獎金:"獎",業外收入:"外",彩券發票:"彩",其他收入:"他",交通:"車",日用:"需",購物:"購",家用:"家",菸酒:"菸",醫療:"醫",醫療保險:"醫",娛樂:"樂",居家:"居",教育:"學",保險:"保",人情:"禮",投資:"投",其他:"他"};
+const PAL={餐飲:"#c18c5c",汽車交通:"#587086",必需品:"#879a78",非必需品:"#c9a4a1",贈與:"#b79a52",咖啡菸酒:"#8a6f5c",數位訂閱:"#8d7f9b",稅務保險:"#9c5f50",娛樂應酬:"#6f8f8c",彩券:"#a8a297",薪資:"#4f7a5c",獎金:"#879a78",業外收入:"#6f8f8c",彩券發票:"#a8a297",其他收入:"#b79a52",交通:"#587086",日用:"#879a78",購物:"#c9a4a1",家用:"#b79a52",菸酒:"#8a6f5c",醫療:"#9c5f50",醫療保險:"#9c5f50",娛樂:"#6f8f8c",居家:"#8d7f9b",教育:"#c18c5c",保險:"#4f7a5c",人情:"#9c5f50",投資:"#4f7a5c",其他:"#a8a297"};
+for(const k in GL){CAT_ICON[k]=GL[k]; CAT_COLOR[k]=PAL[k]}
+Object.assign(WHO_COLOR,{自己:"#587086",老婆:"#c9a4a1",父母:"#b79a52",小孩:"#6f8f8c",朋友:"#c18c5c"});})();
 const KEYWORDS = {
   娛樂應酬:["應酬","請客","敬酒","酒店","酒","ktv","唱歌","電影","旅遊","住宿","飯店","門票"],
   咖啡菸酒:["咖啡","拿鐵","美式","香煙","香菸","菸","煙"],
@@ -2974,7 +3062,7 @@ function renderPie(){
       svg.appendChild(svgEl("path",{d:`M0 0L${Math.cos(a0)} ${Math.sin(a0)}A1 1 0 ${large} 1 ${Math.cos(a1)} ${Math.sin(a1)}Z`,fill:col,stroke:css("--panel"),"stroke-width":"0.025"}))}
     a0=a1;
   });
-  svg.appendChild(svgEl("circle",{cx:0,cy:0,r:0.6,fill:css("--panel")}));
+  svg.appendChild(svgEl("circle",{cx:0,cy:0,r:0.66,fill:css("--panel")}));
   const t1=svgEl("text",{x:0,y:-0.05,"text-anchor":"middle","font-size":"0.16",fill:css("--muted")}); t1.textContent="總"+KW;
   const t2=svgEl("text",{x:0,y:0.18,"text-anchor":"middle","font-size":"0.22","font-weight":"700",fill:css("--fg"),"font-family":css("--font-num")}); t2.textContent=fmt(total);
   svg.append(t1,t2);
@@ -3034,7 +3122,7 @@ $("pPrev").onclick=()=>{pOpen=null;pOpen2=null;pMode==="month"?pCursor.setMonth(
 $("pNext").onclick=()=>{pOpen=null;pOpen2=null;pMode==="month"?pCursor.setMonth(pCursor.getMonth()+1):pCursor.setFullYear(pCursor.getFullYear()+1);renderPie();renderTrend()};
 
 let tDrag=0, tPend=false;   // 手指正在圖上滑時，資料同步不要重畫
-let tG="month", tSel=null, tOn=new Set(["exp","inc"]);   // 趨勢圖的時間單位（日／週／月／季／年）與被點到的那一期
+let tMore=false, tG="month", tSel=null, tOn=new Set(["exp","inc"]);   // 趨勢圖的時間單位（日／週／月／季／年）與被點到的那一期
 const TGD={day:30,week:12,month:12,quarter:8,year:5}, TGMAX={day:366,week:104,month:120,quarter:40,year:30}, TGN=Object.assign({},TGD);
 try{const sv=JSON.parse(localStorage.getItem("hq-tgn")||"{}"); for(const k in TGD){const v=+sv[k]; if(v>=2&&v<=TGMAX[k])TGN[k]=Math.round(v)}}catch(_){}
 function tgSave(){try{localStorage.setItem("hq-tgn",JSON.stringify(TGN))}catch(_){}}
@@ -3064,7 +3152,7 @@ function renderTrend(){
   [...$("tG").children].forEach(b=>b.classList.toggle("sel",b.dataset.g===g));
   const idx={}; per.forEach((p,i)=>idx[p.k]=i);
   const zero=()=>Array(n).fill(0);
-  const L0=[{id:"exp",name:"支出",col:css("--exp"),arr:zero()},{id:"inc",name:"收入",col:css("--inc"),arr:zero()}];
+  const L0=[{id:"exp",name:"支出",col:css("--fg"),arr:zero()},{id:"inc",name:"收入",col:getComputedStyle(document.getElementById("pg-exp")).getPropertyValue("--inc").trim()||css("--inc"),arr:zero()}];
   CATS.expense.forEach(c=>L0.push({id:"c:"+c,name:c,col:catColor("expense",c),arr:zero(),sep:c===CATS.expense[0]?"支出分類":null}));
   CATS.income.forEach(c=>L0.push({id:"i:"+c,name:c,col:catColor("income",c),arr:zero(),sep:c===CATS.income[0]?"收入分類":null}));
   const byId={}; L0.forEach(l=>byId[l.id]=l);
@@ -3077,6 +3165,9 @@ function renderTrend(){
   L0.forEach((l,k)=>{ if(l.sep){const sp=document.createElement("span");sp.className="xsep";sp.textContent=l.sep;lb.appendChild(sp)}
     const b=document.createElement("button"); b.type="button"; const on=tOn.has(l.id); b.className="xln"+(on?" on":""); b.style.setProperty("--lc",l.col); b.setAttribute("aria-pressed",on?"true":"false");
     b.textContent=l.name; b.onclick=()=>{ if(tOn.has(l.id)){ if(tOn.size>1)tOn.delete(l.id) } else tOn.add(l.id); renderTrend() }; lb.appendChild(b)});
+  { // 平常只顯示有選的線；按「＋ 加分類線」才展開全部分類
+    const mb=document.createElement("button"); mb.type="button"; mb.className="xmore"; mb.textContent=tMore?"收起":"＋ 加分類線"; mb.setAttribute("aria-expanded",tMore?"true":"false");
+    mb.onclick=()=>{tMore=!tMore; renderTrend()}; lb.insertBefore(mb,lb.children[2]||null); lb.classList.toggle("more",tMore) }
   const act=L0.filter(l=>tOn.has(l.id));
   const vals=act.flatMap(l=>l.arr), vmax=Math.max(...vals), vmin=Math.min(...vals);
   // 聰明刻度：下限、上限、間距都依目前選到的線的最低與最高值決定（只看一條低的線也看得出起伏）
