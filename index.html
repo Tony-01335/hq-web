@@ -1773,7 +1773,7 @@ function renderAcctPage(){
       const g = document.createElement("div"); g.className="bkgrp";
       const inBank = rows.filter(a=>a.bank===bank), solo = inBank.length===1;
       // 一家銀行只有一個帳戶時，銀行名和餘額放同一列，不另列帳戶名稱
-      if (!solo){ const bn = document.createElement("div"); bn.className="bkname bkhead"; const bt=document.createElement("span"); bt.textContent = bank; openBankApp(bank, bt); bn.appendChild(bt);
+      if (!solo){ const bn = document.createElement("div"); bn.className="bkname bkhead"; const bt=document.createElement("span"); bt.textContent = bank; openBankApp(bank, bt, o); bn.appendChild(bt);
         // Tony 12/05：多帳戶銀行標題右邊放小計（美金換台幣）
         let st = 0, ok = true; inBank.filter(a=>a.active!==false).forEach(a=>{ const b=lastBal(a.id); if (!b) return; if (a.currency==="USD"){ if (rate) st+=b.amount*rate; else ok=false; } else st+=b.amount; });
         if (st>0){ const sv=document.createElement("span"); sv.className="bksub num"; sv.textContent = fmt(st,0) + (ok?"":"＋美金"); bn.appendChild(sv); }
@@ -1783,7 +1783,7 @@ function renderAcctPage(){
         const l = document.createElement("span"); l.className="bklab"+(solo?" bkname":""); l.title="長按編輯帳戶";   // Tony 12/04：點一下不做事；長按 0.5 秒編輯這個帳戶；新增只從右下角＋按鈕
         acctLongPress(l, a);
         l.textContent = solo ? bank : BANK_LABEL(a);
-        if (solo) openBankApp(bank, l);
+        if (solo) openBankApp(bank, l, o);
         { const c=document.createElement("span"); c.className="chip"; c.textContent = a.currency==="USD" ? "USD" : "NTD"; l.appendChild(c);
           if (a.currency==="USD" && rate){ const fx=document.createElement("span"); fx.className="bkfx num"+(rate<31.5?" fxlo":rate>33.5?" fxhi":""); fx.textContent=`（匯率 ${fmt(rate,2)}）`; /* Tony 12/04：<31.5 綠閃、>33.5 紅閃 */ l.appendChild(fx); } }
         if (a.active===false){ const c=document.createElement("span"); c.className="chip"; c.textContent="停用"; l.appendChild(c); }
@@ -1826,11 +1826,11 @@ function resetAcctForm(){
   $("aFormTitle").textContent="新增銀行帳戶"; $("aSubmit").textContent="新增銀行帳戶"; $("aCancel").hidden=false; $("aCancel").textContent="取消"; shortVis();
 }
 // Tony 12/05：點銀行名稱用 iPhone 捷徑打開該銀行 APP（只列已建好捷徑的銀行；長按仍是編輯）
-const BANK_SC = {"中國信託":"開中信","國泰世華":"開國泰","永豐銀行":"開永豐","富邦銀行":"開富邦","新光銀行":"開新光"};
+const BANK_SC = {"中國信託":"開中信","國泰世華":"開國泰","永豐銀行":"開永豐","富邦銀行":"開富邦","新光銀行":"開新光","c|國泰世華":"國泰證券"};  // 小C 用國泰證券 APP（鍵 owner|銀行 優先於銀行名）
 let lpFired = 0;
 document.addEventListener("pointerdown", ()=>{ lpFired = 0; }, true);   // 每次新的觸碰重新算，避免長按旗標殘留吃掉下一次點擊
-function openBankApp(bank, el){
-  const n = BANK_SC[bank]; if (!n || !/iPhone|iPad/.test(navigator.userAgent)) return;
+function openBankApp(bank, el, owner){
+  const n = BANK_SC[owner+"|"+bank] || BANK_SC[bank]; if (!n || !/iPhone|iPad/.test(navigator.userAgent)) return;
   el.classList.add("bkopen");
   el.addEventListener("click", ()=>{ if (lpFired){ lpFired = 0; return; }   // 這一下是長按編輯放手產生的點擊，不開 APP（不看時間，按多久都一樣）
     location.href = "shortcuts://run-shortcut?name="+encodeURIComponent(n); });
