@@ -3465,8 +3465,8 @@ function renderHomeTrend(box, list, now, keys, o){
   { const days = (t1-t0)/864e5, ymd = ms => new Date(ms).toISOString().slice(0,10), U = (y,m,d)=>Date.UTC(y,m,d);
     const s0 = new Date(t0), ticks = [];
     const addMonths = (stepM, lab) => { let y = s0.getUTCFullYear(), m = Math.floor(s0.getUTCMonth()/stepM)*stepM; for (let i=0; i<400; i++){ const ms = U(y, m, 1); if (ms>t1) break; if (ms>=t0) ticks.push({ms, lab:lab(y,m)}); m += stepM; while (m>=12){ m -= 12; y++; } } };
-    const yl = (y,m)=> m===0 ? y+"年" : (m+1)+"月";
-    if (days > 365*4) { const st = days>365*9 ? 2 : 1; for (let y=s0.getUTCFullYear(); U(y,0,1)<=t1; y++){ const ms = U(y,0,1); if (ms>=t0 && (y%st===0)) ticks.push({ms, lab:y+"年"}); } }
+    const yl = (y,m)=> m===0 ? String(y).slice(2)+"年" : (m+1)+"月";
+    if (days > 365*4) { const st = days>365*9 ? 2 : 1; for (let y=s0.getUTCFullYear(); U(y,0,1)<=t1; y++){ const ms = U(y,0,1); if (ms>=t0 && (y%st===0)) ticks.push({ms, lab:String(y).slice(2)+"年"}); } }
     else if (days > 365*1.6) addMonths(6, yl);
     else if (days > 200) addMonths(3, yl);
     else if (days > 75) addMonths(1, yl);
