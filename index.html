@@ -525,6 +525,8 @@ input:focus-visible,button:focus-visible,select:focus-visible{outline:2px solid 
 #pg-exp .xsave{padding:9px}
 
 #pg-exp .xview{touch-action:pan-y}
+#pg-exp .xseg5{grid-template-columns:repeat(5,1fr)}
+#pg-exp .xprobe{font-size:.82rem;color:var(--muted);font-family:var(--font-num);min-height:1.2em}
 #pg-exp .xdots{display:flex;justify-content:center;gap:6px;padding:2px 0}
 #pg-exp .xdots i{width:7px;height:7px;border-radius:50%;background:var(--line)}
 #pg-exp .xdots i.on{background:var(--fg);width:16px;border-radius:4px}
@@ -1151,7 +1153,9 @@ body{-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
 
     <section id="x-v-bar" class="xview" hidden>
       <div class="card">
-        <div class="monthbar"><h2 id="x-yTitle">年度趨勢</h2><span class="xkey"><span><i style="background:var(--exp)"></i>支出</span><span><i style="background:var(--inc)"></i>收入</span></span></div>
+        <div class="monthbar"><h2 id="x-yTitle">收支趨勢</h2><span class="xkey"><span><i style="background:var(--exp)"></i>支出</span><span><i style="background:var(--inc)"></i>收入</span></span></div>
+        <div class="xseg xseg5" id="x-tG"><button type="button" data-g="day">日</button><button type="button" data-g="week">週</button><button type="button" data-g="month" class="sel">月</button><button type="button" data-g="quarter">季</button><button type="button" data-g="year">年</button></div>
+        <div class="xprobe" id="x-tProbe">點圖上的位置看數字</div>
         <div class="chart" id="x-trend"></div>
         <div class="sum" id="x-ySum"></div>
       </div>
@@ -3008,26 +3012,60 @@ $("pMode").onclick=e=>{const m=e.target.dataset.m;if(!m)return;pMode=m;pOpen=nul
 $("pPrev").onclick=()=>{pOpen=null;pOpen2=null;pMode==="month"?pCursor.setMonth(pCursor.getMonth()-1):pCursor.setFullYear(pCursor.getFullYear()-1);renderPie();renderTrend()};
 $("pNext").onclick=()=>{pOpen=null;pOpen2=null;pMode==="month"?pCursor.setMonth(pCursor.getMonth()+1):pCursor.setFullYear(pCursor.getFullYear()+1);renderPie();renderTrend()};
 
+let tG="month", tSel=null;   // 趨勢圖的時間單位（日／週／月／季／年）與被點到的那一期
+const TGN={day:30,week:12,month:12,quarter:8,year:5}, TGU={day:"天",week:"週",month:"個月",quarter:"季",year:"年"};
+function tgPeriods(g){
+  const n=TGN[g], t=new Date(), out=[];
+  for(let i=n-1;i>=0;i--){
+    if(g==="day"){const d=new Date(t.getFullYear(),t.getMonth(),t.getDate()-i); out.push({k:ymd(d),l:(d.getMonth()+1)+"/"+d.getDate()})}
+    else if(g==="week"){const d=new Date(t.getFullYear(),t.getMonth(),t.getDate()-((t.getDay()+6)%7)-7*i); out.push({k:ymd(d),l:(d.getMonth()+1)+"/"+d.getDate()})}
+    else if(g==="month"){const d=new Date(t.getFullYear(),t.getMonth()-i,1); out.push({k:ym(d),l:(d.getMonth()+1)+"月"})}
+    else if(g==="quarter"){const qq=t.getFullYear()*4+Math.floor(t.getMonth()/3)-i, y=Math.floor(qq/4), q=qq%4+1; out.push({k:y+"-Q"+q,l:String(y).slice(2)+"Q"+q})}
+    else {const y=t.getFullYear()-i; out.push({k:String(y),l:String(y)})}
+  }
+  return out;
+}
+function tgKey(date,g){
+  if(g==="day")return date;
+  if(g==="week"){const d=new Date(+date.slice(0,4),+date.slice(5,7)-1,+date.slice(8,10)); d.setDate(d.getDate()-((d.getDay()+6)%7)); return ymd(d)}
+  if(g==="month")return date.slice(0,7);
+  if(g==="quarter")return date.slice(0,4)+"-Q"+(Math.floor((+date.slice(5,7)-1)/3)+1);
+  return date.slice(0,4);
+}
 function renderTrend(){
-  const y=pCursor.getFullYear(); $("yTitle").textContent=`${y} 年度趨勢`;
-  const exp=Array(12).fill(0), inc=Array(12).fill(0);
-  entries.forEach(x=>{if(x.date.startsWith(y+"-")){const m=+x.date.slice(5,7)-1;(x.kind==="income"?inc:exp)[m]+=x.amount}});
+  const g=tG, per=tgPeriods(g), n=per.length;
+  $("yTitle").textContent=`近 ${n} ${TGU[g]}收支`;
+  [...$("tG").children].forEach(b=>b.classList.toggle("sel",b.dataset.g===g));
+  const idx={}; per.forEach((p,i)=>idx[p.k]=i);
+  const exp=Array(n).fill(0), inc=Array(n).fill(0);
+  entries.forEach(x=>{const i=idx[tgKey(x.date,g)]; if(i!=null)(x.kind==="income"?inc:exp)[i]+=x.amount});
   const max=Math.max(...exp,...inc,1);
   const step=Math.pow(10,Math.floor(Math.log10(max))); const nice=[1,2,2.5,5,10].map(k=>k*step).find(v=>v*4>=max)||step*10; const top=nice*4;
-  const W=360,H=200,L=40,B=20,T=8,pw=W-L-6,ph=H-B-T;
+  const W=360,H=200,L=40,B=20,T=10,pw=W-L-10,ph=H-B-T, X=i=>L+8+(pw-16)*i/Math.max(n-1,1), Y=v=>T+ph-(v/top)*ph;
   const svg=svgEl("svg",{viewBox:`0 0 ${W} ${H}`});
-  for(let i=0;i<=4;i++){const v=nice*i, yy=T+ph-(v/top)*ph;
+  for(let i=0;i<=4;i++){const v=nice*i, yy=Y(v);
     svg.appendChild(svgEl("line",{x1:L,x2:W-6,y1:yy,y2:yy,stroke:css("--line"),"stroke-width":"1"}));
     const t=svgEl("text",{x:L-4,y:yy+3,"text-anchor":"end"}); t.textContent=v>=10000?(v/10000)+"萬":fmt(v); svg.appendChild(t)}
-  const gw=pw/12, bw=gw*0.34;
-  for(let m=0;m<12;m++){const x=L+gw*m+gw/2;
-    const he=exp[m]/top*ph, hi=inc[m]/top*ph;
-    svg.appendChild(svgEl("rect",{x:x-bw-1,y:T+ph-he,width:bw,height:Math.max(he,0),fill:css("--exp"),rx:"2"}));
-    svg.appendChild(svgEl("rect",{x:x+1,y:T+ph-hi,width:bw,height:Math.max(hi,0),fill:css("--inc"),rx:"2"}));
-    const t=svgEl("text",{x,y:H-6,"text-anchor":"middle"}); t.textContent=(m+1)+"月"; svg.appendChild(t)}
+  const stride={day:5,week:2}[g]||1;
+  per.forEach((p,i)=>{ if((n-1-i)%stride) return; const t=svgEl("text",{x:X(i),y:H-6,"text-anchor":"middle"}); t.textContent=p.l; svg.appendChild(t)});
+  const line=(arr,col)=>{ svg.appendChild(svgEl("polyline",{points:arr.map((v,i)=>X(i)+","+Y(v)).join(" "),fill:"none",stroke:col,"stroke-width":"2","stroke-linejoin":"round","stroke-linecap":"round"}));
+    if(n<=12) arr.forEach((v,i)=>svg.appendChild(svgEl("circle",{cx:X(i),cy:Y(v),r:"2.6",fill:col}))) };
+  line(exp,css("--exp")); line(inc,css("--inc"));
+  const probe=$("tProbe");
+  const mark=i=>{ if(i==null||i<0||i>=n){probe.textContent="點圖上的位置看數字"; return}
+    svg.appendChild(svgEl("line",{x1:X(i),x2:X(i),y1:T,y2:T+ph,stroke:css("--fg"),"stroke-width":"1","stroke-opacity":".35"}));
+    svg.appendChild(svgEl("circle",{cx:X(i),cy:Y(exp[i]),r:"4",fill:css("--exp"),stroke:css("--panel"),"stroke-width":"1.5"}));
+    svg.appendChild(svgEl("circle",{cx:X(i),cy:Y(inc[i]),r:"4",fill:css("--inc"),stroke:css("--panel"),"stroke-width":"1.5"}));
+    const lab=g==="week"?per[i].l+" 起該週":g==="quarter"?per[i].k.replace("-Q"," 第")+"季":g==="month"?per[i].k.replace("-"," 年 ")+" 月":g==="day"?per[i].k:per[i].l+" 年";
+    probe.textContent=`${lab}　支出 ${fmt(exp[i])}　收入 ${fmt(inc[i])}`};
+  const selIdx=tSel?idx[tSel]:null; mark(selIdx);
+  svg.style.touchAction="pan-y";
+  svg.addEventListener("click",ev=>{const r=svg.getBoundingClientRect(), vx=(ev.clientX-r.left)/r.width*W; let best=0,bd=1e9; for(let i=0;i<n;i++){const d=Math.abs(X(i)-vx); if(d<bd){bd=d;best=i}} tSel=per[best].k===tSel?null:per[best].k; renderTrend()});
   const box=$("trend"); box.textContent=""; box.appendChild(svg);
-  sumBox($("ySum"),{e:exp.reduce((a,b)=>a+b,0),i:inc.reduce((a,b)=>a+b,0),n:inc.reduce((a,b)=>a+b,0)-exp.reduce((a,b)=>a+b,0)});
+  const te=exp.reduce((a,b)=>a+b,0), ti=inc.reduce((a,b)=>a+b,0);
+  sumBox($("ySum"),{e:te,i:ti,n:ti-te});
 }
+$("tG").onclick=e=>{const g=e.target.dataset.g; if(!g||g===tG)return; tG=g; tSel=null; renderTrend()};
 
 /* ---------- edit sheet ---------- */
 function setEKind(k){eKind=k;[...$("eKind").children].forEach(b=>b.classList.toggle("sel",b.dataset.k===k));
