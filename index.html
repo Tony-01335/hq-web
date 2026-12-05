@@ -2670,29 +2670,24 @@ $("liveBtn").addEventListener("click", ()=>fetchLive(true));
 (()=>{
 
 const CATS = {
-  expense:["餐飲","交通","日用","購物","家用","菸酒","數位訂閱","醫療","娛樂","居家","教育","保險","人情","投資","其他"],
+  expense:["餐飲","交通","必需品","非必需品","贈與","咖啡菸酒","數位訂閱","醫療保險","娛樂","其他"],
   income:["薪資","獎金","投資收益","利息","退稅","其他收入"]
 };
-const CAT_ICON = {餐飲:"🍜",交通:"🚗",日用:"🧻",購物:"🛍️",家用:"👨‍👩‍👧",菸酒:"🚬",數位訂閱:"🤖",醫療:"💊",娛樂:"🎬",居家:"💡",教育:"📚",保險:"🛡️",人情:"🧧",投資:"📈",其他:"📦",
+const CAT_ICON = {必需品:"🧻",非必需品:"🛍️",贈與:"🎁",咖啡菸酒:"☕",醫療保險:"💊",餐飲:"🍜",交通:"🚗",日用:"🧻",購物:"🛍️",家用:"👨‍👩‍👧",菸酒:"🚬",數位訂閱:"🤖",醫療:"💊",娛樂:"🎬",居家:"💡",教育:"📚",保險:"🛡️",人情:"🧧",投資:"📈",其他:"📦",
   薪資:"💼",獎金:"🎁",投資收益:"📈",利息:"🏦",退稅:"🧾",其他收入:"💰"};
-const CAT_COLOR = {餐飲:"#e07a3f",交通:"#3d7fd6",日用:"#8c9a3a",購物:"#c4569a",家用:"#d4a12a",菸酒:"#8a6d5a",數位訂閱:"#6a5acd",醫療:"#d9534f",娛樂:"#2fa4a9",居家:"#5c7fa3",教育:"#b0703a",保險:"#4f8a6a",人情:"#c0392b",投資:"#1f8a6a",其他:"#8a929c",
+const CAT_COLOR = {必需品:"#8c9a3a",非必需品:"#c4569a",贈與:"#d4a12a",咖啡菸酒:"#8a6d5a",醫療保險:"#d9534f",餐飲:"#e07a3f",交通:"#3d7fd6",日用:"#8c9a3a",購物:"#c4569a",家用:"#d4a12a",菸酒:"#8a6d5a",數位訂閱:"#6a5acd",醫療:"#d9534f",娛樂:"#2fa4a9",居家:"#5c7fa3",教育:"#b0703a",保險:"#4f8a6a",人情:"#c0392b",投資:"#1f8a6a",其他:"#8a929c",
   薪資:"#1f8a5a",獎金:"#3aa06a",投資收益:"#2a9d8f",利息:"#5aa66e",退稅:"#7fb069",其他收入:"#4c9f70"};
 const WHO_COLOR = {自己:"#3d7fd6",老婆:"#c4569a",父母:"#d4a12a",小孩:"#2fa4a9",朋友:"#e07a3f"};
 const KEYWORDS = {
-  菸酒:["香煙","香菸","菸","煙","酒","啤酒"],
+  咖啡菸酒:["咖啡","拿鐵","美式","香煙","香菸","菸","煙","酒","啤酒"],
   數位訂閱:["claude","gemini","chatgpt","openai","api","訂閱","netflix","spotify","youtube","icloud","cloud","雲端","app"],
-  家用:["家用","生活費","孝親"],
-  投資:["投資"],
-  餐飲:["早餐","午餐","晚餐","宵夜","便當","飯","麵","咖啡","飲料","手搖","奶茶","餐","吃","火鍋","小吃","水果","點心","麥當勞","星巴克"],
+  贈與:["家用","生活費","孝親","零用錢","租屋","房租","外佣","紅包","禮金","白包","送禮","學費","補習","投資"],
+  餐飲:["早餐","午餐","晚餐","宵夜","便當","飯","麵","飲料","手搖","奶茶","餐","吃","火鍋","小吃","水果","點心","麥當勞","星巴克"],
   交通:["加油","油錢","停車","高鐵","台鐵","火車","捷運","公車","計程車","uber","過路","etc","機票","客運","洗車","保養"],
-  購物:["衣服","鞋","包","網購","蝦皮","momo","3c","手機","電腦","買了"],
-  日用:["衛生紙","洗衣","牙膏","日用","全聯","家樂福","好市多","costco","雜貨","超商"],
-  居家:["電費","水費","瓦斯","網路","管理費","房貸","修理","家具","電信","手機費"],
-  醫療:["看醫生","診所","醫院","藥","牙醫","掛號","健檢"],
+  非必需品:["衣服","鞋","包","網購","蝦皮","momo","3c","手機","電腦","買了","書","課程","上課"],
+  必需品:["衛生紙","洗衣","牙膏","日用","全聯","家樂福","好市多","costco","雜貨","超商","電費","水費","瓦斯","網路","管理費","房貸","修理","家具","電信","手機費"],
+  醫療保險:["看醫生","診所","醫院","藥","牙醫","掛號","健檢","保險","保費"],
   娛樂:["電影","旅遊","住宿","飯店","門票","遊戲","ktv","唱歌"],
-  教育:["書","課程","學費","補習","上課"],
-  保險:["保險","保費"],
-  人情:["紅包","禮金","禮物","送禮","請客","白包"],
   薪資:["薪水","薪資","月薪"],
   獎金:["獎金","年終","分紅"],
   投資收益:["投資","所得","股息","配息","進帳","獲利"],
@@ -2984,7 +2979,7 @@ function setEKind(k){eKind=k;[...$("eKind").children].forEach(b=>b.classList.tog
   if(CATS[k].includes(cur))sel.value=cur; $("eWho").hidden=k==="income"}
 WHOS.forEach(w=>{const o=document.createElement("option");o.value=w;o.textContent="花在："+w;$("eWho").appendChild(o)});
 $("eKind").onclick=e=>{const k=e.target.dataset.k;if(k)setEKind(k)};
-function openEdit(x){editing=x; setEKind(x.kind); $("eCat").value=x.category; $("eWho").value=whoOf(x); $("eAmount").value=x.amount; $("eDate").value=x.date; $("eNote").value=x.note||""; $("eHint").textContent=""; $("eDel").textContent="刪除"; $("eDel").dataset.armed=""; $("sheet").hidden=false}
+function openEdit(x){editing=x; setEKind(x.kind); if(!CATS[x.kind].includes(x.category)){const o=document.createElement("option");o.value=o.textContent=x.category;$("eCat").appendChild(o)} $("eCat").value=x.category; $("eWho").value=whoOf(x); $("eAmount").value=x.amount; $("eDate").value=x.date; $("eNote").value=x.note||""; $("eHint").textContent=""; $("eDel").textContent="刪除"; $("eDel").dataset.armed=""; $("sheet").hidden=false}
 const closeEdit=()=>{$("sheet").hidden=true;editing=null};
 $("eCancel").onclick=closeEdit;
 $("sheet").onclick=e=>{if(e.target===$("sheet"))closeEdit()};
