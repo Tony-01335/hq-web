@@ -3093,7 +3093,7 @@ const hIsDiv = x => x.to==="hq" && /^除權息\s*[／\/]\s*拆股/.test(x.subjec
 const nm0 = k => ({"tony-us":"Tony美股","tony-tw":"Tony台股","c-tw":"小C","vault-tw":"小金庫"})[k]||k;
 function hDivs(){
   const out = [], D = "(\\d{4})[-\\/](\\d{1,2})[-\\/](\\d{1,2})", iso = (y,m,d) => `${y}-${String(m).padStart(2,"0")}-${String(d).padStart(2,"0")}`;
-  hMsgs.filter(hIsDiv).forEach(x=>{
+  hMsgs.filter(hIsDiv).sort((a,b)=>String(a.createdAt||"").localeCompare(String(b.createdAt||""))).forEach(x=>{
     const tx = String(x.text||""), get = re => (tx.match(re)||[])[1]?.trim();
     const sym = get(/代號[：:]\s*([A-Za-z0-9.]+)/) || ((x.subject||"").match(/[：:]\s*([A-Za-z0-9.]+)/)||[])[1]; if (!sym) return;
     const acct = get(/帳戶(?:代號)?[：:]\s*([a-z0-9-]+)/);
@@ -3107,7 +3107,9 @@ function hDivs(){
       if (m[1]==="發放日"){ if (cur && !cur.pay) cur.pay = d; }
       else { cur = {id:x.id, from:x.from, sym, acct, owner, kind, per, est, ex:d, pay:null}; out.push(cur); } }
   });
-  return out.sort((a,b)=>a.ex.localeCompare(b.ex));
+  // 同一檔同一除息日寄了好幾封（例如補公告金額）→ 只留最新那封
+  const last = new Map(); out.forEach(e=>last.set(e.sym+"|"+e.ex, e));
+  return [...last.values()].sort((a,b)=>a.ex.localeCompare(b.ex));
 }
 function homeToday(o){
   const box = hEl("div", "hm-td"), t = today(), now = new Date(), items = [];
