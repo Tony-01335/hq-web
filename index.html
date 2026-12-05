@@ -3052,7 +3052,8 @@ const H_OWNERS = [{o:"tony", n:"Tony", icon:"👤"}, {o:"c", n:"小C", icon:"�
 // Tony 2026-12-03：總覽跟股票頁一樣，上方三個 icon 切換 Tony／小C／小金庫
 let hSel = "tony";
 // Tony 2026-12-04：每次重開一律先看 Tony，不記上次選誰
-function homeSoon(){ clearTimeout(hTimer); hTimer = setTimeout(renderHome, 80); }
+let hProbe = null, hDrag = false;   // 走勢圖數值框：停在哪個時間點（重畫總覽後要還原）、手指是否正在滑
+function homeSoon(){ clearTimeout(hTimer); hTimer = setTimeout(()=>{ if (hDrag) return homeSoon(); renderHome(); }, hDrag ? 400 : 80); }   // 手指正在圖上滑時先不重畫（資料同步會打斷）
 function acctMV(id){
   const H = holdings(allTrades.filter(t=>acctOf(t)===id)); let mv=0, cost=0; const miss=[];
   Object.keys(H).forEach(k=>{ const h=H[k]; if (!(h.shares>1e-9)) return; cost+=h.cost; const lc=lastClose(k); if (lc) mv+=h.shares*lc.close; else miss.push(k); });
@@ -3494,11 +3495,11 @@ function renderHomeTrend(box, list, now, keys, o){
       for (let i=1;i<arr.length;i++){ const a = hDay(arr[i-1].d), b = hDay(arr[i].d); if (ms<=b) return b>a ? arr[i-1][k]+(arr[i][k]-arr[i-1][k])*(ms-a)/(b-a) : arr[i][k]; }
       return arr.at(-1)[k]; };
     const fmt = v => "$ " + Math.round(v).toLocaleString("en-US");
+    g.setAttribute("class", "hm-probe");
     let shown = false;
-    const hide = () => { g.replaceChildren(); shown = false; };
-    const show = clientX => {
-      const r = svg.getBoundingClientRect(), vx = (clientX - r.left) / r.width * W;
-      const xx = Math.min(W-Rr, Math.max(L, vx)), ms = t0 + (xx-L)/pw*(t1-t0), isF = fut.length && ms>hDay(last.d);
+    const hide = () => { g.replaceChildren(); shown = false; hProbe = null; };
+    const draw = ms => {
+      const xx = L + (ms-t0)/(t1-t0)*pw, isF = fut.length && ms>hDay(last.d);
       const rows = series.map(k=>({k, v:valAt(k, ms)})).filter(x=>x.v!=null).sort((a,b)=>b.v-a.v);
       g.replaceChildren(); if (!rows.length) return;
       g.appendChild(el("line",{x1:xx,x2:xx,y1:T,y2:T+ph,stroke:css("--fg"),"stroke-width":1,"stroke-opacity":".5"}));
@@ -3508,13 +3509,18 @@ function renderHomeTrend(box, list, now, keys, o){
       const t = el("text",{x:bx+6,y:by+11}); t.textContent = d.replace(/-/g,"/") + (isF ? "（推估）" : ""); g.appendChild(t);
       rows.forEach((x,i)=>{ const yy = by+24+i*12; g.appendChild(el("circle",{cx:bx+9,cy:yy-3,r:2.5,fill:col(x.k)}));
         const tv = el("text",{x:bx+bw-6,y:yy,"text-anchor":"end"}); tv.textContent = fmt(x.v); tv.style.fill = css("--fg"); g.appendChild(tv); });
-      shown = true; };
+      shown = true; hProbe = ms; };
+    const show = clientX => { const r = svg.getBoundingClientRect(), vx = (clientX - r.left) / r.width * W, xx = Math.min(W-Rr, Math.max(L, vx)); draw(t0 + (xx-L)/pw*(t1-t0)); };
+    if (hProbe!=null && hProbe>=t0 && hProbe<=t1) draw(hProbe); else hProbe = null;   // 重畫後還原數值框；換了區間、時間點跑出圖外就算了
+    // 觸控：輕點＝在那一天顯示（再點一下收起）；橫向滑動＝跟著手指走；縱向捲動交給瀏覽器、不留下數值框
     let down = null;
-    svg.addEventListener("pointerdown", e=>{ down = {x:e.clientX, y:e.clientY, was:shown, moved:false}; try{ svg.setPointerCapture(e.pointerId); }catch(_){} show(e.clientX); });
-    svg.addEventListener("pointermove", e=>{ if (!down) return; if (Math.abs(e.clientX-down.x)>6) down.moved = true; show(e.clientX); });
-    const up = ()=>{ if (down && !down.moved && down.was) hide(); down = null; };
-    svg.addEventListener("pointerup", up); svg.addEventListener("pointercancel", ()=>{ if (down && !down.was && !down.moved) hide(); down = null; });   // 上下捲動被瀏覽器接手時，不留下誤觸的數值框
-    if (!window.__hTrendOutside){ window.__hTrendOutside = true; document.addEventListener("pointerdown", e=>{ if (!e.target.closest || !e.target.closest(".hm-trend svg")) document.querySelectorAll(".hm-trend svg g").forEach(n=>{ if (n.style.pointerEvents==="none" && n.parentNode.tagName==="svg" && n.querySelector("rect")) n.replaceChildren(); }); }, true); }
+    svg.addEventListener("pointerdown", e=>{ down = {x:e.clientX, y:e.clientY, was:g.childNodes.length>0, moved:false}; });
+    svg.addEventListener("pointermove", e=>{ if (!down) return; const dx = Math.abs(e.clientX-down.x), dy = Math.abs(e.clientY-down.y);
+      if (!down.moved && dx>6 && dx>dy){ down.moved = true; hDrag = true; try{ svg.setPointerCapture(e.pointerId); }catch(_){} }
+      if (down.moved) show(e.clientX); });
+    const end = e=>{ if (down && !down.moved && e.type==="pointerup"){ if (down.was) hide(); else show(e.clientX); } down = null; hDrag = false; };
+    svg.addEventListener("pointerup", end); svg.addEventListener("pointercancel", end);
+    if (!window.__hTrendOutside){ window.__hTrendOutside = true; document.addEventListener("pointerdown", e=>{ if (e.target.closest && e.target.closest(".hm-trend svg")) return; if (hProbe!=null){ hProbe = null; document.querySelectorAll(".hm-probe").forEach(n=>n.replaceChildren()); } }, true); }
   }
   const lg = hEl("div", "hm-lg");
   const lv = k => { const p = pts.filter(p=>typeof p[k]==="number").at(-1); return p ? p[k] : -1; };   // 圖例照目前金額大小排（Tony 12/04）
