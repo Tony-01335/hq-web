@@ -3359,6 +3359,8 @@ function hProjector(o, base){
   if (o==="tony"){
     const plan = (typeof books!=="undefined" ? books : []).find(b=>b.id==="tony-retirement");
     const ms = plan && plan.goal && plan.goal.yearEndMilestones;
+    // 勞退依退休計劃 assumptions：年報酬 pensionReturn（預設 3%）、每月提繳 pensionContributionMonthly（預設 18,000）
+    const pAs = (plan && plan.assumptions) || {}, pRate = typeof pAs.pensionReturn==="number" ? pAs.pensionReturn : 0.03, pCon = pAs.pensionContributionMonthly || 18000, pi = Math.pow(1+pRate, 1/12)-1;
     const saveCash = (plan && plan.monthlyContribution && plan.monthlyContribution.cashNetSaving) || 11196;
     const pts = ms ? Object.keys(ms).map(k=>[hDay(/^\d{4}$/.test(k) ? k+"-12-31" : k+"-28"), ms[k]]).sort((a,b)=>a[0]-b[0]) : [];
     const M = t => { if (pts.length<2) return null; let i = pts.findIndex(p=>p[0]>=t); if (i<=0) i = i<0 ? pts.length-1 : 1;
@@ -3371,7 +3373,7 @@ function hProjector(o, base){
       if (cLo && cHi && tR>t0){ const f = Math.min(1, (t-t0)/(tR-t0)); r.lo = base.total + (cLo-base.total)*f; r.hi = base.total + (cHi-base.total)*f; }
       const total = m0!=null ? base.total + (M(t)-m0) : base.total*Math.pow(1.07, mon/12);
       r.cash = base.cash!=null ? base.cash + saveCash*mon : null;
-      r.pension = base.pension!=null ? base.pension + 18000*mon : null;
+      r.pension = base.pension!=null ? (pRate>0 ? base.pension*Math.pow(1+pi, mon) + pCon*(Math.pow(1+pi, mon)-1)/pi : base.pension + pCon*mon) : null;
       r.total = total; r.stock = total - (r.cash||0) - (r.pension||0); return r; };
   }
   const book = (typeof books!=="undefined" ? books : []).find(b=>b.owner===o);
