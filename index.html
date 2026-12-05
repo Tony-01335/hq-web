@@ -3609,7 +3609,9 @@ if (page==="home") homeSoon();
     // Tony 2026-12-04：照實際資產算，口袋證券現在就計入（不等 2027-01-01），里程碑有點灌水也沒關係。
     // 所以股票帳戶取 scopeDetail.stock 所有清單的聯集，不再依日期排除。
     const st = sd.stock||{}; const ids = [...new Set(Object.values(st).flat())];
-    return {stock:ids, cash:sd.cash||[], pension:sd.pension||[]};
+    // Tony 2026-12-05：定存（cathay-td）也要算。退休計劃的現金清單漏了它，所以 Tony 名下所有現金／定存／外幣帳戶一律計入（聯集）。
+    const own = typeof acctList==="function" ? acctList().filter(a=>a.owner==="tony" && a.active!==false && ["cash","td","fx"].includes(a.type)).map(a=>a.id) : [];
+    return {stock:ids, cash:[...new Set([...(sd.cash||[]), ...own])], pension:sd.pension||[]};
   }
   // byAcct（各帳戶台幣金額）→ 里程碑口徑合計與分組；沒有 byAcct 回 null
   function scoped(byAcct, sd, date){
