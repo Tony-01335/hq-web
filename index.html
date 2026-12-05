@@ -3088,6 +3088,27 @@ function tdAcctFor(bk, sym){
   return as.find(a=>allTrades.some(t=>acctOf(t)===a && t.symbol===sym)) || as.find(a=>a!=="ctbc-4545" && a!=="ctbc-pocket") || as[0];
 }
 function tdName(bk, sym){ const n = bk.symbols?.[sym]?.name; return n && n!==sym ? `${sym} ${n}` : sym; }
+// 除權息留言解析（Tony 2026-12-05）：subject「除權息／拆股：代號 名稱」，text 裡「帳戶：」「除息日：」「發放日：」「每股…：」「稅後約…／估算…」
+const hIsDiv = x => x.to==="hq" && /^除權息\s*[／\/]\s*拆股/.test(x.subject||"");
+const nm0 = k => ({"tony-us":"Tony美股","tony-tw":"Tony台股","c-tw":"小C","vault-tw":"小金庫"})[k]||k;
+function hDivs(){
+  const out = [], D = "(\\d{4})[-\\/](\\d{1,2})[-\\/](\\d{1,2})", iso = (y,m,d) => `${y}-${String(m).padStart(2,"0")}-${String(d).padStart(2,"0")}`;
+  hMsgs.filter(hIsDiv).forEach(x=>{
+    const tx = String(x.text||""), get = re => (tx.match(re)||[])[1]?.trim();
+    const sym = get(/代號[：:]\s*([A-Za-z0-9.]+)/) || ((x.subject||"").match(/[：:]\s*([A-Za-z0-9.]+)/)||[])[1]; if (!sym) return;
+    const acct = get(/帳戶(?:代號)?[：:]\s*([a-z0-9-]+)/);
+    const owner = acctById(acct)?.owner || ({"c-tw":"c","vault-tw":"vault"})[x.from] || "tony";
+    const type = get(/類型[：:]\s*([^；;（(]+)/)||"", kind = /拆|合併|減資/.test(type) ? "split" : /股票股利|配股/.test(type) ? "stock" : "cash";
+    let per = get(/每股[^：:；;]{0,8}[：:]\s*([^；;]+)/) || get(/(?:配股率|拆股比例|比例)[：:]\s*([^；;]+)/);
+    if (per && /尚未|未公告/.test(per)) per = "未公告";
+    const est = (tx.match(/稅後約?\s*([\d,.]+\s*(?:美元|元))/)||[])[1] || (tx.match(/估算[^：:；;]*[：:]\s*(?:稅前\s*)?([\d,.]+\s*(?:美元|元|股))/)||[])[1];
+    const re = new RegExp(`(除權息日|除息日|除權日|生效日|發放日)[：:\\s]*${D}`, "g"); let m, cur = null;
+    while ((m = re.exec(tx))){ const d = iso(m[2], m[3], m[4]);
+      if (m[1]==="發放日"){ if (cur && !cur.pay) cur.pay = d; }
+      else { cur = {id:x.id, from:x.from, sym, acct, owner, kind, per, est, ex:d, pay:null}; out.push(cur); } }
+  });
+  return out.sort((a,b)=>a.ex.localeCompare(b.ex));
+}
 function homeToday(o){
   const box = hEl("div", "hm-td"), t = today(), now = new Date(), items = [];
   const row = (icon, title, sub, btn, cls) => { const r = hEl("div", "td-r"), m = hEl("div", "td-m"); const tt = hEl("div", cls||""); if (title instanceof Node) tt.append(title); else tt.textContent = title; m.append(tt, hEl("span", "", sub)); r.append(hEl("div", "td-i", icon), m); if (btn) r.append(btn); return r; };
@@ -3145,6 +3166,21 @@ function homeToday(o){
       else if (cap.stopBuyUsd && mv>=cap.stopBuyUsd) rRows.push(row("🔔", "美國註冊證券到停買線", `US$ ${fmt(mv,0)}／停買 ${fmt(cap.stopBuyUsd,0)}・美股停止買進`, null, "wn")); }
   }
   sec("提醒", rRows);
+  // 4.5) 除權息（Tony 2026-12-05）：顧問寄給 hq 的「除權息／拆股：代號 名稱」留言，解析出除息日／發放日，各歸屬看自己的
+  const dRowsX = [], dTodo = [];
+  hDivs().forEach(ev=>{
+    if (ev.owner!==o) return;
+    const md = d => d.slice(5).replace("-","/"), shift = (ds, n) => { const d = new Date(ds+"T12:00:00"); d.setDate(d.getDate()+n); return tdYmd(d); };
+    const end = ev.pay || ev.ex; if (end < shift(t,-7) || ev.ex > shift(t,45)) return;   // 發放後留 7 天；45 天內的才列
+    const sub = [acctName(ev.acct)||nm0(ev.from), ev.per && (ev.per==="未公告" ? "每股金額未公告" : "每股 "+ev.per), ev.est && "估 "+ev.est].filter(Boolean).join("・");
+    const lab = ev.kind==="split" ? "生效" : ev.kind==="stock" ? "除權" : "除息";
+    if (ev.pay && ev.pay<=t){
+      const got = allTrades.some(x=>x.symbol===ev.sym && (x.type==="div"||x.type==="sdiv") && x.date>=ev.ex);
+      dTodo.push(row("💰", `${ev.sym} ${ev.pay===t?"今天":md(ev.pay)} 發放`, sub+(got?"":"・入帳後記一筆"), got ? hEl("span", "td-ok", "✓ 已登錄") : (ev.acct ? (b=>{ b.addEventListener("click", ()=>setType(ev.kind==="stock"?"sdiv":"div")); return b; })(goBtn("記帳", ev.acct, ev.sym)) : null), got?"":"wn"));
+    } else if (ev.ex>=t) dRowsX.push(row("🗓️", `${ev.sym} ${ev.ex===t?"今天":md(ev.ex)} ${lab}`+(ev.pay?`・${md(ev.pay)} 發放`:""), sub, null));
+    else dRowsX.push(row("🗓️", `${ev.sym} ${md(ev.pay)} 發放`, `${md(ev.ex)} 已${lab}・`+sub, null));
+  });
+  sec("除權息・發放了記得記帳", dTodo); sec("即將除權息／發放", dRowsX, true);
   // 5) 留言板（Tony 2026-12-04）：各顧問對話與財務總部之間的留言（試算表 db_messages）。等你決定的排前面，再來還沒處理的；點一下展開內容
   if (o==="tony"){
     const MN = {hq:"財務總部","tony-us":"Tony美股","tony-tw":"Tony台股","c-tw":"小C","vault-tw":"小金庫","tony-retirement":"退休金計劃"}, nm = k => MN[k]||k;
@@ -3156,7 +3192,7 @@ function homeToday(o){
       return r;
     };
     const by = (a,b) => String(a.createdAt||"").localeCompare(String(b.createdAt||""));
-    const wait = hMsgs.filter(x=>x.status==="等Tony").sort(by), pend = hMsgs.filter(x=>x.status==="待處理").sort(by);
+    const wait = hMsgs.filter(x=>x.status==="等Tony").sort(by), pend = hMsgs.filter(x=>x.status==="待處理" && !hIsDiv(x)).sort(by);   // 除權息留言已顯示在上面，不重複
     sec("留言板・等你決定", wait.map(x=>mrow(x, true)));
     sec("留言板・對話之間還沒處理", pend.map(x=>mrow(x, false)), true);   // 不算進「件」：那是顧問的事，不是 Tony 的
     const done = hMsgs.filter(x=>x.status==="已完成" && String(x.doneAt||"").slice(0,10)===t).length;
