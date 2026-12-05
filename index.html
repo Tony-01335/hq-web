@@ -3485,6 +3485,37 @@ function renderHomeTrend(box, list, now, keys, o){
     if (!keep.length && todayX-L > 70) put(L, days>200 ? start.slice(0,4)+"年"+(+start.slice(5,7))+"月" : (+start.slice(5,7))+"/"+(+start.slice(8)), "start");   // 一個刻度都放不下時才標起始日
   }
   box.appendChild(svg);
+  // 手指按住圖表左右滑動，浮出各線的值；放開後停住，再點一下（或點別處）就收起來（Tony 12/05）
+  { svg.style.touchAction = "pan-y"; svg.style.userSelect = "none"; svg.style.webkitUserSelect = "none"; svg.style.webkitTouchCallout = "none";
+    const g = el("g",{}); g.style.pointerEvents = "none"; svg.appendChild(g);
+    const actual = pts, fut = proj.length ? proj : [];
+    const valAt = (k, ms) => { const arr = (ms<=hDay(last.d) || !fut.length ? actual : fut).filter(p=>typeof p[k]==="number"); if (!arr.length) return null;
+      if (ms<=hDay(arr[0].d)) return ms<hDay(arr[0].d)-864e5*3 ? null : arr[0][k];
+      for (let i=1;i<arr.length;i++){ const a = hDay(arr[i-1].d), b = hDay(arr[i].d); if (ms<=b) return b>a ? arr[i-1][k]+(arr[i][k]-arr[i-1][k])*(ms-a)/(b-a) : arr[i][k]; }
+      return arr.at(-1)[k]; };
+    const fmt = v => "$ " + Math.round(v).toLocaleString("en-US");
+    let shown = false;
+    const hide = () => { g.replaceChildren(); shown = false; };
+    const show = clientX => {
+      const r = svg.getBoundingClientRect(), vx = (clientX - r.left) / r.width * W;
+      const xx = Math.min(W-Rr, Math.max(L, vx)), ms = t0 + (xx-L)/pw*(t1-t0), isF = fut.length && ms>hDay(last.d);
+      const rows = series.map(k=>({k, v:valAt(k, ms)})).filter(x=>x.v!=null).sort((a,b)=>b.v-a.v);
+      g.replaceChildren(); if (!rows.length) return;
+      g.appendChild(el("line",{x1:xx,x2:xx,y1:T,y2:T+ph,stroke:css("--fg"),"stroke-width":1,"stroke-opacity":".5"}));
+      rows.forEach(x=>g.appendChild(el("circle",{cx:xx,cy:Y(x.v),r:3,fill:col(x.k),stroke:css("--bg")||"#fff","stroke-width":1})));
+      const d = hIso(ms), bw = 112, bh = 14+rows.length*12, bx = xx > L+pw/2 ? xx-bw-6 : xx+6, by = T+2;
+      g.appendChild(el("rect",{x:bx,y:by,width:bw,height:bh,rx:5,fill:css("--card")||css("--bg")||"#fff",stroke:css("--line"),"stroke-width":1,opacity:".96"}));
+      const t = el("text",{x:bx+6,y:by+11}); t.textContent = d.replace(/-/g,"/") + (isF ? "（推估）" : ""); g.appendChild(t);
+      rows.forEach((x,i)=>{ const yy = by+24+i*12; g.appendChild(el("circle",{cx:bx+9,cy:yy-3,r:2.5,fill:col(x.k)}));
+        const tv = el("text",{x:bx+bw-6,y:yy,"text-anchor":"end"}); tv.textContent = fmt(x.v); tv.style.fill = css("--fg"); g.appendChild(tv); });
+      shown = true; };
+    let down = null;
+    svg.addEventListener("pointerdown", e=>{ down = {x:e.clientX, y:e.clientY, was:shown, moved:false}; try{ svg.setPointerCapture(e.pointerId); }catch(_){} show(e.clientX); });
+    svg.addEventListener("pointermove", e=>{ if (!down) return; if (Math.abs(e.clientX-down.x)>6) down.moved = true; show(e.clientX); });
+    const up = ()=>{ if (down && !down.moved && down.was) hide(); down = null; };
+    svg.addEventListener("pointerup", up); svg.addEventListener("pointercancel", ()=>{ down = null; });
+    if (!window.__hTrendOutside){ window.__hTrendOutside = true; document.addEventListener("pointerdown", e=>{ if (!e.target.closest || !e.target.closest(".hm-trend svg")) document.querySelectorAll(".hm-trend svg g").forEach(n=>{ if (n.style.pointerEvents==="none" && n.parentNode.tagName==="svg" && n.querySelector("rect")) n.replaceChildren(); }); }, true); }
+  }
   const lg = hEl("div", "hm-lg");
   const lv = k => { const p = pts.filter(p=>typeof p[k]==="number").at(-1); return p ? p[k] : -1; };   // 圖例照目前金額大小排（Tony 12/04）
   allSeries.slice().sort((a,b)=>lv(b)-lv(a)).forEach(k=>{ const s = hEl("button"), i = hEl("i"); s.type = "button"; s.setAttribute("aria-pressed", series.includes(k));
