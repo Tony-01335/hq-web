@@ -3099,22 +3099,41 @@ const hIsDiv = x => x.to==="hq" && /^除權息\s*[／\/]\s*拆股/.test(x.subjec
 const nm0 = k => ({"tony-us":"Tony美股","tony-tw":"Tony台股","c-tw":"小C","vault-tw":"小金庫"})[k]||k;
 function hDivs(){
   const out = [], D = "(\\d{4})[-\\/](\\d{1,2})[-\\/](\\d{1,2})", iso = (y,m,d) => `${y}-${String(m).padStart(2,"0")}-${String(d).padStart(2,"0")}`;
+  const TENT = /預估|暫估|推估|試算|尚未正式|未正式公告|待.{0,6}公告/;
   hMsgs.filter(hIsDiv).sort((a,b)=>String(a.createdAt||"").localeCompare(String(b.createdAt||""))).forEach(x=>{
-    const tx = String(x.text||""), get = re => (tx.match(re)||[])[1]?.trim();
+    const tx = String(x.text||""), get = (re, s) => ((s||tx).match(re)||[])[1]?.trim();
     const sym = get(/代號[：:]\s*([A-Za-z0-9.]+)/) || ((x.subject||"").match(/[：:]\s*([A-Za-z0-9.]+)/)||[])[1]; if (!sym) return;
     const acct = get(/帳戶(?:代號)?[：:]\s*([a-z0-9-]+)/);
     const owner = acctById(acct)?.owner || ({"c-tw":"c","vault-tw":"vault"})[x.from] || "tony";
-    const type = get(/類型[：:]\s*([^；;（(]+)/)||"", kind = /拆|合併|減資/.test(type) ? "split" : /股票股利|配股/.test(type) ? "stock" : "cash";
-    let per = get(/每股[^：:；;]{0,8}[：:]\s*([^；;]+)/) || get(/(?:配股率|拆股比例|比例)[：:]\s*([^；;]+)/);
-    if (per && /尚未|未公告/.test(per)) per = "未公告";
-    const est = (tx.match(/稅後約?\s*([\d,.]+\s*(?:美元|元))/)||[])[1] || (tx.match(/估算[^：:；;]*[：:]\s*(?:稅前\s*)?([\d,.]+\s*(?:美元|元|股))/)||[])[1];
-    const re = new RegExp(`(除權息日|除息日|除權日|生效日|發放日)[：:\\s]*${D}`, "g"); let m, cur = null;
-    while ((m = re.exec(tx))){ const d = iso(m[2], m[3], m[4]);
-      if (m[1]==="發放日"){ if (cur && !cur.pay) cur.pay = d; }
-      else { cur = {id:x.id, from:x.from, sym, acct, owner, kind, per, est, ex:d, pay:null}; out.push(cur); } }
+    const typeFull = get(/類型[：:]\s*([^；;]+)/)||"", type = typeFull.split(/[（(]/)[0];
+    const kind = /拆|分割|合併|減資/.test(type) ? "split" : /股票股利|配股/.test(type) ? "stock" : "cash";
+    const unpassed = /尚未通過|待.{0,8}表決/.test(typeFull);
+    // 每一筆（除息日／生效日／受益人會議）各自一段：每股、估算先在自己那段找，找不到再看整封
+    const re = new RegExp(`(除權息日|除息日|除權日|生效日|受益人會議|發放日)(?:（[^）]*）)?[：:\\s]*${D}`, "g"), hits = []; let m;
+    while ((m = re.exec(tx))) hits.push({lab:m[1], d:iso(m[2], m[3], m[4]), i:m.index});
+    const starts = hits.filter(h=>h.lab!=="發放日");
+    starts.forEach((h, k)=>{
+      if (h.lab==="受益人會議" && !unpassed) return;   // 已通過的會議不另列
+      const seg = tx.slice(h.i, k+1<starts.length ? starts[k+1].i : tx.length), pick = re2 => get(re2, seg) || get(re2);
+      const pay = hits.find(p=>p.lab==="發放日" && p.i>h.i && (k+1>=starts.length || p.i<starts[k+1].i))?.d || null;
+      let per, est;
+      if (kind==="split"){
+        const r = (pick(/(?:分割倍數|拆股比例|比例)[：:]\s*([^；;]+)/)||""), n = (r.match(/(\d+)\s*拆\s*(\d+)/)||[]);
+        per = n[0] ? `${TENT.test(r)||/約/.test(r) ? "暫估 " : ""}${n[1]} 拆 ${n[2]}` : null;
+        const ann = (r.match(/^(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})\s*正式公告/)||[]);
+        if (ann[0]) per = (per||"倍數未定") + `（${String(ann[2]).padStart(2,"0")}/${String(ann[3]).padStart(2,"0")} 公告倍數）`;
+        est = pick(/分割後約?\s*([\d,]+\s*股)/);
+      } else {
+        per = pick(/每股[^：:；;]{0,8}[：:]\s*([^；;]+)/) || pick(/(?:配股率)[：:]\s*([^；;]+)/);
+        if (per && /尚未|未公告/.test(per.split(/[（(]/)[0])) per = "未公告"; else if (per) per = per.split(/[（(]/)[0].trim();
+        est = pick(/稅後約?\s*([\d,.]+\s*(?:美元|元))/) || pick(/估(?:算)?[^：:；;\d]{0,4}稅前\s*約?\s*([\d,.]+\s*(?:美元|元))/) || pick(/估算[^：:；;]*[：:]\s*(?:稅前\s*)?([\d,.]+\s*(?:美元|元|股))/);
+      }
+      const tent = h.lab==="受益人會議" ? "待表決" : unpassed ? "待定" : kind==="split" ? "" : (TENT.test(seg.split(/資料來源/)[0]) ? "預估" : "");   // 拆股的日期已定時，暫估的只有倍數（寫在倍數上）
+      out.push({id:x.id, from:x.from, sym, acct, owner, kind, per, est, tent, vote:h.lab==="受益人會議", ex:h.d, pay});
+    });
   });
-  // 同一檔同一除息日寄了好幾封（例如補公告金額）→ 只留最新那封
-  const last = new Map(); out.forEach(e=>last.set(e.sym+"|"+e.ex, e));
+  // 同一檔同一日期寄了好幾封（例如補公告金額）→ 只留最新那封
+  const last = new Map(); out.forEach(e=>last.set([e.owner, e.acct, e.sym, e.ex, e.vote].join("|"), e));
   return [...last.values()].sort((a,b)=>a.ex.localeCompare(b.ex));
 }
 function homeToday(o){
@@ -3179,14 +3198,19 @@ function homeToday(o){
   hDivs().forEach(ev=>{
     if (ev.owner!==o) return;
     const md = d => d.slice(5).replace("-","/"), shift = (ds, n) => { const d = new Date(ds+"T12:00:00"); d.setDate(d.getDate()+n); return tdYmd(d); };
-    const end = ev.pay || ev.ex; if (end < shift(t,-7) || ev.ex > shift(t,45)) return;   // 發放後留 7 天；45 天內的才列
-    const sub = [acctName(ev.acct)||nm0(ev.from), ev.per && (ev.per==="未公告" ? "每股金額未公告" : "每股 "+ev.per), ev.est && "估 "+ev.est].filter(Boolean).join("・");
-    const lab = ev.kind==="split" ? "生效" : ev.kind==="stock" ? "除權" : "除息";
-    if (ev.pay && ev.pay<=t){
+    const end = ev.pay || ev.ex; if (end < shift(t,-7) || ev.ex > shift(t,120)) return;   // 發放（生效）後留 7 天；120 天內的才列
+    const tag = ev.tent ? `（${ev.tent}）` : "";
+    const perTx = !ev.per ? "" : ev.kind==="split" ? ev.per : ev.per==="未公告" ? "每股金額未公告" : "每股 "+ev.per;
+    const sub = [acctName(ev.acct)||nm0(ev.from), perTx, ev.est && (ev.kind==="split" ? "分割後約 " : "估 ")+ev.est].filter(Boolean).join("・");
+    const lab = ev.kind==="split" ? "分割生效" : ev.kind==="stock" ? "除權" : "除息";
+    const day = d => d===t ? "今天" : md(d);
+    if (ev.vote) dRowsX.push(row("🗳️", `${ev.sym} ${day(ev.ex)} 受益人會議表決分割`, sub, null, "wn"));
+    else if (ev.pay && ev.pay<=t){
       const got = allTrades.some(x=>x.symbol===ev.sym && (x.type==="div"||x.type==="sdiv") && x.date>=ev.ex);
-      dTodo.push(row("💰", `${ev.sym} ${ev.pay===t?"今天":md(ev.pay)} 發放`, sub+(got?"":"・入帳後記一筆"), got ? hEl("span", "td-ok", "✓ 已登錄") : (ev.acct ? (b=>{ b.addEventListener("click", ()=>setType(ev.kind==="stock"?"sdiv":"div")); return b; })(goBtn("記帳", ev.acct, ev.sym)) : null), got?"":"wn"));
-    } else if (ev.ex>=t) dRowsX.push(row("🗓️", `${ev.sym} ${ev.ex===t?"今天":md(ev.ex)} ${lab}`+(ev.pay?`・${md(ev.pay)} 發放`:""), sub, null));
-    else dRowsX.push(row("🗓️", `${ev.sym} ${md(ev.pay)} 發放`, `${md(ev.ex)} 已${lab}・`+sub, null));
+      dTodo.push(row("💰", `${ev.sym} ${day(ev.pay)} 發放`, sub+(got?"":"・入帳後記一筆"), got ? hEl("span", "td-ok", "✓ 已登錄") : (ev.acct ? (b=>{ b.addEventListener("click", ()=>setType(ev.kind==="stock"?"sdiv":"div")); return b; })(goBtn("記帳", ev.acct, ev.sym)) : null), got?"":"wn"));
+    } else if (ev.ex>=t) dRowsX.push(row("🗓️", `${ev.sym} ${day(ev.ex)} ${lab}${tag}`+(ev.pay?`・${md(ev.pay)} 發放`:""), sub, null, ev.tent?"wn":""));
+    else if (ev.pay) dRowsX.push(row("🗓️", `${ev.sym} ${md(ev.pay)} 發放${tag}`, `${md(ev.ex)} 已${lab}・`+sub, null));
+    else dRowsX.push(row("🗓️", `${ev.sym} ${md(ev.ex)} 已${lab}`, sub, null));
   });
   sec("除權息・發放了記得記帳", dTodo); sec("即將除權息／發放", dRowsX, true);
   // 5) 留言板（Tony 2026-12-04）：各顧問對話與財務總部之間的留言（試算表 db_messages）。等你決定的排前面，再來還沒處理的；點一下展開內容
