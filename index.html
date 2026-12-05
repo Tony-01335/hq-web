@@ -3017,6 +3017,7 @@ $("pMode").onclick=e=>{const m=e.target.dataset.m;if(!m)return;pMode=m;pOpen=nul
 $("pPrev").onclick=()=>{pOpen=null;pOpen2=null;pMode==="month"?pCursor.setMonth(pCursor.getMonth()-1):pCursor.setFullYear(pCursor.getFullYear()-1);renderPie();renderTrend()};
 $("pNext").onclick=()=>{pOpen=null;pOpen2=null;pMode==="month"?pCursor.setMonth(pCursor.getMonth()+1):pCursor.setFullYear(pCursor.getFullYear()+1);renderPie();renderTrend()};
 
+let tDrag=0, tPend=false;   // 手指正在圖上滑時，資料同步不要重畫
 let tG="month", tSel=null, tOn=new Set(["exp","inc"]);   // 趨勢圖的時間單位（日／週／月／季／年）與被點到的那一期
 const TGN={day:30,week:12,month:12,quarter:8,year:5}, TGU={day:"天",week:"週",month:"個月",quarter:"季",year:"年"};
 function tgPeriods(g){
@@ -3038,6 +3039,7 @@ function tgKey(date,g){
   return date.slice(0,4);
 }
 function renderTrend(){
+  if(tDrag&&Date.now()-tDrag<8000){tPend=true;return}
   const g=tG, per=tgPeriods(g), n=per.length;
   $("yTitle").textContent=`近 ${n} ${TGU[g]}收支`;
   [...$("tG").children].forEach(b=>b.classList.toggle("sel",b.dataset.g===g));
@@ -3074,19 +3076,31 @@ function renderTrend(){
   per.forEach((p,i)=>{ if((n-1-i)%stride) return; const t=svgEl("text",{x:X(i),y:H-6,"text-anchor":"middle"}); t.textContent=p.l; svg.appendChild(t)});
   act.forEach(l=>{ svg.appendChild(svgEl("polyline",{points:l.arr.map((v,i)=>X(i)+","+Y(v)).join(" "),fill:"none",stroke:l.col,"stroke-width":"2","stroke-linejoin":"round","stroke-linecap":"round"}));
     if(n<=12) l.arr.forEach((v,i)=>svg.appendChild(svgEl("circle",{cx:X(i),cy:Y(v),r:"2.6",fill:l.col}))) });
-  const probe=$("tProbe");
-  const mark=i=>{ if(i==null||i<0||i>=n){probe.textContent="點圖上的位置看數字"; return}
-    svg.appendChild(svgEl("line",{x1:X(i),x2:X(i),y1:T,y2:T+ph,stroke:css("--fg"),"stroke-width":"1","stroke-opacity":".35"}));
-    act.forEach(l=>svg.appendChild(svgEl("circle",{cx:X(i),cy:Y(l.arr[i]),r:"4",fill:l.col,stroke:css("--panel"),"stroke-width":"1.5"})));
+  const probe=$("tProbe"), ov=svgEl("g",{}); ov.style.pointerEvents="none"; svg.appendChild(ov);
+  const mark=i=>{ ov.textContent="";
+    if(i==null||i<0||i>=n){probe.textContent="點一下或按住左右滑，看那一期的數字"; return}
+    ov.appendChild(svgEl("line",{x1:X(i),x2:X(i),y1:T,y2:T+ph,stroke:css("--fg"),"stroke-width":"1","stroke-opacity":".35"}));
+    act.forEach(l=>ov.appendChild(svgEl("circle",{cx:X(i),cy:Y(l.arr[i]),r:"4",fill:l.col,stroke:css("--panel"),"stroke-width":"1.5"})));
     const lab=g==="week"?per[i].l+" 起該週":g==="quarter"?per[i].k.replace("-Q"," 第")+"季":g==="month"?per[i].k.replace("-"," 年 ")+" 月":g==="day"?per[i].k:per[i].l+" 年";
     probe.textContent=`${lab}　`+act.map(l=>`${l.name} ${fmt(l.arr[i])}`).join("　")};
   const selIdx=tSel?idx[tSel]:null; mark(selIdx);
-  svg.style.touchAction="pan-y";
-  svg.addEventListener("click",ev=>{const r=svg.getBoundingClientRect(), vx=(ev.clientX-r.left)/r.width*W; let best=0,bd=1e9; for(let i=0;i<n;i++){const d=Math.abs(X(i)-vx); if(d<bd){bd=d;best=i}} tSel=per[best].k===tSel?null:per[best].k; renderTrend()});
+  const nearest=cx=>{const r=svg.getBoundingClientRect(), vx=(cx-r.left)/r.width*W; let best=0,bd=1e9; for(let i=0;i<n;i++){const d=Math.abs(X(i)-vx); if(d<bd){bd=d;best=i}} return best};
+  // 手指按住左右滑：跟著顯示每一期的數字（和總覽走勢圖同一種做法）；輕點＝固定／取消；上下滑仍是捲頁
+  svg.style.touchAction="pan-y"; svg.style.userSelect="none"; svg.style.webkitUserSelect="none"; svg.style.webkitTouchCallout="none";
+  let down=null;
+  svg.addEventListener("pointerdown",e=>{down={x:e.clientX,y:e.clientY,moved:false}});
+  svg.addEventListener("pointermove",e=>{ if(!down)return; const dx=Math.abs(e.clientX-down.x), dy=Math.abs(e.clientY-down.y);
+    if(!down.moved&&dx>6&&dx>dy){down.moved=true; tDrag=Date.now(); try{svg.setPointerCapture(e.pointerId)}catch(_){}}
+    if(down.moved){const b=nearest(e.clientX); tSel=per[b].k; mark(b)} });
+  const end=e=>{ if(!down)return; const d=down; down=null; tDrag=0;
+    if(!d.moved&&e.type==="pointerup"){const b=nearest(e.clientX); tSel=per[b].k===tSel?null:per[b].k; mark(tSel?b:null)}
+    if(tPend){tPend=false; renderTrend()} };
+  svg.addEventListener("pointerup",end); svg.addEventListener("pointercancel",end);
   const box=$("trend"); box.textContent=""; box.appendChild(svg);
   const te=exp.reduce((a,b)=>a+b,0), ti=inc.reduce((a,b)=>a+b,0);
   sumBox($("ySum"),{e:te,i:ti,n:ti-te});
 }
+if(!window.__tOut){window.__tOut=1; document.addEventListener("pointerdown",e=>{ if(tSel&&!(e.target.closest&&e.target.closest("#x-trend"))){tSel=null; if(!$("v-bar").hidden)renderTrend()} },true)}
 $("tG").onclick=e=>{const g=e.target.dataset.g; if(!g||g===tG)return; tG=g; tSel=null; renderTrend()};
 
 /* ---------- edit sheet ---------- */
@@ -3120,7 +3134,7 @@ $("subnav").onclick=e=>{const v=e.target.dataset.v;if(!v||v===xCur||(v==="chart"
 (()=>{
   const pg=document.getElementById("pg-exp"); let sx=0,sy=0,dx=0,mode=null,el=null;
   pg.addEventListener("touchstart",e=>{
-    const ch=e.target.closest(".chart"); if(e.touches.length!==1||e.target.closest(".xtop,.sheet,input,select,textarea")||(ch&&ch.scrollWidth>ch.clientWidth+2)){mode="off";return}   // 圖表本身能橫向捲才讓給它，否則照樣可滑換頁
+    const ch=e.target.closest(".chart"); if(e.touches.length!==1||e.target.closest(".xtop,.sheet,input,select,textarea,#x-trend")||(ch&&ch.scrollWidth>ch.clientWidth+2)){mode="off";return}   // 圖表本身能橫向捲才讓給它，否則照樣可滑換頁
     el=$("v-"+xCur); sx=e.touches[0].clientX; sy=e.touches[0].clientY; dx=0; mode=null;
   },{passive:true});
   pg.addEventListener("touchmove",e=>{
