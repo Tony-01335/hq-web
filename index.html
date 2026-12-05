@@ -468,6 +468,15 @@ input:focus-visible,button:focus-visible,select:focus-visible{outline:2px solid 
 #pg-exp .lrow .lb{height:6px;border-radius:3px;background:color-mix(in srgb,var(--line) 60%,transparent);overflow:hidden}
 #pg-exp .lrow .lb i{display:block;height:100%;border-radius:3px;background:var(--cc)}
 #pg-exp .lrow .lv{font-family:var(--font-num);font-weight:700;text-align:right;white-space:nowrap}
+#pg-exp .lrow.tap{cursor:pointer;border-radius:10px;-webkit-tap-highlight-color:transparent}
+#pg-exp .lrow.open{background:color-mix(in srgb,var(--cc) 10%,transparent);margin:0 -6px;padding:4px 6px}
+#pg-exp .lsub{display:flex;flex-direction:column;gap:6px;margin:-2px 0 4px 36px;padding:6px 0 6px 10px;border-left:2px solid var(--line)}
+#pg-exp .srow{display:grid;grid-template-columns:4.6em minmax(0,1fr) 4.8em 3em;gap:8px;align-items:center;font-size:.84rem}
+#pg-exp .srow .sn{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#pg-exp .srow .sb{height:5px;border-radius:3px;background:color-mix(in srgb,var(--line) 60%,transparent);overflow:hidden}
+#pg-exp .srow .sb i{display:block;height:100%;border-radius:3px;background:var(--cc)}
+#pg-exp .srow .lv{font-family:var(--font-num);font-weight:700;text-align:right;white-space:nowrap}
+#pg-exp .srow .lp{font-family:var(--font-num);font-size:.78rem;color:var(--muted);text-align:right}
 #pg-exp .lrow .lp{font-family:var(--font-num);font-size:.8rem;color:var(--muted);text-align:right}
 #pg-exp .chart{overflow-x:auto}
 #pg-exp .chart svg{display:block;width:100%;min-width:300px;height:auto}
@@ -2925,6 +2934,7 @@ $("mNext").onclick=()=>{mCursor.setMonth(mCursor.getMonth()+1);renderAll()};
 /* ---------- charts ---------- */
 const NS="http://www.w3.org/2000/svg";
 const svgEl=(n,a)=>{const e=document.createElementNS(NS,n);for(const k in a)e.setAttribute(k,a[k]);return e};
+let pOpen=null;   // 圓餅圖清單中展開的那一列（點分類 → 底下拆出對象；點對象 → 拆出分類）
 function renderPie(){
   const key=pMode==="month"?ym(pCursor):String(pCursor.getFullYear());
   $("pTitle").textContent=pMode==="month"?`${pCursor.getFullYear()} 年 ${pCursor.getMonth()+1} 月支出`:`${pCursor.getFullYear()} 年支出`;
@@ -2952,13 +2962,30 @@ function renderPie(){
     const dot=document.createElement("span");dot.className="dot";dot.textContent=pBy==="who"?c.slice(0,1):(CAT_ICON[c]||"•");
     const ln=document.createElement("span");ln.className="ln";ln.textContent=c;const bar=document.createElement("span");bar.className="lb";const bi=document.createElement("i");bi.style.width=(v/top*100)+"%";bar.appendChild(bi);ln.appendChild(bar);
     const n=document.createElement("span");n.className="lv";n.textContent=fmt(v);const pc=document.createElement("span");pc.className="lp";pc.textContent=(v/total*100).toFixed(1)+"%";
-    d.append(dot,ln,n,pc);lg.appendChild(d)});
+    d.append(dot,ln,n,pc);
+    const sub2=pBy==="who"?(x=>x.category):whoOf, colSub=k=>pBy==="who"?catColor("expense",k):(WHO_COLOR[k]||"#8a929c");
+    const isOpen=pOpen===c; d.setAttribute("role","button"); d.tabIndex=0; d.setAttribute("aria-expanded",isOpen?"true":"false"); d.classList.add("tap"); if(isOpen)d.classList.add("open");
+    const tog=()=>{pOpen=pOpen===c?null:c; renderPie()};
+    d.onclick=tog; d.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();tog()}};
+    lg.appendChild(d);
+    if(isOpen){
+      const part={}; list.filter(x=>keyOf(x)===c).forEach(x=>{const k=sub2(x);part[k]=(part[k]||0)+x.amount});
+      const pr=Object.entries(part).sort((a,b)=>b[1]-a[1]), pt=v;
+      const bx=document.createElement("div"); bx.className="lsub";
+      pr.forEach(([k,val])=>{const r=document.createElement("div");r.className="srow";r.style.setProperty("--cc",colSub(k));
+        const nm=document.createElement("span");nm.className="sn";nm.textContent=(pBy==="who"?(CAT_ICON[k]||"•")+" ":"")+k;
+        const bb=document.createElement("span");bb.className="sb";const bi2=document.createElement("i");bi2.style.width=(val/pr[0][1]*100)+"%";bb.appendChild(bi2);
+        const nv=document.createElement("span");nv.className="lv";nv.textContent=fmt(val);const np=document.createElement("span");np.className="lp";np.textContent=(val/pt*100).toFixed(0)+"%";
+        r.append(nm,bb,nv,np);bx.appendChild(r)});
+      lg.appendChild(bx);
+    }});
+  if(pOpen&&!by[pOpen])pOpen=null;
   box.append(svg,lg);
 }
-$("pBy").onclick=e=>{const b=e.target.dataset.b;if(!b)return;pBy=b;[...$("pBy").children].forEach(x=>x.classList.toggle("sel",x.dataset.b===b));renderPie()};
-$("pMode").onclick=e=>{const m=e.target.dataset.m;if(!m)return;pMode=m;[...$("pMode").children].forEach(b=>b.classList.toggle("sel",b.dataset.m===m));renderPie()};
-$("pPrev").onclick=()=>{pMode==="month"?pCursor.setMonth(pCursor.getMonth()-1):pCursor.setFullYear(pCursor.getFullYear()-1);renderPie();renderTrend()};
-$("pNext").onclick=()=>{pMode==="month"?pCursor.setMonth(pCursor.getMonth()+1):pCursor.setFullYear(pCursor.getFullYear()+1);renderPie();renderTrend()};
+$("pBy").onclick=e=>{const b=e.target.dataset.b;if(!b)return;pBy=b;pOpen=null;[...$("pBy").children].forEach(x=>x.classList.toggle("sel",x.dataset.b===b));renderPie()};
+$("pMode").onclick=e=>{const m=e.target.dataset.m;if(!m)return;pMode=m;pOpen=null;[...$("pMode").children].forEach(b=>b.classList.toggle("sel",b.dataset.m===m));renderPie()};
+$("pPrev").onclick=()=>{pOpen=null;pMode==="month"?pCursor.setMonth(pCursor.getMonth()-1):pCursor.setFullYear(pCursor.getFullYear()-1);renderPie();renderTrend()};
+$("pNext").onclick=()=>{pOpen=null;pMode==="month"?pCursor.setMonth(pCursor.getMonth()+1):pCursor.setFullYear(pCursor.getFullYear()+1);renderPie();renderTrend()};
 
 function renderTrend(){
   const y=pCursor.getFullYear(); $("yTitle").textContent=`${y} 年度趨勢`;
