@@ -1146,6 +1146,7 @@ body{-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
     <section id="x-v-chart" class="xview" hidden>
       <div class="card">
         <div class="monthbar"><button type="button" id="x-pPrev" aria-label="上一期">‹</button><h2 id="x-pTitle" class="num"></h2><button type="button" id="x-pNext" aria-label="下一期">›</button></div>
+        <div class="xsegs"><div class="xseg" id="x-pKind"><button type="button" data-k="expense" class="sel">支出</button><button type="button" data-k="income">收入</button></div></div>
         <div class="xsegs">
           <div class="xseg" id="x-pMode"><button type="button" data-m="month" class="sel">月</button><button type="button" data-m="year">年</button></div>
           <div class="xseg" id="x-pBy"><button type="button" data-b="category" class="sel">分類</button><button type="button" data-b="who">對象</button></div>
@@ -2950,16 +2951,18 @@ $("mNext").onclick=()=>{mCursor.setMonth(mCursor.getMonth()+1);renderAll()};
 /* ---------- charts ---------- */
 const NS="http://www.w3.org/2000/svg";
 const svgEl=(n,a)=>{const e=document.createElementNS(NS,n);for(const k in a)e.setAttribute(k,a[k]);return e};
-let pOpen=null, pOpen2=null;   // 圓餅圖清單中展開的那一列（點分類 → 底下拆出對象；點對象 → 拆出分類）
+let pOpen=null, pOpen2=null, pKind="expense";   // 圓餅圖清單中展開的那一列（點分類 → 底下拆出對象；點對象 → 拆出分類）
 function renderPie(){
+  const inc=pKind==="income", PB=inc?"category":pBy, KW=inc?"收入":"支出";
+  $("pBy").hidden=inc;   // 收入一律是自己的，沒有「對象」可分
   const key=pMode==="month"?ym(pCursor):String(pCursor.getFullYear());
-  $("pTitle").textContent=pMode==="month"?`${pCursor.getFullYear()} 年 ${pCursor.getMonth()+1} 月支出`:`${pCursor.getFullYear()} 年支出`;
-  const list=entries.filter(x=>x.kind==="expense"&&x.date.startsWith(key));
-  const keyOf=pBy==="who"?whoOf:(x=>x.category), colOf=c=>pBy==="who"?(WHO_COLOR[c]||"#8a929c"):catColor("expense",c);
+  $("pTitle").textContent=pMode==="month"?`${pCursor.getFullYear()} 年 ${pCursor.getMonth()+1} 月${KW}`:`${pCursor.getFullYear()} 年${KW}`;
+  const list=entries.filter(x=>x.kind===pKind&&x.date.startsWith(key));
+  const keyOf=PB==="who"?whoOf:(x=>x.category), colOf=c=>PB==="who"?(WHO_COLOR[c]||"#8a929c"):catColor(pKind,c);
   const by={}; list.forEach(x=>by[keyOf(x)]=(by[keyOf(x)]||0)+x.amount);
   const rows=Object.entries(by).sort((a,b)=>b[1]-a[1]); const total=rows.reduce((s,r)=>s+r[1],0);
   const box=$("pie"); box.textContent="";
-  if(!total){const e=document.createElement("div");e.className="empty";e.style.flex="1";e.textContent="這段期間沒有支出紀錄。";box.appendChild(e);return}
+  if(!total){const e=document.createElement("div");e.className="empty";e.style.flex="1";e.textContent=`這段期間沒有${KW}紀錄。`;box.appendChild(e);return}
   const svg=svgEl("svg",{viewBox:"-1 -1 2 2"}); let a0=-Math.PI/2;
   rows.forEach(([c,v])=>{
     const a1=a0+v/total*Math.PI*2, col=colOf(c);
@@ -2969,27 +2972,36 @@ function renderPie(){
     a0=a1;
   });
   svg.appendChild(svgEl("circle",{cx:0,cy:0,r:0.6,fill:css("--panel")}));
-  const t1=svgEl("text",{x:0,y:-0.05,"text-anchor":"middle","font-size":"0.16",fill:css("--muted")}); t1.textContent="總支出";
+  const t1=svgEl("text",{x:0,y:-0.05,"text-anchor":"middle","font-size":"0.16",fill:css("--muted")}); t1.textContent="總"+KW;
   const t2=svgEl("text",{x:0,y:0.18,"text-anchor":"middle","font-size":"0.22","font-weight":"700",fill:css("--fg"),"font-family":css("--font-num")}); t2.textContent=fmt(total);
   svg.append(t1,t2);
   const lg=document.createElement("div"); lg.className="legend";
   const top=rows[0][1];
   rows.forEach(([c,v])=>{const d=document.createElement("div");d.className="lrow";d.style.setProperty("--cc",colOf(c));
-    const dot=document.createElement("span");dot.className="dot";dot.textContent=pBy==="who"?c.slice(0,1):(CAT_ICON[c]||"•");
+    const dot=document.createElement("span");dot.className="dot";dot.textContent=PB==="who"?c.slice(0,1):(CAT_ICON[c]||"•");
     const ln=document.createElement("span");ln.className="ln";ln.textContent=c;const bar=document.createElement("span");bar.className="lb";const bi=document.createElement("i");bi.style.width=(v/top*100)+"%";bar.appendChild(bi);ln.appendChild(bar);
     const n=document.createElement("span");n.className="lv";n.textContent=fmt(v);const pc=document.createElement("span");pc.className="lp";pc.textContent=(v/total*100).toFixed(1)+"%";
     d.append(dot,ln,n,pc);
-    const sub2=pBy==="who"?(x=>x.category):whoOf, colSub=k=>pBy==="who"?catColor("expense",k):(WHO_COLOR[k]||"#8a929c");
+    const sub2=PB==="who"?(x=>x.category):whoOf, colSub=k=>PB==="who"?catColor("expense",k):(WHO_COLOR[k]||"#8a929c");
     const isOpen=pOpen===c; d.setAttribute("role","button"); d.tabIndex=0; d.setAttribute("aria-expanded",isOpen?"true":"false"); d.classList.add("tap"); if(isOpen)d.classList.add("open");
     const tog=()=>{pOpen=pOpen===c?null:c; pOpen2=null; renderPie()};
     d.onclick=tog; d.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();tog()}};
     lg.appendChild(d);
-    if(isOpen){
+    if(isOpen&&inc){
+      const tl=document.createElement("div"); tl.className="stx"; tl.style.marginLeft="36px";
+      list.filter(x=>keyOf(x)===c).sort((a,b)=>b.date.localeCompare(a.date)||(b.ts||0)-(a.ts||0)).forEach(x=>{
+        const tr=document.createElement("div"); tr.className="trow2";
+        const dd=document.createElement("span"); dd.className="td"; dd.textContent=x.date.slice(5).replace("-","/");
+        const nt=document.createElement("span"); nt.className="tn"; nt.textContent=x.note||c;
+        const am=document.createElement("span"); am.className="ta"; am.style.color="var(--inc)"; am.textContent=fmt(x.amount);
+        tr.append(dd,nt,am); tl.appendChild(tr)});
+      lg.appendChild(tl);
+    } else if(isOpen){
       const part={}; list.filter(x=>keyOf(x)===c).forEach(x=>{const k=sub2(x);part[k]=(part[k]||0)+x.amount});
       const pr=Object.entries(part).sort((a,b)=>b[1]-a[1]), pt=v;
       const bx=document.createElement("div"); bx.className="lsub";
       pr.forEach(([k,val])=>{const r=document.createElement("div");r.className="srow";r.style.setProperty("--cc",colSub(k));
-        const nm=document.createElement("span");nm.className="sn";nm.textContent=(pBy==="who"?(CAT_ICON[k]||"•")+" ":"")+k;
+        const nm=document.createElement("span");nm.className="sn";nm.textContent=(PB==="who"?(CAT_ICON[k]||"•")+" ":"")+k;
         const bb=document.createElement("span");bb.className="sb";const bi2=document.createElement("i");bi2.style.width=(val/pr[0][1]*100)+"%";bb.appendChild(bi2);
         const nv=document.createElement("span");nv.className="lv";nv.textContent=fmt(val);const np=document.createElement("span");np.className="lp";np.textContent=(val/pt*100).toFixed(0)+"%";
         r.append(nm,bb,nv,np);
@@ -3002,7 +3014,7 @@ function renderPie(){
           list.filter(x=>keyOf(x)===c&&sub2(x)===k).sort((a,b)=>b.date.localeCompare(a.date)||(b.ts||0)-(a.ts||0)).forEach(x=>{
             const tr=document.createElement("div"); tr.className="trow2";
             const dd=document.createElement("span"); dd.className="td"; dd.textContent=x.date.slice(5).replace("-","/");
-            const nt=document.createElement("span"); nt.className="tn"; nt.textContent=x.note||(pBy==="who"?x.category:c);
+            const nt=document.createElement("span"); nt.className="tn"; nt.textContent=x.note||(PB==="who"?x.category:c);
             const am=document.createElement("span"); am.className="ta"; am.textContent=fmt(x.amount);
             tr.append(dd,nt,am); tl.appendChild(tr)});
           bx.appendChild(tl);
@@ -3012,6 +3024,7 @@ function renderPie(){
   if(pOpen&&!by[pOpen]){pOpen=null;pOpen2=null}
   box.append(svg,lg);
 }
+$("pKind").onclick=e=>{const k=e.target.dataset.k;if(!k||k===pKind)return;pKind=k;pOpen=null;pOpen2=null;[...$("pKind").children].forEach(x=>x.classList.toggle("sel",x.dataset.k===k));renderPie()};
 $("pBy").onclick=e=>{const b=e.target.dataset.b;if(!b)return;pBy=b;pOpen=null;pOpen2=null;[...$("pBy").children].forEach(x=>x.classList.toggle("sel",x.dataset.b===b));renderPie()};
 $("pMode").onclick=e=>{const m=e.target.dataset.m;if(!m)return;pMode=m;pOpen=null;pOpen2=null;[...$("pMode").children].forEach(b=>b.classList.toggle("sel",b.dataset.m===m));renderPie()};
 $("pPrev").onclick=()=>{pOpen=null;pOpen2=null;pMode==="month"?pCursor.setMonth(pCursor.getMonth()-1):pCursor.setFullYear(pCursor.getFullYear()-1);renderPie();renderTrend()};
