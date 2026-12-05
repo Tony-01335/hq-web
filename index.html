@@ -3513,7 +3513,7 @@ function renderHomeTrend(box, list, now, keys, o){
     svg.addEventListener("pointerdown", e=>{ down = {x:e.clientX, y:e.clientY, was:shown, moved:false}; try{ svg.setPointerCapture(e.pointerId); }catch(_){} show(e.clientX); });
     svg.addEventListener("pointermove", e=>{ if (!down) return; if (Math.abs(e.clientX-down.x)>6) down.moved = true; show(e.clientX); });
     const up = ()=>{ if (down && !down.moved && down.was) hide(); down = null; };
-    svg.addEventListener("pointerup", up); svg.addEventListener("pointercancel", ()=>{ down = null; });
+    svg.addEventListener("pointerup", up); svg.addEventListener("pointercancel", ()=>{ if (down && !down.was && !down.moved) hide(); down = null; });   // 上下捲動被瀏覽器接手時，不留下誤觸的數值框
     if (!window.__hTrendOutside){ window.__hTrendOutside = true; document.addEventListener("pointerdown", e=>{ if (!e.target.closest || !e.target.closest(".hm-trend svg")) document.querySelectorAll(".hm-trend svg g").forEach(n=>{ if (n.style.pointerEvents==="none" && n.parentNode.tagName==="svg" && n.querySelector("rect")) n.replaceChildren(); }); }, true); }
   }
   const lg = hEl("div", "hm-lg");
