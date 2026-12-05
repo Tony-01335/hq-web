@@ -3486,7 +3486,7 @@ function renderHomeTrend(box, list, now, keys, o){
   }
   box.appendChild(svg);
   // 手指按住圖表左右滑動，浮出各線的值；放開後停住，再點一下（或點別處）就收起來（Tony 12/05）
-  { svg.style.touchAction = "pan-y"; svg.style.userSelect = "none"; svg.style.webkitUserSelect = "none"; svg.style.webkitTouchCallout = "none";
+  { svg.style.touchAction = "none"; svg.style.userSelect = "none"; svg.style.webkitUserSelect = "none"; svg.style.webkitTouchCallout = "none";
     const g = el("g",{}); g.style.pointerEvents = "none"; svg.appendChild(g);
     const actual = pts, fut = proj.length ? proj : [];
     const valAt = (k, ms) => { const arr = (ms<=hDay(last.d) || !fut.length ? actual : fut).filter(p=>typeof p[k]==="number"); if (!arr.length) return null;
@@ -3548,7 +3548,8 @@ let hSwipe = null;
 (function(){
   const el = $("pg-home"); let x0=null, y0=0, card=null, dir=0;
   const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  el.addEventListener("touchstart",e=>{ const t=e.touches[0]; x0=t.clientX; y0=t.clientY; dir=0; card=el.querySelector(".hm-own"); if (card){ card.style.transition="none"; } },{passive:true});
+  el.addEventListener("touchstart",e=>{ if (e.target.closest && e.target.closest(".hm-trend svg")){ x0=null; card=null; return; }   // 在走勢圖上滑動看數值時不翻頁（Tony 12/05）
+    const t=e.touches[0]; x0=t.clientX; y0=t.clientY; dir=0; card=el.querySelector(".hm-own"); if (card){ card.style.transition="none"; } },{passive:true});
   el.addEventListener("touchmove",e=>{ if (x0==null || !card) return; const t=e.touches[0], dx=t.clientX-x0, dy=t.clientY-y0;
     if (!dir){ if (Math.abs(dx)>8 && Math.abs(dx)>Math.abs(dy)*1.5) dir=1; else if (Math.abs(dy)>8) { dir=-1; } }
     if (dir===1 && !reduce){ card.style.transform=`translateX(${dx}px) rotate(${dx/60}deg)`; card.style.opacity=String(1-Math.min(Math.abs(dx)/600,.4)); }
