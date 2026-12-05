@@ -745,7 +745,9 @@ section:has(> #hold){display:none!important}
 .hm-yr input{width:22px;min-width:0;flex:none;border:0;outline:0;background:transparent;color:inherit;font:inherit;font-weight:inherit;text-align:right;padding:0;margin:0 0 0 -6px;font-size:16px;transform:scale(.72);transform-origin:right center;-moz-appearance:textfield;appearance:textfield}
 .hm-yr{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 .hm-yr:not(.edit) input{pointer-events:none}
+.hm-yr *{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 .hm-yr.edit{outline:1px solid var(--accent);outline-offset:1px}
+.hm-yr.edit input{-webkit-user-select:text;user-select:text;pointer-events:auto}
 .hm-yr input::-webkit-outer-spin-button,.hm-yr input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
 .hm-proj{font-size:.78rem;color:var(--muted);text-align:center;margin-top:6px;line-height:1.4}
 .hm-proj b{color:var(--fg);font-family:var(--font-num)}
@@ -3394,19 +3396,22 @@ function renderHomeTrend(box, list, now, keys, o){
       const pick = ()=>{ hRange = "y"; try { localStorage.setItem("home-range", "y"); } catch(e){} };
       // 輕點＝選這個區間（不跳鍵盤）；長按＝才能改年數（Tony 12/05：以前一點就跳出鍵盤，常誤改）
       inp.readOnly = true; inp.tabIndex = -1;
-      let timer = null, longed = false, idle = null;
-      const endEdit = ()=>{ clearTimeout(idle); inp.readOnly = true; w.classList.remove("edit"); };
-      const startEdit = ()=>{ longed = true; inp.readOnly = false; w.classList.add("edit"); inp.focus(); inp.select(); idle = setTimeout(()=>{ if (document.activeElement!==inp) endEdit(); }, 6000); };
-      w.addEventListener("pointerdown", e=>{ if (w.classList.contains("edit")) return; longed = false; clearTimeout(timer); timer = setTimeout(startEdit, 500); });
-      ["pointerup","pointercancel","pointerleave"].forEach(ev=>w.addEventListener(ev, ()=>clearTimeout(timer)));
+      let timer = null, armed = false, idle = null, skipClick = false;
+      const endEdit = ()=>{ clearTimeout(idle); armed = false; inp.readOnly = true; w.classList.remove("edit"); };
+      // 按住 1 秒＝進入修改（數字格亮框），放開手指時才叫出鍵盤（iPhone 一定要在手指動作裡 focus，鍵盤才會跳）
+      const openKb = ()=>{ if (!armed) return; armed = false; inp.readOnly = false; inp.focus(); inp.select(); idle = setTimeout(()=>{ if (document.activeElement!==inp) endEdit(); }, 8000); };
+      w.addEventListener("pointerdown", ()=>{ if (w.classList.contains("edit")) return; armed = false; clearTimeout(timer); timer = setTimeout(()=>{ armed = true; w.classList.add("edit"); try{ navigator.vibrate && navigator.vibrate(30); }catch(e){} }, 1000); });
+      w.addEventListener("pointerup", ()=>{ clearTimeout(timer); if (armed) skipClick = true; openKb(); });
+      w.addEventListener("pointercancel", ()=>{ clearTimeout(timer); if (!armed) return; openKb(); });
+      w.addEventListener("pointerleave", ()=>{ if (!armed) clearTimeout(timer); });
       w.addEventListener("contextmenu", e=>e.preventDefault());
       inp.addEventListener("focus", ()=>{ if (!inp.readOnly) inp.select(); });
       inp.addEventListener("blur", endEdit);
       inp.addEventListener("change", ()=>{ inp.blur(); const n = Math.min(30, Math.max(1, parseInt(inp.value)||1)); hYears = n; try { localStorage.setItem("home-years", String(n)); } catch(e){} pick(); homeSoon(); });
       inp.addEventListener("keydown", e=>{ if (e.key==="Enter") inp.blur(); });
       w.addEventListener("click", e=>{
-        if (w.classList.contains("edit")){ if (e.target!==inp) e.preventDefault(); return; }   // 編輯中：點數字格本身繼續輸入
-        e.preventDefault(); if (longed){ longed = false; return; }
+        e.preventDefault();
+        if (w.classList.contains("edit") || skipClick){ skipClick = false; return; }   // 長按後放開的那一下不算輕點
         pick(); homeSoon(); });
       w.append(inp, "年"); seg.appendChild(w); return;
     }
