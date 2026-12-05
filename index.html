@@ -3057,13 +3057,19 @@ function renderTrend(){
     const b=document.createElement("button"); b.type="button"; const on=tOn.has(l.id); b.className="xln"+(on?" on":""); b.style.setProperty("--lc",l.col); b.setAttribute("aria-pressed",on?"true":"false");
     b.textContent=l.name; b.onclick=()=>{ if(tOn.has(l.id)){ if(tOn.size>1)tOn.delete(l.id) } else tOn.add(l.id); renderTrend() }; lb.appendChild(b)});
   const act=L0.filter(l=>tOn.has(l.id));
-  const max=Math.max(...act.flatMap(l=>l.arr),1);
-  const step=Math.pow(10,Math.floor(Math.log10(max))); const nice=[1,2,2.5,5,10].map(k=>k*step).find(v=>v*4>=max)||step*10; const top=nice*4;
-  const W=360,H=200,L=40,B=20,T=10,pw=W-L-10,ph=H-B-T, X=i=>L+8+(pw-16)*i/Math.max(n-1,1), Y=v=>T+ph-(v/top)*ph;
+  const vals=act.flatMap(l=>l.arr), vmax=Math.max(...vals), vmin=Math.min(...vals);
+  // 聰明刻度：下限、上限、間距都依目前選到的線的最低與最高值決定（只看一條低的線也看得出起伏）
+  let lo=vmin, hi=vmax; if(hi===lo){ if(hi===0){hi=1000}else{ lo=hi*0.8; hi=hi*1.2 } }
+  else { const pad=(hi-lo)*0.08; hi+=pad; lo=Math.max(0,lo-pad) }
+  const raw=(hi-lo)/4, mag=Math.pow(10,Math.floor(Math.log10(raw))), step=[1,2,2.5,5,10].map(k=>k*mag).find(v=>v>=raw)||mag*10;
+  lo=Math.floor(lo/step+1e-9)*step; hi=Math.ceil(hi/step-1e-9)*step; if(hi<=lo)hi=lo+step; if(hi-lo<step*2)hi=lo+step*2;
+  const nT=Math.round((hi-lo)/step);
+  const lab=v=>{ if(step>=10000||hi>=100000){ const w=v/10000; return (Math.abs(w-Math.round(w))<1e-9?String(Math.round(w)):w.toFixed(1))+"萬" } return fmt(v) };
+  const W=360,H=200,L=40,B=20,T=10,pw=W-L-10,ph=H-B-T, X=i=>L+8+(pw-16)*i/Math.max(n-1,1), Y=v=>T+ph-((v-lo)/(hi-lo))*ph;
   const svg=svgEl("svg",{viewBox:`0 0 ${W} ${H}`});
-  for(let i=0;i<=4;i++){const v=nice*i, yy=Y(v);
+  for(let i=0;i<=nT;i++){const v=lo+step*i, yy=Y(v);
     svg.appendChild(svgEl("line",{x1:L,x2:W-6,y1:yy,y2:yy,stroke:css("--line"),"stroke-width":"1"}));
-    const t=svgEl("text",{x:L-4,y:yy+3,"text-anchor":"end"}); t.textContent=v>=10000?(v/10000)+"萬":fmt(v); svg.appendChild(t)}
+    const t=svgEl("text",{x:L-4,y:yy+3,"text-anchor":"end"}); t.textContent=lab(v); svg.appendChild(t)}
   const stride={day:5,week:2}[g]||1;
   per.forEach((p,i)=>{ if((n-1-i)%stride) return; const t=svgEl("text",{x:X(i),y:H-6,"text-anchor":"middle"}); t.textContent=p.l; svg.appendChild(t)});
   act.forEach(l=>{ svg.appendChild(svgEl("polyline",{points:l.arr.map((v,i)=>X(i)+","+Y(v)).join(" "),fill:"none",stroke:l.col,"stroke-width":"2","stroke-linejoin":"round","stroke-linecap":"round"}));
