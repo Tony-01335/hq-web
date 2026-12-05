@@ -3601,7 +3601,9 @@ if (page==="home") homeSoon();
 (function(){
   let plan = null, tw = null, us = null, nets = [], timer = null;
   const $r = id => document.getElementById(id);
-  const soon = () => { clearTimeout(timer); timer = setTimeout(()=>{ try{ alerts(); }catch(e){} render(); }, 80); };
+  let rProbe = null, rHold = false, rPending = false;   // 數值框停在哪個時間點；手指正在圖上橫滑時先不重畫（資料同步會打斷）
+  const rHoldSet = on => { rHold = on; if (!on && rPending){ rPending = false; soon(); } };
+  const soon = () => { if (rHold){ rPending = true; return; } clearTimeout(timer); timer = setTimeout(()=>{ try{ alerts(); }catch(e){} render(); }, 80); };
   // 兩個門檻（Tony 2026-12-03）：高股息三檔年配息合計 ≥ 120,000 → 停止定期定額、改買 009826；美國註冊證券 ≥ 54,000 美元停買、> 60,000 年底賣超出部分。
   const HD = ["0056","00878","00919"];
   function hdStatus(){
@@ -3906,10 +3908,11 @@ if (page==="home") homeSoon();
     const step = top>3e7 ? 1e7 : 5e6;
     for (let v=0; v<=top; v+=step){ svg.append(mk("line",{x1:L,x2:Wd-R,y1:Y(v),y2:Y(v),stroke:"var(--line)","stroke-width":1})); if (v){ const t=mk("text",{x:L-4,y:Y(v)+3,"text-anchor":"end"}); t.textContent=WA(v); svg.append(t); } }
     for (let y=Math.ceil(y0), st=(y1-y0)>12?3:4; y<=y1; y+=st){ const t=mk("text",{x:X(y),y:Hh-6,"text-anchor":"middle"}); t.textContent=y; svg.append(t); }
+    let bandHi = null, bandLo = null;
     // 劇本帶（只有計劃提供時）
     if (sc && sc.conservative!=null && sc.optimistic!=null){
       const series = v => typeof v==="number" ? [[nowY,now],[ms.at(-1).y,v]] : Object.entries(v).map(([k,x])=>{ const {y,m}=ymOf(k); return [y+m/12,x]; }).sort((a,b)=>a[0]-b[0]);
-      const hi = series(sc.optimistic), lo = series(sc.conservative);
+      const hi = series(sc.optimistic), lo = series(sc.conservative); bandHi = hi; bandLo = lo;
       svg.append(mk("polygon",{points:[...hi, ...lo.slice().reverse()].map(([y,v])=>`${X(y)},${Y(v)}`).join(" "), fill:"var(--fg)", "fill-opacity":"0.08"}));
     }
     svg.append(mk("polyline",{points:ms.map(m=>`${X(m.y)},${Y(m.v)}`).join(" "), fill:"none", stroke:"var(--fg)", "stroke-width":1.6, "stroke-dasharray":"4 3"}));
@@ -3917,6 +3920,40 @@ if (page==="home") homeSoon();
     if (last){ svg.append(mk("circle",{cx:X(last.y),cy:Y(last.v),r:4,fill:"var(--panel)",stroke:"var(--fg)","stroke-width":2})); const t=mk("text",{x:X(last.y)-8,y:Y(last.v)+16,"text-anchor":"end",class:"lb"}); t.textContent="目標 "+W(last.v); svg.append(t); }
     if (pts.length>1) svg.append(mk("polyline",{points:pts.map(([y,v])=>`${X(y)},${Y(v)}`).join(" "), fill:"none", stroke:"var(--accent)", "stroke-width":2.2}));
     if (now>0){ svg.append(mk("circle",{cx:X(nowY),cy:Y(now),r:4.5,fill:"var(--buy)"})); const t=mk("text",{x:X(nowY)+8,y:Y(now)+4,class:"lb"}); t.textContent="今天 "+W(now); svg.append(t); }
+    // 手指輕點／橫滑：浮出該時間點的實際、年底里程碑、保守～樂觀（沿用總覽走勢圖的觸控做法：只認輕點與橫滑、上下捲動交給瀏覽器、
+    // 觸控中不重畫、重畫後還原、點圖外收起；Tony 12/05）
+    { svg.style.touchAction = "pan-y"; svg.style.userSelect = "none"; svg.style.webkitUserSelect = "none"; svg.style.webkitTouchCallout = "none";
+      const g2 = mk("g",{class:"ret-probe"}); g2.style.pointerEvents = "none"; svg.append(g2);
+      const lin = (arr, y) => { if (!arr || arr.length<2 || y<arr[0][0] || y>arr.at(-1)[0]) return null;
+        for (let i=1;i<arr.length;i++){ const [a,va] = arr[i-1], [b,vb] = arr[i]; if (y<=b) return b>a ? va+(vb-va)*(y-a)/(b-a) : vb; } return null; };
+      const msA = ms.map(m=>[m.y, m.v]), actA = pts.map(p=>[p[0], p[1]]);
+      const fmtV = v => "$ " + Math.round(v).toLocaleString("en-US");
+      const draw = y => {
+        const rows = [];
+        if (y<=nowY){ const v = lin(actA, y); if (v!=null) rows.push({n:"實際", v, c:"var(--accent)"}); }
+        const mv = lin(msA, y); if (mv!=null) rows.push({n:"里程碑", v:mv, c:"var(--fg)"});
+        if (y>=nowY){ const hv = lin(bandHi, y), lv = lin(bandLo, y); if (hv!=null) rows.push({n:"樂觀", v:hv, c:"var(--muted)"}); if (lv!=null) rows.push({n:"保守", v:lv, c:"var(--muted)"}); }
+        g2.replaceChildren(); if (!rows.length) return;
+        const xx = X(y); g2.append(mk("line",{x1:xx,x2:xx,y1:T,y2:Hh-B,stroke:"var(--fg)","stroke-width":1,"stroke-opacity":".5"}));
+        rows.forEach(r=>g2.append(mk("circle",{cx:xx,cy:Y(r.v),r:3,fill:r.c,stroke:"var(--panel)","stroke-width":1})));
+        const yr = Math.floor(y), mo = Math.min(12, Math.floor((y-yr)*12)+1), bw = 138, bh = 16+rows.length*13, bx = xx > L+(Wd-L-R)/2 ? xx-bw-6 : xx+6, by = T+2;
+        g2.append(mk("rect",{x:bx,y:by,width:bw,height:bh,rx:5,fill:"var(--panel)",stroke:"var(--line)","stroke-width":1,opacity:".96"}));
+        const t = mk("text",{x:bx+6,y:by+11}); t.textContent = yr+"/"+String(mo).padStart(2,"0")+(y>nowY ? "（推估）" : ""); g2.append(t);
+        rows.forEach((r,i)=>{ const yy = by+25+i*13; g2.append(mk("circle",{cx:bx+9,cy:yy-3,r:2.5,fill:r.c}));
+          const tn = mk("text",{x:bx+15,y:yy}); tn.textContent = r.n; g2.append(tn);
+          const tv = mk("text",{x:bx+bw-6,y:yy,"text-anchor":"end"}); tv.textContent = fmtV(r.v); tv.style.fill = "var(--fg)"; g2.append(tv); });
+        rProbe = y; };
+      const show = cx => { const r = svg.getBoundingClientRect(), vx = (cx - r.left) / r.width * Wd, xx = Math.min(Wd-R, Math.max(L, vx)); draw(y0 + (xx-L)/(Wd-L-R)*(y1-y0)); };
+      if (rProbe!=null && rProbe>=y0 && rProbe<=y1) draw(rProbe); else rProbe = null;   // 重畫後還原；時間點跑出圖外就算了
+      let down = null;
+      svg.addEventListener("pointerdown", e=>{ down = {x:e.clientX, y:e.clientY, was:g2.childNodes.length>0, moved:false}; });
+      svg.addEventListener("pointermove", e=>{ if (!down) return; const dx = Math.abs(e.clientX-down.x), dy = Math.abs(e.clientY-down.y);
+        if (!down.moved && dx>6 && dx>dy){ down.moved = true; rHoldSet(true); try{ svg.setPointerCapture(e.pointerId); }catch(_){} }
+        if (down.moved) show(e.clientX); });
+      const end = e=>{ if (down && !down.moved && e.type==="pointerup"){ if (down.was){ g2.replaceChildren(); rProbe = null; } else show(e.clientX); } down = null; rHoldSet(false); };
+      svg.addEventListener("pointerup", end); svg.addEventListener("pointercancel", end);
+      if (!window.__rProbeOutside){ window.__rProbeOutside = true; document.addEventListener("pointerdown", e=>{ if (e.target.closest && e.target.closest("#pg-ret svg")) return; if (rProbe!=null){ rProbe = null; document.querySelectorAll(".ret-probe").forEach(n=>n.replaceChildren()); } }, true); }
+    }
     return svg;
   }
 
