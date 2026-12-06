@@ -2869,6 +2869,9 @@ function cnNum(s){
   if(n&&!prevUnit&&last>=100&&/[千百萬][一二兩三四五六七八九]$/.test(s)) n*=last/10;
   return hit?total+sec+n:null;
 }
+// 備註校正：語音常把 Claude 聽成 cloud／克勞德，存檔前改回來（要加別的詞改這張表）
+const NOTE_FIX=[[/\b(cloud|clouds|claud|clod|claude)\b/gi,"Claude"],[/克勞德|克劳德|可勞德|克拉德|克勞得/g,"Claude"]];
+function fixNote(t){ let o=t||""; NOTE_FIX.forEach(([re,v])=>{o=o.replace(re,v)}); return o }
 function localParse(text){
   const t=text.trim(), low=t.toLowerCase();
   const DATE_RE=/(\d{1,2})\s*[月\/]\s*(\d{1,2})\s*[日號]?/;
@@ -2914,7 +2917,7 @@ async function doParse(){
   $("sayHint").className="hint"; $("sayHint").textContent="解析中…";
   const r=await parseSentence(text);
   kind=r.kind; if(r.category) cat=r.category; who=r.kind==="income"?"自己":(r.who||"自己"); renderCats();
-  $("amount").value=r.amount?String(r.amount):""; $("date").value=r.date; $("note").value=r.note||"";
+  $("amount").value=r.amount?String(r.amount):""; $("date").value=r.date; $("note").value=fixNote(r.note);
   $("sayHint").textContent=r.amount?(r.category?"已填好下面，確認無誤按「儲存」。":"分類沒判斷出來，請點一下分類再儲存。"):"沒聽到金額，請在下面補上。";
   if(!r.amount){$("sayHint").className="hint err"}
 }
@@ -2974,7 +2977,7 @@ $("form").onsubmit=async e=>{
   const amount=readAmount($("amount").value), hint=$("formHint");
   if(!amount){hint.className="hint err";hint.textContent="請輸入大於 0 的金額。";$("amount").focus();return}
   if(!db){hint.className="hint err";hint.textContent="資料庫還沒連上，請稍候再存。";return}
-  const doc={kind,amount,category:cat,who:kind==="income"?"自己":who,date:$("date").value||today(),note:$("note").value.trim(),ts:Date.now(),src:$("say").value.trim()?"語音/文字":"手動"};
+  const doc={kind,amount,category:cat,who:kind==="income"?"自己":who,date:$("date").value||today(),note:fixNote($("note").value.trim()),ts:Date.now(),src:$("say").value.trim()?"語音/文字":"手動"};
   $("save").disabled=true;
   try{
     await db.collection("entries").add(doc);
