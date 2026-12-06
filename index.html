@@ -752,7 +752,7 @@ section:has(> #hold){display:none!important}
 @keyframes pgInL{from{opacity:0;transform:translateX(70%) rotate(3deg)}to{opacity:1;transform:none}}
 @keyframes pgInR{from{opacity:0;transform:translateX(-70%) rotate(-3deg)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion: reduce){.hm-own.pg-in-l,.hm-own.pg-in-r{animation:none}}
-#pg-home{overflow-x:hidden}
+#pg-home{overflow-x:clip}   /* hidden 會讓它變成捲動容器，nav 的 sticky 就失效；clip 一樣裁掉滑動時超出的卡片 */
 .hm-dots{display:flex;justify-content:center;gap:6px;margin-top:-2px}
 .hm-dots i{width:7px;height:7px;border-radius:4px;background:var(--line)}
 .hm-dots i.on{width:16px;background:var(--fg)}
@@ -850,6 +850,8 @@ body{-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
 /* ---- 帳戶圖示列／歸屬切換：凹槽＋浮起的選取塊 ---- */
 .accts.bt6,#pg-board .accts.bt6,#pg-trade .accts.bt6,#pg-home .hm-nav{position:relative;isolation:isolate;gap:2px;padding:4px}
 #pg-board > #bAccts{position:sticky}
+#pg-home > .hm-nav{position:sticky;top:calc(var(--tabsH,41px) + 8px);z-index:8}   /* 總覽往下捲時，Tony／小C／小金庫那一列固定在分頁列下面（Tony 12/06） */
+#pg-home > .hm-nav::after{content:"";position:absolute;left:-2px;right:-2px;top:-14px;bottom:-6px;z-index:-2;background:var(--bg);pointer-events:none}
 .accts.bt6::before{content:"";position:absolute;inset:0;z-index:-1;border-radius:16px;background:var(--tray)}
 .accts.bt6 button,#pg-board .accts.bt6 button,#pg-trade .accts.bt6 button,#pg-home .hm-nav button{
   background:transparent;border:0;border-radius:12px;padding:6px 2px;color:var(--muted);transition:background .15s,box-shadow .15s}
