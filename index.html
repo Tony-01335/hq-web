@@ -2814,7 +2814,7 @@ const KEYWORDS = {
   稅務保險:["看醫生","診所","醫院","藥","牙醫","掛號","健檢","醫療","保險","保費","強制險","稅"],
   汽車交通:["加油","油錢","油費","停車","高鐵","台鐵","火車","捷運","公車","計程車","uber","過路","etc","機票","客運","洗車","保養","輪胎","驗車","罰單","租車","車"],
   非必需品:["包","網購","蝦皮","momo","3c","手機","電腦","買了","書","課程","上課"],
-  必需品:["衣服","鞋","衛生紙","洗衣","牙膏","日用","全聯","家樂福","好市多","costco","雜貨","超商","電費","水費","瓦斯","網路","管理費","房貸","修理","家具","電信","手機費"],
+  必需品:["窗簾","窗帘","地毯","寢具","床墊","衣服","鞋","衛生紙","洗衣","牙膏","日用","全聯","家樂福","好市多","costco","雜貨","超商","電費","水費","瓦斯","網路","管理費","房貸","修理","家具","電信","手機費"],
   薪資:["薪水","薪資","月薪"],
   獎金:["獎金","年終","分紅"],
   業外收入:["投資","所得","股息","配息","進帳","獲利","利息","退稅","租金"]
@@ -2840,7 +2840,7 @@ let pMode="month", pCursor=new Date(); pCursor.setDate(1);
 /* ---------- quick-entry form ---------- */
 function renderCats(){
   const box=$("cats"); box.textContent="";
-  if(!CATS[kind].includes(cat)) cat=CATS[kind][0];
+  if(cat&&!CATS[kind].includes(cat)) cat=CATS[kind][0];
   CATS[kind].forEach(c=>{
     const b=document.createElement("button"); b.type="button"; b.className="xcat"+(c===cat?" sel":""); b.style.setProperty("--cc",catColor(kind,c));
     b.setAttribute("aria-pressed",c===cat?"true":"false");
@@ -2871,7 +2871,7 @@ function cnNum(s){
 }
 // 備註校正：語音常把 Claude 聽成 cloud／克勞德，存檔前改回來（要加別的詞改這張表）
 const NOTE_FIX=[[/\b(cloud|clouds|claud|clod|claude)\b/gi,"Claude"],[/克勞德|克劳德|可勞德|克拉德|克勞得/g,"Claude"]];
-function fixNote(t){ let o=t||""; NOTE_FIX.forEach(([re,v])=>{o=o.replace(re,v)}); return o }
+function fixNote(t){ let o=t||""; NOTE_FIX.forEach(([re,v])=>{o=o.replace(re,v)}); return o.replace(/^[\s,，、.。;；:：]+|[\s,，、.。;；:：]+$/g,"") }
 function localParse(text){
   const t=text.trim(), low=t.toLowerCase();
   const DATE_RE=/(\d{1,2})\s*[月\/]\s*(\d{1,2})\s*[日號]?/;
@@ -2916,7 +2916,7 @@ async function doParse(){
   const text=$("say").value.trim(); if(!text) return;
   $("sayHint").className="hint"; $("sayHint").textContent="解析中…";
   const r=await parseSentence(text);
-  kind=r.kind; if(r.category) cat=r.category; who=r.kind==="income"?"自己":(r.who||"自己"); renderCats();
+  kind=r.kind; cat=r.category||null; who=r.kind==="income"?"自己":(r.who||"自己"); renderCats();
   $("amount").value=r.amount?String(r.amount):""; $("date").value=r.date; $("note").value=fixNote(r.note);
   $("sayHint").textContent=r.amount?(r.category?"已填好下面，確認無誤按「儲存」。":"分類沒判斷出來，請點一下分類再儲存。"):"沒聽到金額，請在下面補上。";
   if(!r.amount){$("sayHint").className="hint err"}
@@ -2980,6 +2980,7 @@ $("form").onsubmit=async e=>{
   e.preventDefault(); releaseMic();
   const amount=readAmount($("amount").value), hint=$("formHint");
   if(!amount){hint.className="hint err";hint.textContent="請輸入大於 0 的金額。";$("amount").focus();return}
+  if(!cat){hint.className="hint err";hint.textContent="請先點一個分類再儲存。";return}
   if(!db){hint.className="hint err";hint.textContent="資料庫還沒連上，請稍候再存。";return}
   const doc={kind,amount,category:cat,who:kind==="income"?"自己":who,date:$("date").value||today(),note:fixNote($("note").value.trim()),ts:Date.now(),src:$("say").value.trim()?"語音/文字":"手動"};
   $("save").disabled=true;
