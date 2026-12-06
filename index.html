@@ -2950,7 +2950,11 @@ $("mic").onclick=()=>{
   let rec=null, on=false, got="";
   const fallback=msg=>{ $("sayHint").className="hint"; $("sayHint").textContent=msg; $("say").focus(); };
   stopMic=()=>{ if(rec){ const r0=rec; rec=null; on=false; btn.classList.remove("on"); try{r0.abort()}catch(e){} } };
-  document.addEventListener("visibilitychange",()=>{ if(document.hidden) stopMic(); });
+  // 離開 APP 時一律收鍵盤、清掉上次的語音錯誤提示，重開才不會停在鍵盤彈出的畫面（Tony 12/6）
+  const calm=()=>{ stopMic(); const ae=document.activeElement; if(ae&&ae.blur&&ae.closest&&ae.closest("#pg-exp")) ae.blur(); const h=$("sayHint"); if(h&&h.classList.contains("err")===false&&/語音辨識|麥克風|請說/.test(h.textContent)){h.textContent=""} };
+  document.addEventListener("visibilitychange",()=>{ if(document.hidden) calm(); });
+  window.addEventListener("pagehide",calm);
+  window.addEventListener("pageshow",e=>{ if(e.persisted) calm(); });
   btn.onclick=()=>{
     if(dict){ $("mic").onclick(); return; }
     if(on&&rec){ try{rec.stop()}catch(e){} return; }
