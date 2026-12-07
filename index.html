@@ -2360,8 +2360,10 @@ function renderBoard(){
   document.querySelectorAll("[data-cur]").forEach(e=>e.textContent=usd?"USD":"TWD");
   renderDist(priced, totMV, rr, usd, unreal);
   hotSyms.clear();
+  // 權重分母：台股照顧問 playbook 的帳戶合計（Tony 台股＝富邦＋4545 信託＋口袋證券的股票市值，不含現金；Tony 12/07），美股照本帳戶
+  const wBook = usd ? null : bookFor(bAcct), wDen = wBook && (wBook.accounts||[]).length>1 ? twTotalMV() : totMV;
   rows.forEach(r=>{
-    const card = boardCard(r, totMV, usd), wt = r.mv!=null && totMV>0 ? r.mv/totMV : null;
+    const card = boardCard(r, totMV, usd), wt = r.mv!=null && wDen>0 ? r.mv/wDen : null;
     const row=document.createElement("button"); row.type="button"; row.className="hrow"; row.setAttribute("aria-expanded", openRows.has(r.s));
     const c1=document.createElement("span"); const sb=document.createElement("b"); sb.className="sym"+(showNames?" nm":""); sb.textContent=symLabel(r.s);
     const sw=document.createElement("small"); sw.textContent = r.h ? fmtSh(r.h.shares)+" 股  "+(wt!=null?(wt*100).toFixed(1)+"%":"缺價") : "未建倉"; c1.append(sb,sw);   // 小字＝股數＋權重，跟標題「股數 / 權重」同順序（Tony 12/07）
