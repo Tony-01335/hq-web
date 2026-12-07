@@ -2535,9 +2535,13 @@ function renderDist(priced, totMV, rr, usd, unreal){
   outs.reverse().forEach(o=>{ const a=Math.min(o.mid, lim); lim=a-0.3;
     const x=cx+(R+9)*Math.cos(a), y=cy+(R+9)*Math.sin(a);
     const tx=el("text",{x,y:y+4,"text-anchor":Math.cos(a)<-0.25?"end":Math.cos(a)>0.25?"start":"middle","class":"dlo"}); tx.textContent=o.text; labs.appendChild(tx); });
-  const c1=el("text",{x:cx,y:cy-11,"text-anchor":"middle","class":"dc1"}); c1.textContent="持股市值";
-  const c2=el("text",{x:cx,y:cy+17,"text-anchor":"middle","class":"dc2"}); c2.textContent=money(totMV,usd);
-  svg.append(g,labs,c1,c2); list.appendChild(svg);
+  // 台股顧問合併計算的帳戶（Tony 台股＝富邦＋4545 信託＋口袋）：圓環中間多一行「佔台股 xx%」＝本帳戶市值 ÷ 三帳戶合計（Tony 12/07）
+  const dBook = usd ? null : bookFor(bAcct), dAll = dBook && (dBook.accounts||[]).length>1 ? twTotalMV() : 0, dSh = dAll>0 ? totMV/dAll : null, dy = dSh!=null ? -10 : 0;
+  const c1=el("text",{x:cx,y:cy-11+dy,"text-anchor":"middle","class":"dc1"}); c1.textContent="持股市值";
+  const c2=el("text",{x:cx,y:cy+17+dy,"text-anchor":"middle","class":"dc2"}); c2.textContent=money(totMV,usd);
+  svg.append(g,labs,c1,c2);
+  if (dSh!=null){ const c3=el("text",{x:cx,y:cy+40+dy,"text-anchor":"middle","class":"dc1"}); c3.textContent="佔台股 "+(dSh*100).toFixed(1)+"%"; svg.append(c3); }
+  list.appendChild(svg);
   const ds=document.createElement("div"); ds.className="dsum";
   const totCost=priced.reduce((x,r)=>x+(r.h.cost||0),0), uc=unreal>0?"up":unreal<0?"down":"";
   const rrv=totCost>0?unreal/totCost:0;
