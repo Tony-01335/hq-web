@@ -1085,6 +1085,12 @@ body{-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
 .hm-td .up{color:var(--buy)}.hm-td .down{color:var(--sell)}.hm-td .wn{color:var(--warn)}
 .hm-td .td-none{color:var(--muted);font-size:.88rem;padding:8px 0 2px}
 </style>
+<style id="hold-cols">
+/* 持股明細（Tony 12/07 手繪）：左欄小字放「權重 股數」，左欄加寬、小字與標題不換行 */
+#pg-board #bList .hrow,#pg-board .hrow.hhead:has(#mvTog){grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) minmax(0,1.05fr)}
+#pg-board #bList .hrow>span:first-child small,#pg-board .hrow.hhead:has(#mvTog)>span{white-space:nowrap}
+#pg-board #bList .hrow>span:first-child small{white-space:pre}
+</style>
 <style id="exp-ink">
 /* 記帳「墨印」外觀（Tony 12/5 核准）：印章字分類、墨色數字、細線帳本、文字式切換 */
 #pg-exp{--exp:var(--fg);--inc:#4f7a5c;--xwarn:#b84a30;--serif:"Newsreader","Songti TC","Noto Serif TC",ui-serif,serif}
@@ -1295,7 +1301,7 @@ body{-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
       <h3 class="sh" id="bListT"><svg class="hic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M8 9.5h8M8 12h8M8 14.5h5"/></svg><span id="bListName">持股明細</span><span id="bListDate" class="ldate" hidden></span><span class="cchip" data-cur></span><span class="pdots" id="bDots"><button type="button" aria-label="持股明細" aria-current="true"></button><button type="button" aria-label="今日損益"></button></span></h3>
       <div class="pager" id="bPager">
         <div class="pane" aria-label="持股明細">
-          <div class="hrow hhead"><span><button type="button" class="nmtog" id="nmTog" aria-label="切換代號或名稱"><span id="nmLab">代號</span> <i aria-hidden="true">⇆</i></button> / 權重</span><span><button type="button" class="nmtog" id="mvTog" aria-label="切換市值或成本"><span id="mvLab">市值 / 股數</span> <i aria-hidden="true">⇆</i></button></span><span><button type="button" class="nmtog" id="plTog" aria-label="切換未實現或總報酬"><span id="plLab">未實現 / 報酬</span> <i aria-hidden="true">⇆</i></button></span></div>
+          <div class="hrow hhead"><span><button type="button" class="nmtog" id="nmTog" aria-label="切換代號或名稱"><span id="nmLab">代號</span> <i aria-hidden="true">⇆</i></button> 股數 / 權重</span><span><button type="button" class="nmtog" id="mvTog" aria-label="切換市值或成本"><span id="mvLab">市值 / 成本</span> <i aria-hidden="true">⇆</i></button></span><span><button type="button" class="nmtog" id="plTog" aria-label="切換未實現或總報酬"><span id="plLab">未實現 / 報酬</span> <i aria-hidden="true">⇆</i></button></span></div>
           <div id="bList"></div>
         </div>
         <div class="pane" aria-label="今日損益">
@@ -2358,7 +2364,7 @@ function renderBoard(){
     const card = boardCard(r, totMV, usd), wt = r.mv!=null && totMV>0 ? r.mv/totMV : null;
     const row=document.createElement("button"); row.type="button"; row.className="hrow"; row.setAttribute("aria-expanded", openRows.has(r.s));
     const c1=document.createElement("span"); const sb=document.createElement("b"); sb.className="sym"+(showNames?" nm":""); sb.textContent=symLabel(r.s);
-    const sw=document.createElement("small"); sw.textContent = r.h ? (wt!=null?(wt*100).toFixed(1)+"%":"缺價") : "未建倉"; c1.append(sb,sw);
+    const sw=document.createElement("small"); sw.textContent = r.h ? (wt!=null?(wt*100).toFixed(1)+"%":"缺價")+"  "+fmtSh(r.h.shares)+" 股" : "未建倉"; c1.append(sb,sw);   // 小字＝權重＋股數（Tony 12/07 手繪）
     // 黃字只代表「要動作」：距買點／賣點在門檻內（已排除停買、停賣、防倒掛）或該做再平衡。停買／停賣閥門只在卡片上標示，不亮黃字。
     // 黃字 = 顧問對話「今買賣」當天列出的買單／賣單（orders 集合）
     const od = orderFor(r.s);
@@ -2366,8 +2372,9 @@ function renderBoard(){
       let lv = card.querySelector(".lv"); if (!lv){ lv=document.createElement("div"); lv.className="lv"; card.appendChild(lv); }
       od.slice().reverse().forEach(o=>{ const d=document.createElement("div"); d.className="near"; const a=document.createElement("span"); a.className="hot"; a.textContent=`今買賣・${o.side}${o.type?"（"+o.type+"）":""}${o.condition?" "+o.condition:""}`; const b=document.createElement("span"); b.className="num"; b.textContent=[o.price!=null?fmtPx(r.s, o.price):"", o.qty||"", o.amount!=null?fmt(o.amount,usd?2:0):""].filter(Boolean).join("・"); d.append(a,b); lv.prepend(d); });
     }
-    const c2=document.createElement("span"); const mb=document.createElement("b"); mb.textContent = r.mv!=null?money(r.mv,usd):"—"; const ms2=document.createElement("small"); ms2.textContent = r.h?`${fmtSh(r.h.shares)} 股`:(r.lc?`收盤 ${fmtPx(r.s, r.lc.close)}`:"");
-    if (showCost && r.h){ mb.textContent = money(r.h.cost,usd); ms2.textContent = r.h.shares>0 ? "$ "+fmt(r.h.cost/r.h.shares,2) : ""; } c2.append(mb,ms2);
+    const c2=document.createElement("span"); const mb=document.createElement("b"); mb.textContent = r.mv!=null?money(r.mv,usd):"—"; const ms2=document.createElement("small"); ms2.textContent = r.h?money(r.h.cost,usd):(r.lc?`收盤 ${fmtPx(r.s, r.lc.close)}`:"");
+    // 中欄（Tony 12/07 手繪）：平常 大字市值／小字成本；按 ⇆ 換成 大字現價／小字單價（FIFO 剩餘成本 ÷ 股數）
+    if (showCost && r.h){ mb.textContent = r.lc ? "$ "+fmtPx(r.s, r.lc.close) : "—"; ms2.textContent = r.h.shares>0 ? "$ "+fmt(r.h.cost/r.h.shares,2) : ""; } c2.append(mb,ms2);
     const c3=document.createElement("span"); const pb=document.createElement("b"); const pr=document.createElement("small");
     if (plMode>0 && (plMode!==1 || r.pl!=null)){ const rz=r.h?.realized||0, dv=r.h?.div||0, t = plMode===1 ? r.pl+rz+dv : plMode===2 ? dv : rz, tr=r.h?.cost>0?t/r.h.cost:null;
       pb.textContent=(t>=0?"+":"")+money(t,usd); pb.className=t?sg(t):""; pr.textContent=tr!=null?pctS(tr,1):""; pr.className=t?sg(t):""; }
@@ -2394,8 +2401,8 @@ const symLabel = s => showNames ? (STOCK_NAMES[s] || strategy[s]?.name || s) : s
 function syncNameToggle(){ const l=$("nmLab"); if (l) l.textContent = showNames ? "名稱" : "代號"; }
 $("nmTog").addEventListener("click", ()=>{ showNames=!showNames; try{localStorage.setItem("board-names", showNames?"1":"0");}catch(e){} syncNameToggle(); renderBoard(); });
 syncNameToggle();
-let showCost = false;   // 中欄：市值/股數 ⇄ 成本/單價（FIFO 剩餘成本 ÷ 股數）
-$("mvTog").addEventListener("click", ()=>{ showCost=!showCost; $("mvLab").textContent = showCost ? "成本 / 單價" : "市值 / 股數"; renderBoard(); });
+let showCost = false;   // 中欄：市值/成本 ⇄ 現價/單價（單價＝FIFO 剩餘成本 ÷ 股數）
+$("mvTog").addEventListener("click", ()=>{ showCost=!showCost; $("mvLab").textContent = showCost ? "現價 / 單價" : "市值 / 成本"; $("mvTog").setAttribute("aria-label", showCost ? "切換回市值與成本" : "切換成現價與單價"); renderBoard(); });
 let plMode = 0;   // 0 未實現/報酬 → 1 總報酬/率 → 2 總股息/率 → 3 已實現/率 → 0…
 const PL_LAB = ["未實現 / 報酬", "總報酬 / 率", "總股息 / 率", "已實現 / 率"];
 function syncPlToggle(){ const l=$("plLab"); if (l) l.textContent = PL_LAB[plMode]; }
