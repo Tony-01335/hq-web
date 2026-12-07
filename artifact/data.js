@@ -141,6 +141,11 @@
       return { payload: { values: quotes }, cache: { storedAt: pulledAt || Date.now() } };
     }
   };
+  // 個股歷史收盤（「價格歷史」工作表 A 代號｜B JSON），交易頁點「走勢」才讀
+  window.hqHist = async sym => {
+    try { const v = await valuesOf("'價格歷史'!A2:B300"); const r = v.find(x=>String(x[0]).trim()===sym); return r ? JSON.parse(r[1]||"{}") : {}; }
+    catch(e){ return {}; }
+  };
   // 頁面的 claude.use(...) 在這一版會被改寫成 __hq.use(...)
   window.__hq = { async use(name){ if (name === "db") return db; if (name === "mcp") return mcpShim; if (name === "dictation" && real && real.use) return real.use("dictation").catch(()=>null); return null; } };
 

@@ -1657,7 +1657,7 @@ function refreshTicket(){
 ["input","change"].forEach(ev=>{ $("f-date").addEventListener(ev,refreshTicket); $("f-sym").addEventListener(ev,refreshTicket); });
 const TYPE_CH = {buy:"買", sell:"賣", div:"息", sdiv:"利", split:"割", merge:"併"};
 let openTx = null;
-let trView = "list", trSel = null, trS = null;   // 交易頁「紀錄／走勢」（見 renderTradeTrend）
+let trView = "list", trSel = null, trS = null, trHist = {};   // 交易頁「紀錄／走勢」（見 renderTradeTrend）
 function detailShort(t){
   if (t.type==="split"||t.type==="merge") return `${fmtSh(t.ratioFrom)} 股 → ${fmtSh(t.ratioTo)} 股`;
   if (t.type==="sdiv") return `配發 ${fmtSh(t.shares)} 股`;
@@ -2468,7 +2468,8 @@ function trBuild(sym){
   const bk = bookFor(acct) || ((usBook && (usBook.accounts||[]).includes(acct)) ? usBook : null);
   const per = sym==="4545" ? Infinity : (bk?.symbols?.[sym]?.dca?.amount || 0);
   const ev = list.map(t=>({t, k: t.type==="buy" ? (per>0 && (t.amount||0)<=per*1.05 ? "dca" : "buy") : t.type}));
-  const start = ev[0].t.date, closes = {};
+  const start = ev[0].t.date, closes = {}, hh = trHist[sym] || {};
+  Object.keys(hh).forEach(d=>{ if (d>=start && hh[d]>0) closes[d]=hh[d]; });
   prices.forEach(p=>{ if (p.symbol===sym && p.date>=start && p.close>0) closes[p.date]=p.close; });
   const dates = [...new Set([...Object.keys(closes), ...ev.map(e=>e.t.date)])].sort();
   const lots = []; let sh = 0, i = 0, lastPx = null; const pts = [];
@@ -2498,6 +2499,8 @@ function trProbe(pt){
   P.append(a);
 }
 function renderTradeTrend(){
+  const hs = filterSym;
+  if (!(hs in trHist) && window.hqHist){ trHist[hs] = null; window.hqHist(hs).then(h=>{ trHist[hs] = h || {}; if (trView==="trend" && filterSym===hs && Object.keys(trHist[hs]).length) renderTradeTrend(); }).catch(()=>{ trHist[hs] = {}; }); }
   trS = trBuild(filterSym);
   const s = $("trSvg"); if (!trS || trS.pts.length<2){ s.innerHTML=""; $("trProbe").textContent="這一檔的交易或收盤價還不夠畫走勢。"; return; }
   if (!trSel || !trS.pts.some(p=>p.d===trSel.d)) trSel = null; else trSel = trS.pts.find(p=>p.d===trSel.d);

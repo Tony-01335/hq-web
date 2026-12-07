@@ -6,9 +6,7 @@
 // 第一次使用：在 Apps Script 編輯器上方選 nwSetup → 按「執行」→ 允許授權。之後就不用管。
 // 2026-12-05 加：同時把每個證券帳戶各檔持股（股數、FIFO 成本、均價、收盤價、市值、未實現、報酬率）寫進 db_holdings，
 //   一個帳戶一列（id = 帳戶代號，例如 cathay-us），每天覆蓋成最新，給各顧問對話讀。
-// 2026-12-07 加：每天把 工作表1 每個代號的收盤價存一列到 db_prices（id = 代號_日期，src = auto），累積每日收盤給個股走勢圖用。
-//   日期取「交易時間」欄的日期（台股、美股各自的交易日，假日不會多存）；上櫃股（時間是現在時間）和 USDTWD 用 0050 的日期。
-//   同一個 id 已經有就覆蓋；手填的（src 含「手填」）不動。
+// 2026-12-07 加：每天把 工作表1 每個代號的收盤存進「價格歷史」工作表（程式在 History.gs 的 histDaily_），給個股走勢圖用。
 
 const NW_HOUR = 6;            // 幾點跑（台北時間）。Google 會在這個時間前後 15 分鐘內執行
 const NW_MINUTE = 30;
@@ -53,7 +51,7 @@ function nwDaily(){
       saved.push(r.id + " " + r.data.total);
     });
     nwHoldingsWrite_(ss, res.hold, now.toISOString());
-    let px = 0; try { px = nwPricesWrite_(ss, quotes, asOf, now.toISOString()); } catch(e){ res.warn.push("存收盤失敗：" + e); }
+    let px = 0; try { if (typeof histDaily_ === "function") px = histDaily_(ss, quotes, asOf, now.toISOString()); } catch(e){ res.warn.push("存收盤失敗：" + e); }
     const qt = {}; quotes.forEach(r=>{ if (r[0]==="VT" || r[0]==="0050") qt[r[0]] = r[5]; });   // 報價時間，事後確認拿到的是收盤
     nwStatus_(ss, {lastRun:now.toISOString(), asOf, saved, prices:px, warn:res.warn, quoteTime:qt});
     Logger.log("asOf " + asOf + "｜存了：" + saved.join("、") + (res.warn.length ? "｜缺：" + res.warn.join("；") : ""));
@@ -167,37 +165,3 @@ function nwHoldingsWrite_(ss, hold, nowIso){
   });
 }
 
-// 寫 db_prices：每個代號一天一列（id = 代號_日期），回傳寫了幾列
-function nwPricesWrite_(ss, quotes, asOf, nowIso){
-  const num = v => { const x = parseFloat(String(v==null?"":v).replace(/[,%\s]/g,"")); return isFinite(x) ? x : null; };
-  const dOf = t => { const m = String(t||"").match(/(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})/); return m ? m[1]+"-"+("0"+m[2]).slice(-2)+"-"+("0"+m[3]).slice(-2) : null; };
-  let twDate = null; quotes.forEach(r=>{ if (String(r[0]).trim()==="0050") twDate = dOf(r[5]); });
-  if (!twDate || twDate > asOf) twDate = asOf;
-  const recs = [];
-  quotes.forEach(r=>{
-    const s = String(r[0]||"").trim(), close = num(r[2]); if (!s || close==null) return;
-    let date = s==="USDTWD" ? twDate : dOf(r[5]);
-    if (!date || date > asOf) date = twDate;                     // 上櫃股的時間是「現在」，改用台股交易日
-    const o = {symbol:s, date, close, updatedAt:nowIso, src:"auto"};
-    const chg = num(r[3]), prev = num(r[4]);
-    if (chg!=null) o.chg = chg; if (prev!=null) o.prevClose = prev; if (r[5]) o.time = String(r[5]);
-    recs.push({id: s + "_" + date, data:o});
-  });
-  if (!recs.length) return 0;
-  const sh = ss.getSheetByName("db_prices"); if (!sh) return 0;
-  const n = sh.getLastRow(), old = n>1 ? sh.getRange(2,1,n-1,2).getValues() : [];
-  const idx = {}; old.forEach((x,i)=>idx[String(x[0])] = i);
-  const add = []; let cnt = 0;
-  recs.forEach(r=>{
-    const row = [r.id, JSON.stringify(r.data), nowIso], i = idx[r.id];
-    if (i==null){ add.push(row); cnt++; return; }
-    if (String(old[i][1]).indexOf("手填")>=0) return;
-    sh.getRange(i+2,1,1,3).setValues([row]); cnt++;
-  });
-  if (add.length){
-    const at = sh.getLastRow()+1;
-    sh.getRange(at,1,add.length,1).setNumberFormat("@");
-    sh.getRange(at,1,add.length,3).setValues(add);
-  }
-  return cnt;
-}

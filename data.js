@@ -130,6 +130,13 @@
     }
   };
 
+  // 個股歷史收盤（「價格歷史」工作表，交易頁點「走勢」才讀這一檔；舊版 Apps Script 沒有這功能就回空的）
+  window.hqHist = async sym => {
+    if (!KEY) return {};
+    try { const r = await fetch(API + "?key=" + encodeURIComponent(KEY) + "&hist=" + encodeURIComponent(sym) + "&t=" + Date.now(), {cache:"no-store"}); const j = await r.json(); return (j && j.ok && j.hist) || {}; }
+    catch(e){ return {}; }
+  };
+
   window.claude = {
     async use(name){
       if (name === "db") return db;
