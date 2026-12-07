@@ -2374,7 +2374,7 @@ function renderBoard(){
     }
     const c2=document.createElement("span"); const mb=document.createElement("b"); mb.textContent = r.mv!=null?money(r.mv,usd):"—"; const ms2=document.createElement("small"); ms2.textContent = r.h?money(r.h.cost,usd):(r.lc?`收盤 ${fmtPx(r.s, r.lc.close)}`:"");
     // 中欄（Tony 12/07 手繪）：平常 大字市值／小字成本；按 ⇆ 換成 大字現價／小字單價（FIFO 剩餘成本 ÷ 股數）
-    if (showCost && r.h){ mb.textContent = r.lc ? "$ "+fmtPx(r.s, r.lc.close) : "—"; ms2.textContent = r.h.shares>0 ? "$ "+fmt(r.h.cost/r.h.shares,2) : ""; } c2.append(mb,ms2);
+    if (showCost && r.h){ mb.textContent = r.lc ? "$ "+fmtPx(r.s, r.lc.close) : "—"; ms2.textContent = r.h.shares>0 ? "$ "+fmt(r.h.cost/r.h.shares, r.lc ? pxDp(r.s, r.lc.close) : 2) : ""; } c2.append(mb,ms2);   // 單價小數位跟現價一樣（Tony 12/07）
     const c3=document.createElement("span"); const pb=document.createElement("b"); const pr=document.createElement("small");
     if (plMode>0 && (plMode!==1 || r.pl!=null)){ const rz=r.h?.realized||0, dv=r.h?.div||0, t = plMode===1 ? r.pl+rz+dv : plMode===2 ? dv : rz, tr=r.h?.cost>0?t/r.h.cost:null;
       pb.textContent=(t>=0?"+":"")+money(t,usd); pb.className=t?sg(t):""; pr.textContent=tr!=null?pctS(tr,1):""; pr.className=t?sg(t):""; }
