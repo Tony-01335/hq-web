@@ -3441,7 +3441,7 @@ function homeToday(o){
       const lo = usd ? -2 : -1; if (usd) e = shift(e, 1);
       if (e===t){
         if (sym==="4545") dRows.push(row("📅", `${tdName(bk,sym)}　${amt}`, `${acctName(a)}・信託自動買入，月底由顧問登錄`, null));
-        else dRows.push(row("📅", `${tdName(bk,sym)}　${amt}`, `${acctName(a)}・自動扣款，成交後記一筆`, bought(usd ? shift(t,-1) : t, t) ? hEl("span", "td-ok", "✓ 已登錄") : (!usd && now.getHours()<16 ? hEl("span", "td-ok", "16:00 後記帳") : goBtn("記帳", a, sym))));   // 台股收盤成交後下午 4 點才能記（Tony 12/07）
+        else dRows.push(row("📅", `${tdName(bk,sym)}　${amt}`, `${acctName(a)}・自動扣款，成交後記一筆`, bought(usd ? shift(t,-1) : t, t) ? hEl("span", "td-ok", "✓ 已登錄") : goBtn("記帳", a, sym)));   // 定期定額也要有記帳按鈕（Tony 12/07）
       } else if (sym!=="4545" && e<shift(t,-1) && e>=shift(t,-14) && e>=TD_START && !bought(shift(e,lo), shift(e,4))){
         const days = Math.round((Date.parse(t)-Date.parse(e))/864e5);
         mRows.push(row("✏️", `${e.slice(5).replace("-","/")} 的 ${sym} 定期定額`, `${acctName(a)}・過了 ${days} 天還沒有紀錄`, goBtn("補登", a, sym), "wn"));
