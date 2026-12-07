@@ -3411,7 +3411,7 @@ function homeToday(o){
   const sec = (label, rows, noCount) => { if (!rows.length) return; box.append(hEl("div", "td-s", label)); rows.forEach(r=>box.append(r)); if (!noCount) items.push(...rows); };
   const bks = tdBooks(o);
   // 1) 今買賣的單
-  const oRows = [], oCount = []; let oDate = null;
+  const oRows = [], oCount = [], dcaSyms = new Set(); let oDate = null;
   orders.forEach(od=>{
     const bk = bks.find(b=>b.id===od.id); const a0 = (od.accounts||[])[0];
     if (!bk && acctById(a0)?.owner!==o) return;
@@ -3420,6 +3420,7 @@ function homeToday(o){
       const a = bk ? tdAcctFor(bk, x.symbol) : a0, app = TRADE_APP[a], usd = acctById(a)?.currency==="USD";
       const f = document.createDocumentFragment(); f.append(hEl("span", side==="買"?"up":"down", side), ` ${x.symbol}　${[x.qty, x.price!=null?"@ "+fmtPx(x.symbol, x.price):""].filter(Boolean).join(" ")}`);
       let btn = null; if (app && !isDca){ btn = hEl("a", "td-go f", "下單"); btn.href = app.url; btn.title = `開啟 ${app.name}`; }
+      if (isDca && a){ dcaSyms.add(x.symbol); btn = (allTrades.some(y=>y.symbol===x.symbol && y.type==="buy" && acctOf(y)===a && y.date===t)) ? hEl("span", "td-ok", "✓ 已登錄") : goBtn("記帳", a, x.symbol); }   // 定期定額＝一件事：買賣單那列只放記帳，下面不再重複（Tony 12/07）
       if (!isDca && a){ const w = hEl("div", "td-btns"); if (btn) w.append(btn); w.append(goBtn("記帳", a, x.symbol)); btn = w; }   // 策略單：下單旁邊當天就有記帳按鈕，不用等 16:00（Tony 12/07）
       const r0 = row(acctById(a)?.currency==="USD"?"🇺🇸":"📈", f, [bk?.symbols?.[x.symbol]?.name, acctName(a), x.condition||x.type].filter(Boolean).join("・"), btn);
       oRows.push(r0); if (!isDca) oCount.push(r0);
@@ -3440,6 +3441,7 @@ function homeToday(o){
       // 美股複委託：扣款日是美東那天，成交在台北半夜到清晨，Tony 隔天早上才記；提醒順延一天到台北隔天 00:00 以後（Tony 12/07）
       const lo = usd ? -2 : -1; if (usd) e = shift(e, 1);
       if (e===t){
+        if (dcaSyms.has(sym)) return;
         if (sym==="4545") dRows.push(row("📅", `${tdName(bk,sym)}　${amt}`, `${acctName(a)}・信託自動買入，月底由顧問登錄`, null));
         else dRows.push(row("📅", `${tdName(bk,sym)}　${amt}`, `${acctName(a)}・自動扣款，成交後記一筆`, bought(usd ? shift(t,-1) : t, t) ? hEl("span", "td-ok", "✓ 已登錄") : goBtn("記帳", a, sym)));   // 定期定額也要有記帳按鈕（Tony 12/07）
       } else if (sym!=="4545" && e<shift(t,-1) && e>=shift(t,-14) && e>=TD_START && !bought(shift(e,lo), shift(e,4))){
