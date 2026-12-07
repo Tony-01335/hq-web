@@ -2364,7 +2364,7 @@ function renderBoard(){
     const card = boardCard(r, totMV, usd), wt = r.mv!=null && totMV>0 ? r.mv/totMV : null;
     const row=document.createElement("button"); row.type="button"; row.className="hrow"; row.setAttribute("aria-expanded", openRows.has(r.s));
     const c1=document.createElement("span"); const sb=document.createElement("b"); sb.className="sym"+(showNames?" nm":""); sb.textContent=symLabel(r.s);
-    const sw=document.createElement("small"); sw.textContent = r.h ? (wt!=null?(wt*100).toFixed(1)+"%":"缺價")+"  "+fmtSh(r.h.shares)+" 股" : "未建倉"; c1.append(sb,sw);   // 小字＝權重＋股數（Tony 12/07 手繪）
+    const sw=document.createElement("small"); sw.textContent = r.h ? fmtSh(r.h.shares)+" 股  "+(wt!=null?(wt*100).toFixed(1)+"%":"缺價") : "未建倉"; c1.append(sb,sw);   // 小字＝股數＋權重，跟標題「股數 / 權重」同順序（Tony 12/07）
     // 黃字只代表「要動作」：距買點／賣點在門檻內（已排除停買、停賣、防倒掛）或該做再平衡。停買／停賣閥門只在卡片上標示，不亮黃字。
     // 黃字 = 顧問對話「今買賣」當天列出的買單／賣單（orders 集合）
     const od = orderFor(r.s);
