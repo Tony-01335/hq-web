@@ -2540,7 +2540,7 @@ function renderDist(priced, totMV, rr, usd, unreal){
   const c1=el("text",{x:cx,y:cy-11+dy,"text-anchor":"middle","class":"dc1"}); c1.textContent="持股市值";
   const c2=el("text",{x:cx,y:cy+17+dy,"text-anchor":"middle","class":"dc2"}); c2.textContent=money(totMV,usd);
   svg.append(g,labs,c1,c2);
-  if (dSh!=null){ const c3=el("text",{x:cx,y:cy+40+dy,"text-anchor":"middle","class":"dc1"}); c3.textContent="佔台股 "+(dSh*100).toFixed(1)+"%"; svg.append(c3); }
+  if (dSh!=null){ const c3=el("text",{x:cx,y:cy+40+dy,"text-anchor":"middle","class":"dc1"}); c3.textContent="佔台股 "+Math.round(dSh*100)+"%"; svg.append(c3); }
   list.appendChild(svg);
   const ds=document.createElement("div"); ds.className="dsum";
   const totCost=priced.reduce((x,r)=>x+(r.h.cost||0),0), uc=unreal>0?"up":unreal<0?"down":"";
