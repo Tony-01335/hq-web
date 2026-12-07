@@ -3410,20 +3410,21 @@ function homeToday(o){
   const sec = (label, rows, noCount) => { if (!rows.length) return; box.append(hEl("div", "td-s", label)); rows.forEach(r=>box.append(r)); if (!noCount) items.push(...rows); };
   const bks = tdBooks(o);
   // 1) 今買賣的單
-  const oRows = []; let oDate = null;
+  const oRows = [], oCount = []; let oDate = null;
   orders.forEach(od=>{
     const bk = bks.find(b=>b.id===od.id); const a0 = (od.accounts||[])[0];
     if (!bk && acctById(a0)?.owner!==o) return;
     [["買", od.buys], ["賣", od.sells]].forEach(([side, list])=>(list||[]).forEach(x=>{
-      if (/定期定額/.test(x.condition||x.type||"")) return;   // 定期定額券商自動下單，不需要下單按鈕，下面「今天的定期定額」那段會列（Tony 12/07）
+      const isDca = /定期定額/.test(x.condition||x.type||"");   // 定期定額券商自動下單：照列在買賣單，但沒有下單按鈕、不算「件」（Tony 12/07）
       const a = bk ? tdAcctFor(bk, x.symbol) : a0, app = TRADE_APP[a], usd = acctById(a)?.currency==="USD";
       const f = document.createDocumentFragment(); f.append(hEl("span", side==="買"?"up":"down", side), ` ${x.symbol}　${[x.qty, x.price!=null?"@ "+fmtPx(x.symbol, x.price):""].filter(Boolean).join(" ")}`);
-      let btn = null; if (app){ btn = hEl("a", "td-go f", "下單"); btn.href = app.url; btn.title = `開啟 ${app.name}`; }
-      oRows.push(row(acctById(a)?.currency==="USD"?"🇺🇸":"📈", f, [bk?.symbols?.[x.symbol]?.name, acctName(a), x.condition||x.type].filter(Boolean).join("・"), btn));
+      let btn = null; if (app && !isDca){ btn = hEl("a", "td-go f", "下單"); btn.href = app.url; btn.title = `開啟 ${app.name}`; }
+      const r0 = row(acctById(a)?.currency==="USD"?"🇺🇸":"📈", f, [bk?.symbols?.[x.symbol]?.name, acctName(a), x.condition||x.type].filter(Boolean).join("・"), btn);
+      oRows.push(r0); if (!isDca) oCount.push(r0);
       if (od.date && (!oDate || od.date>oDate)) oDate = od.date;
     }));
   });
-  sec(oDate && oDate!==t ? `買賣單（${oDate.slice(5).replace("-","/")} 今買賣）` : "今天的買賣單", oRows);
+  sec(oDate && oDate!==t ? `買賣單（${oDate.slice(5).replace("-","/")} 今買賣）` : "今天的買賣單", oRows, true); items.push(...oCount);
   // 2) 今天的定期定額　3) 扣款日過了還沒登錄
   const dRows = [], mRows = [];
   bks.forEach(bk=>Object.keys(bk.symbols||{}).forEach(sym=>{
