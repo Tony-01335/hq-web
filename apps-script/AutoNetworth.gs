@@ -4,6 +4,11 @@
 // 06:30 時台股、美股都已收盤，所以存的是兩邊當天的收盤價；日期記前一天（台股、美股同一天的收盤）。
 // 同一天只會有一列（id 一樣就原地覆蓋）；12/4 補的歷史月底淨值（src=excel-backfill-20261204）絕不覆蓋。
 // 第一次使用：在 Apps Script 編輯器上方選 nwSetup → 按「執行」→ 允許授權。之後就不用管。
+// 2026-12-05 加：同時把每個證券帳戶各檔持股（股數、FIFO 成本、均價、收盤價、市值、未實現、報酬率）寫進 db_holdings，
+//   一個帳戶一列（id = 帳戶代號，例如 cathay-us），每天覆蓋成最新，給各顧問對話讀。
+// 2026-12-07 加：每天把 工作表1 每個代號的收盤價存一列到 db_prices（id = 代號_日期，src = auto），累積每日收盤給個股走勢圖用。
+//   日期取「交易時間」欄的日期（台股、美股各自的交易日，假日不會多存）；上櫃股（時間是現在時間）和 USDTWD 用 0050 的日期。
+//   同一個 id 已經有就覆蓋；手填的（src 含「手填」）不動。
 
 const NW_HOUR = 6;            // 幾點跑（台北時間）。Google 會在這個時間前後 15 分鐘內執行
 const NW_MINUTE = 30;
@@ -47,8 +52,10 @@ function nwDaily(){
       if (i<0) rows.push([r.id, row[1]]);
       saved.push(r.id + " " + r.data.total);
     });
+    nwHoldingsWrite_(ss, res.hold, now.toISOString());
+    let px = 0; try { px = nwPricesWrite_(ss, quotes, asOf, now.toISOString()); } catch(e){ res.warn.push("存收盤失敗：" + e); }
     const qt = {}; quotes.forEach(r=>{ if (r[0]==="VT" || r[0]==="0050") qt[r[0]] = r[5]; });   // 報價時間，事後確認拿到的是收盤
-    nwStatus_(ss, {lastRun:now.toISOString(), asOf, saved, warn:res.warn, quoteTime:qt});
+    nwStatus_(ss, {lastRun:now.toISOString(), asOf, saved, prices:px, warn:res.warn, quoteTime:qt});
     Logger.log("asOf " + asOf + "｜存了：" + saved.join("、") + (res.warn.length ? "｜缺：" + res.warn.join("；") : ""));
     return {asOf, saved, warn:res.warn};
   } finally { lock.releaseLock(); }
@@ -124,5 +131,73 @@ function nwCompute_(d, asOf, nowIso){
     if (o!=="tony") data.owner = o;
     recs.push({id: o==="tony" ? asOf : o + "_" + asOf, data});
   });
-  return {recs, warn};
+  // 各帳戶持股明細（給 db_holdings）：成本 = FIFO 剩餘成本（含手續費、不扣股息），幣別 = 帳戶幣別
+  const r2 = v => Math.round(v*100)/100;
+  const hold = [];
+  d.accounts.filter(a=>isTrade(a) && a.active!==false).forEach(a=>{
+    const H = holdings(trades.filter(t=>acctOf(t)===a.id)), rows = [];
+    let tc = 0, tm = 0, full = true;
+    Object.keys(H).sort().forEach(k=>{
+      const x = H[k]; if (!(x.shares>1e-9)) return;
+      const p = lastPrice(k), sh = Math.round(x.shares*1e5)/1e5;
+      const o = {symbol:k, shares:sh, cost:r2(x.cost), avgCost:r2(x.cost/x.shares), close:p};
+      if (p!=null){ const mv = x.shares*p; o.marketValue = r2(mv); o.unrealized = r2(mv-x.cost); o.unrealizedPct = x.cost>0 ? r2((mv-x.cost)/x.cost*100) : null; tm += mv; }
+      else full = false;
+      tc += x.cost; rows.push(o);
+    });
+    if (!rows.length) return;
+    const tot = {cost:r2(tc)};
+    if (full){ tot.marketValue = r2(tm); tot.unrealized = r2(tm-tc); tot.unrealizedPct = tc>0 ? r2((tm-tc)/tc*100) : null; }
+    hold.push({id:a.id, data:{account:a.id, owner:a.owner, currency:a.currency||"TWD", asOf, method:"FIFO（成本含手續費、不扣股息）", holdings:rows, total:tot, updatedAt:nowIso, src:"auto"}});
+  });
+  return {recs, warn, hold};
+}
+
+// 寫 db_holdings：一個帳戶一列，id 相同就原地覆蓋
+function nwHoldingsWrite_(ss, hold, nowIso){
+  if (!hold || !hold.length) return;
+  let sh = ss.getSheetByName("db_holdings");
+  if (!sh){ sh = ss.insertSheet("db_holdings"); sh.getRange(1,1,1,3).setValues([["id","json","updatedAt"]]); sh.setFrozenRows(1); }
+  const n = sh.getLastRow(), ids = n>1 ? sh.getRange(2,1,n-1,1).getValues().map(r=>String(r[0])) : [];
+  hold.forEach(h=>{
+    const i = ids.indexOf(h.id), at = i>=0 ? i+2 : sh.getLastRow()+1;
+    sh.getRange(at,1).setNumberFormat("@");
+    sh.getRange(at,1,1,3).setValues([[h.id, JSON.stringify(h.data), nowIso]]);
+    if (i<0) ids.push(h.id);
+  });
+}
+
+// 寫 db_prices：每個代號一天一列（id = 代號_日期），回傳寫了幾列
+function nwPricesWrite_(ss, quotes, asOf, nowIso){
+  const num = v => { const x = parseFloat(String(v==null?"":v).replace(/[,%\s]/g,"")); return isFinite(x) ? x : null; };
+  const dOf = t => { const m = String(t||"").match(/(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})/); return m ? m[1]+"-"+("0"+m[2]).slice(-2)+"-"+("0"+m[3]).slice(-2) : null; };
+  let twDate = null; quotes.forEach(r=>{ if (String(r[0]).trim()==="0050") twDate = dOf(r[5]); });
+  if (!twDate || twDate > asOf) twDate = asOf;
+  const recs = [];
+  quotes.forEach(r=>{
+    const s = String(r[0]||"").trim(), close = num(r[2]); if (!s || close==null) return;
+    let date = s==="USDTWD" ? twDate : dOf(r[5]);
+    if (!date || date > asOf) date = twDate;                     // 上櫃股的時間是「現在」，改用台股交易日
+    const o = {symbol:s, date, close, updatedAt:nowIso, src:"auto"};
+    const chg = num(r[3]), prev = num(r[4]);
+    if (chg!=null) o.chg = chg; if (prev!=null) o.prevClose = prev; if (r[5]) o.time = String(r[5]);
+    recs.push({id: s + "_" + date, data:o});
+  });
+  if (!recs.length) return 0;
+  const sh = ss.getSheetByName("db_prices"); if (!sh) return 0;
+  const n = sh.getLastRow(), old = n>1 ? sh.getRange(2,1,n-1,2).getValues() : [];
+  const idx = {}; old.forEach((x,i)=>idx[String(x[0])] = i);
+  const add = []; let cnt = 0;
+  recs.forEach(r=>{
+    const row = [r.id, JSON.stringify(r.data), nowIso], i = idx[r.id];
+    if (i==null){ add.push(row); cnt++; return; }
+    if (String(old[i][1]).indexOf("手填")>=0) return;
+    sh.getRange(i+2,1,1,3).setValues([row]); cnt++;
+  });
+  if (add.length){
+    const at = sh.getLastRow()+1;
+    sh.getRange(at,1,add.length,1).setNumberFormat("@");
+    sh.getRange(at,1,add.length,3).setValues(add);
+  }
+  return cnt;
 }
