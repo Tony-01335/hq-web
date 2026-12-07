@@ -1076,6 +1076,7 @@ body{-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
 .hm-td .td-done{font-size:.74rem;color:var(--muted);padding:8px 0 0;border-top:1px solid var(--line)}
 .hm-td .td-go{flex:none;border:1px solid var(--fg);border-radius:999px;padding:5px 12px;font:inherit;font-size:.8rem;font-weight:650;background:none;color:var(--fg);text-decoration:none;cursor:pointer}
 .hm-td .td-go.f{background:var(--fg);color:var(--panel)}
+.hm-td .td-btns{display:flex;gap:6px;flex:none}
 .hm-td .td-ok{flex:none;font-size:.78rem;color:var(--muted)}
 .hm-td .up{color:var(--buy)}.hm-td .down{color:var(--sell)}.hm-td .wn{color:var(--warn)}
 .hm-td .td-none{color:var(--muted);font-size:.88rem;padding:8px 0 2px}
@@ -3419,6 +3420,7 @@ function homeToday(o){
       const a = bk ? tdAcctFor(bk, x.symbol) : a0, app = TRADE_APP[a], usd = acctById(a)?.currency==="USD";
       const f = document.createDocumentFragment(); f.append(hEl("span", side==="買"?"up":"down", side), ` ${x.symbol}　${[x.qty, x.price!=null?"@ "+fmtPx(x.symbol, x.price):""].filter(Boolean).join(" ")}`);
       let btn = null; if (app && !isDca){ btn = hEl("a", "td-go f", "下單"); btn.href = app.url; btn.title = `開啟 ${app.name}`; }
+      if (!isDca && a){ const w = hEl("div", "td-btns"); if (btn) w.append(btn); w.append(goBtn("記帳", a, x.symbol)); btn = w; }   // 策略單：下單旁邊當天就有記帳按鈕，不用等 16:00（Tony 12/07）
       const r0 = row(acctById(a)?.currency==="USD"?"🇺🇸":"📈", f, [bk?.symbols?.[x.symbol]?.name, acctName(a), x.condition||x.type].filter(Boolean).join("・"), btn);
       oRows.push(r0); if (!isDca) oCount.push(r0);
       if (od.date && (!oDate || od.date>oDate)) oDate = od.date;
