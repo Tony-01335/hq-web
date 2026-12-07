@@ -2408,7 +2408,12 @@ function prevOf(lc){
   let best=null; prices.forEach(p=>{ if (p.symbol===lc.symbol && p.date<lc.date && (!best||p.date>best.date)) best=p; });
   return best ? best.close : null;
 }
-function goTrade(sym){
+// 交易頁的「返回」：從哪裡來就回哪裡（Tony 12/07）。from＝"home"（總覽今日的按鈕）或 "board"（持股明細，預設）
+let tradeFrom = "board", tradeFromY = 0;
+function goTrade(sym, from){
+  tradeFrom = from==="home" ? "home" : "board";
+  tradeFromY = tradeFrom==="home" ? (document.body.scrollTop || window.scrollY || 0) : 0;
+  $("backToday").setAttribute("aria-label", tradeFrom==="home" ? "返回總覽" : "返回持股明細");
   showPage("trade");
   if (acct!==bAcct) setAcct(bAcct);
   if (editingId) resetForm();
@@ -2417,9 +2422,14 @@ function goTrade(sym){
   document.body.scrollTo({top:0}); window.scrollTo({top:0});
   say("");
 }
-// 返回：回到股票頁同一個帳戶的「持股明細」（2026-12-04 對調後，交易頁是從持股明細進來的）
+// 返回：從持股明細進來的回到股票頁同一個帳戶的「持股明細」；從總覽今日進來的回總覽（見 goTrade 的 tradeFrom）
 $("backToday").addEventListener("click", ()=>{
   if (editingId) resetForm();
+  if (tradeFrom==="home"){   // 從總覽「今日」進來 → 回總覽同一個人、同一個捲動位置（等總覽重畫完再捲回去）
+    const y = tradeFromY; tradeFrom = "board"; showPage("home");
+    setTimeout(()=>{ document.body.scrollTo({top:y}); window.scrollTo({top:y}); }, 160);
+    return;
+  }
   bAcct = acct; try{ localStorage.setItem("board-acct", acct); }catch(e){}
   showPage("board"); document.body.scrollTo({top:0});
   requestAnimationFrame(()=>{ const pg=$("bPager"); pg.scrollTo({left:0}); pg.closest("section")?.scrollIntoView({block:"start"}); });
@@ -3418,7 +3428,7 @@ function hDivs(){
 function homeToday(o){
   const box = hEl("div", "hm-td"), t = today(), now = new Date(), items = [];
   const row = (icon, title, sub, btn, cls) => { const r = hEl("div", "td-r"), m = hEl("div", "td-m"); const tt = hEl("div", cls||""); if (title instanceof Node) tt.append(title); else tt.textContent = title; m.append(tt, hEl("span", "", sub)); r.append(hEl("div", "td-i", icon), m); if (btn) r.append(btn); return r; };
-  const goBtn = (label, acctId, sym) => { const b = hEl("button", "td-go", label); b.type = "button"; b.addEventListener("click", ()=>{ bAcct = acctId; try{ localStorage.setItem("board-acct", acctId); }catch(e){} goTrade(sym); }); return b; };
+  const goBtn = (label, acctId, sym) => { const b = hEl("button", "td-go", label); b.type = "button"; b.addEventListener("click", ()=>{ bAcct = acctId; try{ localStorage.setItem("board-acct", acctId); }catch(e){} goTrade(sym, "home"); }); return b; };
   const sec = (label, rows, noCount) => { if (!rows.length) return; box.append(hEl("div", "td-s", label)); rows.forEach(r=>box.append(r)); if (!noCount) items.push(...rows); };
   const bks = tdBooks(o);
   // 1) 今買賣的單
