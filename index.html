@@ -659,6 +659,10 @@ section:has(> #hold){display:none!important}
 .bkamt input{width:8em;text-align:right;font-size:1.15rem;font-weight:700;padding:4px 0;border:0;border-radius:0;background:transparent;box-shadow:none;-webkit-appearance:none;appearance:none;caret-color:var(--accent)}
 .bkamt input:focus,.bkamt input:focus-visible{outline:none;border:0;box-shadow:none}
 .bkamt input::placeholder{color:var(--muted);font-weight:500}
+.bkd{flex:none;font-size:.78rem;font-weight:600;white-space:nowrap}
+.bkd:empty{display:none}
+.bkd.bkup{color:var(--sell)} .bkd.bkdn{color:var(--buy)}
+.bkrow .bklab{min-width:0}
 .bkwhen{font-size:.72rem;color:var(--buy)}
 .bkwhen:empty{display:none}
 .fab{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(18px + env(safe-area-inset-bottom,0px));z-index:15;width:44px;height:44px;border-radius:50%;border:2px solid var(--muted);background:transparent;color:var(--muted);display:grid;place-items:center;cursor:pointer;transition:transform .12s,color .12s,border-color .12s}
@@ -1857,6 +1861,10 @@ let editingAcct = null;
 let balances = [], showOffAcct = false;
 const BANK_LABEL = a => a.name || (a.type==="fx" ? "美金" : "現金");
 function lastBal(id){ let b=null; balances.forEach(x=>{ if (x.account===id && (!b || x.date>b.date || (x.date===b.date && (x.updatedAt||"")>(b.updatedAt||"")))) b=x; }); return b; }
+// Tony 12/07：新金額跟「今天以前最後一筆」的差異（同一列金額左邊；今天存的才顯示，隔天消失）
+function baseBal(id){ const t=today(); let b=null; balances.forEach(x=>{ if (x.account===id && x.date<t && (!b || x.date>b.date)) b=x; }); return b; }
+function diffTxt(delta, dp){ if (!isFinite(delta) || Math.abs(delta)<Math.pow(10,-dp)/2) return ""; return (delta>0?"+":"−")+fmt(Math.abs(delta), dp); }
+function setDiff(el, delta, dp){ const t=diffTxt(delta, dp); el.textContent=t; el.className="bkd num"+(t?(delta>0?" bkup":" bkdn"):""); }
 function usdRate(){ let b=null; (typeof prices!=="undefined"?prices:[]).forEach(p=>{ if (p.symbol==="USDTWD" && (!b||p.date>b.date)) b=p; }); return b?.close || null; }
 async function saveBal(a, inp, note){
   const v = parseFloat(String(inp.value).replace(/,/g,""));
@@ -1926,7 +1934,10 @@ function renderAcctPage(){
         inp.addEventListener("focus",()=>{ inp.value = inp.value.replace(/,/g,""); });
         inp.addEventListener("keydown",e=>{ if (e.key==="Enter"){ e.preventDefault(); inp.blur(); } });
         inp.addEventListener("blur",()=>saveBal(a, inp, note));
-        wrap.append(inp);
+        const dsp = document.createElement("span"); dsp.className="bkd num"; dsp.setAttribute("aria-hidden","true");
+        { const base = baseBal(a.id); if (b && base && b.date===today()) setDiff(dsp, b.amount-base.amount, dp); }
+        inp.addEventListener("input",()=>{ const base=baseBal(a.id), v=parseFloat(String(inp.value).replace(/,/g,"")); if (base && inp.value.trim()!=="" && isFinite(v)) setDiff(dsp, v-base.amount, dp); else setDiff(dsp, NaN, dp); });
+        wrap.append(dsp, inp);
         const right = document.createElement("div"); right.className="bkr"; right.append(wrap);
         right.appendChild(note);
         r.append(l, right); g.appendChild(r);
