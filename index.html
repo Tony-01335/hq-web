@@ -2671,9 +2671,9 @@ function trBuild(sym){
       else if (t.type==="split"||t.type==="merge"){ const f=(t.ratioTo||1)/(t.ratioFrom||1); lots.forEach(l=>l.n*=f); sh*=f; }
       today.push(e); }
     const tr = today.find(e=>(e.t.type==="buy"||e.t.type==="sell") && e.t.price>0);
-    const px = closes[d] || (tr ? tr.t.price : lastPx); if (px) lastPx = px;
+    const k = adj(d), own = closes[d] || (tr ? tr.t.price : null), px = own || (lastPx ? lastPx*k : null); if (own) lastPx = own/k;   // lastPx 存分割後價位，分割當天沒收盤也不會跳回原價
     const cost = lots.reduce((a,l)=>a+l.c,0), mv = sh*(px||0);
-    const k = adj(d), pt = {d, px: px ? px/k : px, sh, cost, mv, avg: sh>1e-9 ? cost/sh/k : null, r: cost>0 ? mv/cost-1 : 0, ev: today}; today.forEach(e=>e.pt=pt); pts.push(pt);
+    const pt = {d, px: px ? px/k : px, sh, cost, mv, avg: sh>1e-9 ? cost/sh/k : null, r: cost>0 ? mv/cost-1 : 0, ev: today}; today.forEach(e=>e.pt=pt); pts.push(pt);
   });
   const lc = lastClose(sym); if (lc && lc.date>pts[pts.length-1].d && sh>1e-9){ const L=pts[pts.length-1]; pts.push({d:lc.date, px:lc.close, sh, cost:L.cost, mv:sh*lc.close, avg:L.avg, r:L.cost>0?sh*lc.close/L.cost-1:0, ev:[]}); }
   return {sym, ev, pts, usd: isUS()};
