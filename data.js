@@ -1,8 +1,9 @@
 // 財務總部 網頁版資料層：把頁面原本用的 claude.use("db"/"mcp"/...) 換成 Google 試算表（Apps Script）。
 // 存取碼只存在這支手機（localStorage），不放在程式碼裡。
 (function(){
-  const API = "https://script.google.com/macros/s/AKfycbyVQ6dV1FthU88qWVH0DHXkpLTLhKYsWY6R7GYwyHRYuUrkEuLiQ4TTpiRCctOTueaxpA/exec";
-  const LS_KEY = "hq-key", LS_CACHE = "hq-cache", LS_QUEUE = "hq-queue";
+  // 12/08 安全性：資料網址跟存取碼一樣只存在手機裡（貼一次「設定碼」hq:網址代號:存取碼）。下面這個舊網址只在過渡期用，舊部署封存後就失效
+  const OLD_API = "https://script.google.com/macros/s/AKfycbyVQ6dV1FthU88qWVH0DHXkpLTLhKYsWY6R7GYwyHRYuUrkEuLiQ4TTpiRCctOTueaxpA/exec";
+  const LS_KEY = "hq-key", LS_CACHE = "hq-cache", LS_QUEUE = "hq-queue", LS_API = "hq-api";
   const POLL_MS = 120000;
   const ls = {
     get(k){ try { return localStorage.getItem(k); } catch(e){ return null; } },
@@ -10,7 +11,7 @@
     del(k){ try { localStorage.removeItem(k); } catch(e){} }
   };
 
-  let KEY = ls.get(LS_KEY) || "";
+  let KEY = ls.get(LS_KEY) || "", API = ls.get(LS_API) || OLD_API, fails = 0;   // fails：連續讀不到的次數（舊網址封存後 CORS 擋掉看不出 404，連 3 次就讓標籤可以點）
   let data = {};            // col -> {id: obj}
   let quotes = [], pulledAt = 0, pulling = null;
   // 12/08 增量讀取：平常只要「上次之後有改過」的列（C 欄更新時間）＋每張表的 id 清單（抓刪除）；開 APP 第一次、每 30 分鐘、或伺服器還是舊版時讀全部
@@ -63,8 +64,10 @@
         // 往前多抓 10 分鐘，避免伺服器與手機時間差、或同一分鐘內寫入漏掉
         const since = full ? "" : new Date(Date.parse(lastAt) - 10 * 60000).toISOString();
         const r = await fetch(API + "?key=" + encodeURIComponent(KEY) + (since ? "&since=" + encodeURIComponent(since) : "") + "&t=" + Date.now(), {cache:"no-store"});
-        const j = await r.json();
-        if (!j.ok){ if (j.error === "bad_key"){ KEY = ""; ls.del(LS_KEY); askKey("存取碼不對，請再輸入一次"); } return; }
+        let j = null; try { j = await r.json(); } catch(e){ j = null; }
+        // 舊網址封存後會回 404 或不是 JSON 的頁面：請貼新的設定碼
+        if (!j){ if (r.status === 404){ askKey("資料網址換了，請貼上新的設定碼"); badge("請貼上新的設定碼"); } else { fails++; badge(fails >= 3 ? "連不上資料，點這裡貼設定碼" : "連不上資料，稍後自動重試", fails >= 3); } return; }
+        if (!j.ok){ if (j.error === "bad_key"){ KEY = ""; ls.del(LS_KEY); askKey("存取碼不對，請貼上設定碼"); } return; }
         const toDoc = o => { const d = Object.assign({}, o); delete d.id; return d; };
         if (j.inc){
           // 增量：改過的列覆蓋；id 清單裡沒有的就是被刪掉了
@@ -81,8 +84,9 @@
         ls.set(LS_CACHE, JSON.stringify({collections:data, quotes, at:j.at}));
         queue.forEach(applyOp);
         emitAll(false);
-        badge();
-      } catch(e){ badge("連不上資料，稍後自動重試"); }
+        fails = 0; badge();
+        if (j.sec && j.sec.badToday >= 5) badge("今天有 " + j.sec.badToday + " 次存取碼錯誤的嘗試");
+      } catch(e){ fails++; badge(fails >= 3 ? "連不上資料，點這裡貼設定碼" : "連不上資料，稍後自動重試", fails >= 3); }
       finally { pulling = null; }
     })();
     return pulling;
@@ -162,26 +166,32 @@
 
   // ---- 狀態小標籤 ----
   let badgeEl = null;
-  function badge(text){
+  function badge(text, tap){
     if (!badgeEl){
       badgeEl = document.createElement("div");
       badgeEl.style.cssText = "position:fixed;left:50%;transform:translateX(-50%);top:calc(6px + env(safe-area-inset-top,0px));z-index:50;font:600 12px -apple-system,sans-serif;background:var(--warn,#b7791f);color:var(--panel,#fff);padding:4px 10px;border-radius:999px;pointer-events:none";
       document.body.appendChild(badgeEl);
     }
     badgeEl.textContent = text || ""; badgeEl.hidden = !text;
+    badgeEl.style.pointerEvents = tap ? "auto" : "none"; badgeEl.onclick = tap ? () => askKey("貼上新的設定碼") : null;
   }
 
   // ---- 第一次使用：輸入存取碼 ----
   function askKey(msg){
+    if (document.getElementById("hq-askkey")) return;   // 已經開著就不要再疊一個
     const box = document.createElement("div");
-    box.style.cssText = "position:fixed;inset:0;z-index:100;background:rgba(0,0,0,.55);display:grid;place-items:center;padding:24px";
+    box.id = "hq-askkey"; box.style.cssText = "position:fixed;inset:0;z-index:100;background:rgba(0,0,0,.55);display:grid;place-items:center;padding:24px";
     box.innerHTML = '<form style="background:var(--panel,#fff);color:var(--fg,#17201c);border-radius:18px;padding:20px;width:100%;max-width:360px;display:grid;gap:10px;font:16px -apple-system,\'PingFang TC\',sans-serif">' +
-      '<b style="font-size:1.1rem">輸入存取碼</b><span style="font-size:.85rem;color:var(--muted,#66736d)"></span>' +
+      '<b style="font-size:1.1rem">貼上設定碼</b><span style="font-size:.85rem;color:var(--muted,#66736d)"></span>' +
       '<input type="password" autocomplete="off" style="font:inherit;padding:10px 12px;border:1px solid var(--line,#dde3e0);border-radius:10px;background:var(--bg,#fff);color:inherit">' +
       '<button style="font:inherit;font-weight:700;padding:11px;border:0;border-radius:12px;background:var(--accent,#0f6b5c);color:var(--accent-ink,#fff)">確定</button></form>';
-    box.querySelector("span").textContent = msg || "只要輸入一次，之後這支手機會記住。";
+    box.querySelector("span").textContent = msg || "只要貼一次，之後這支手機會記住。";
     const f = box.querySelector("form"), inp = box.querySelector("input");
-    f.onsubmit = e => { e.preventDefault(); const v = inp.value.trim(); if (!v) return; KEY = v; ls.set(LS_KEY, v); box.remove(); pull().then(flush); };
+    f.onsubmit = e => { e.preventDefault(); const v = inp.value.trim(); if (!v) return;
+      // 設定碼 hq:網址代號:存取碼（12/08）；只打存取碼也照舊可以
+      const m = v.match(/^hq:([A-Za-z0-9_-]{20,}):(.+)$/);
+      if (m){ API = "https://script.google.com/macros/s/" + m[1] + "/exec"; ls.set(LS_API, API); KEY = m[2]; } else KEY = v;
+      ls.set(LS_KEY, KEY); lastAt = ""; box.remove(); pull().then(flush); };
     document.body.appendChild(box); setTimeout(() => inp.focus(), 50);
   }
 
