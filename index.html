@@ -2658,6 +2658,9 @@ function trBuild(sym){
   Object.keys(hh).forEach(d=>{ if (d>=start && hh[d]>0) closes[d]=hh[d]; });
   prices.forEach(p=>{ if (p.symbol===sym && p.date>=start && p.close>0) closes[p.date]=p.close; });
   const dates = [...new Set([...Object.keys(closes), ...ev.map(e=>e.t.date)])].sort();
+  // 12/08 分割還原（Tony：0050 1 拆 4 後走勢斷掉）：分割前的股價、成交價、均價都除以分割倍數，畫成分割後的價位；市值、股數不動
+  const spl = trSplits(sym), adj = d => spl.reduce((a,x)=>d<x.d ? a*x.f : a, 1);
+  ev.forEach(e=>{ if (e.t.price>0) e.px = e.t.price/adj(e.t.date); });
   const lots = []; let sh = 0, i = 0, lastPx = null; const pts = [];
   dates.forEach(d=>{
     const today = [];
@@ -2670,10 +2673,16 @@ function trBuild(sym){
     const tr = today.find(e=>(e.t.type==="buy"||e.t.type==="sell") && e.t.price>0);
     const px = closes[d] || (tr ? tr.t.price : lastPx); if (px) lastPx = px;
     const cost = lots.reduce((a,l)=>a+l.c,0), mv = sh*(px||0);
-    const pt = {d, px, sh, cost, mv, avg: sh>1e-9 ? cost/sh : null, r: cost>0 ? mv/cost-1 : 0, ev: today}; today.forEach(e=>e.pt=pt); pts.push(pt);
+    const k = adj(d), pt = {d, px: px ? px/k : px, sh, cost, mv, avg: sh>1e-9 ? cost/sh/k : null, r: cost>0 ? mv/cost-1 : 0, ev: today}; today.forEach(e=>e.pt=pt); pts.push(pt);
   });
   const lc = lastClose(sym); if (lc && lc.date>pts[pts.length-1].d && sh>1e-9){ const L=pts[pts.length-1]; pts.push({d:lc.date, px:lc.close, sh, cost:L.cost, mv:sh*lc.close, avg:L.avg, r:L.cost>0?sh*lc.close/L.cost-1:0, ev:[]}); }
   return {sym, ev, pts, usd: isUS()};
+}
+// 這一檔的分割／合併：帳本裡（任何帳戶）記的「分割／合併」；f＝1 股變幾股。價格歷史（History.gs）在第一筆交易之後的分割會還原成當時原價，所以要在這裡換算回分割後的價位
+function trSplits(sym){
+  const out = [];
+  allTrades.forEach(t=>{ if (t.symbol===sym && (t.type==="split"||t.type==="merge")){ const f=(t.ratioTo||1)/(t.ratioFrom||1); if (f>0 && f!==1) out.push({d:t.date, f}); } });
+  return out.sort((x,y)=>x.d.localeCompare(y.d));
 }
 function trProbe(pt){
   const P = $("trProbe"); P.textContent = ""; if (!pt) return;
@@ -2705,7 +2714,7 @@ function trDraw(){
   const ml=2, mr=46, top=10, bot=H-112, h=bot-top, t2=bot+30, h2=H-t2-20;
   const t0=Date.parse(d0), tN=Date.parse(L.d), X=d=>ml+(Date.parse(d)-t0)/(tN-t0||1)*(W-ml-mr);
   const evs = trS.ev.filter(e=>(e.k==="buy"||e.k==="dca"||e.k==="sell") && e.t.date>=d0);
-  const pv=[]; pts.forEach(p=>{ if (p.px) pv.push(p.px); if (p.avg) pv.push(p.avg); }); evs.forEach(e=>{ if (e.t.price>0) pv.push(e.t.price); });
+  const pv=[]; pts.forEach(p=>{ if (p.px) pv.push(p.px); if (p.avg) pv.push(p.avg); }); evs.forEach(e=>{ if (e.px>0) pv.push(e.px); });
   let pmin=Math.min(...pv), pmax=Math.max(...pv); const pp=(pmax-pmin)*0.08||pmax*0.05||1; pmin-=pp; pmax+=pp;
   const Y=v=>top+(pmax-v)/(pmax-pmin)*h;
   const stp=v=>{ const e=Math.pow(10,Math.floor(Math.log10(v/3))), m=v/3/e; return (m>5?10:m>2?5:m>1?2:1)*e; };
@@ -2721,7 +2730,7 @@ function trDraw(){
   if (L.px){ let yp=Y(L.px), ya=L.avg?Y(L.avg):null; if (ya!=null && Math.abs(yp-ya)<19){ const m=(yp+ya)/2, sg=yp<=ya?-1:1; yp=m+sg*9.5; ya=m-sg*9.5; }
     body+=tag(yp, fmtPx(trS.sym,L.px), "var(--fg)", "var(--panel)"); if (ya!=null) body+=tag(ya, fmtPx(trS.sym,L.avg), "var(--warn)", "#fff");
     if (L.avg){ const r=L.px/L.avg-1; body+=`<text x="${W-mr-6}" y="${(Y(L.px)+Y(L.avg))/2+4}" text-anchor="end" style="font-size:12px;font-weight:700;fill:${r>=0?'var(--buy)':'var(--sell)'}">${(r>=0?"+":"")+(r*100).toFixed(1)}%</text>`; } }
-  evs.forEach(e=>{ const x=X(e.t.date), y=Y(e.t.price>0 ? e.t.price : (e.pt.px||pmin));
+  evs.forEach(e=>{ const x=X(e.t.date), y=Y(e.px>0 ? e.px : (e.pt.px||pmin));
     if (e.k==="dca") mk+=`<circle cx="${x}" cy="${y}" r="3" fill="var(--panel)" stroke="var(--buy)" stroke-width="1.4"/>`;
     else { const c=e.k==="sell"?"var(--sell)":"var(--buy)"; mk+=`<circle cx="${x}" cy="${y}" r="7" fill="${c}" stroke="var(--panel)" stroke-width="1.2"/><text x="${x}" y="${y+3.4}" text-anchor="middle" style="font-size:9px;font-weight:700;fill:#fff">${e.k==="sell"?"S":"B"}</text>`; } });
   // 市值小圖
