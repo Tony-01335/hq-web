@@ -1787,7 +1787,7 @@ $("form").addEventListener("submit", async e=>{
   }
   $("submitBtn").disabled = true;
   try{
-    if (editingId){ const old = trades.find(t=>t.id===editingId); rec.src = old?.src || rec.src; await db.collection("trades").doc(editingId).set(rec); say(`已更新 ${rec.symbol} ${TYPE_NAME[rec.type]}。`); }
+    if (editingId){ const old = trades.find(t=>t.id===editingId); rec.src = old?.src || rec.src; if (old?.xirrDate && !rec.xirrDate) rec.xirrDate = old.xirrDate; await db.collection("trades").doc(editingId).set(rec); say(`已更新 ${rec.symbol} ${TYPE_NAME[rec.type]}。`); }
     else { await db.collection("trades").add(rec); say(`已存 ${rec.date} ${rec.symbol} ${TYPE_NAME[rec.type]}。`); }
     syncHoldings(rec.account);
     const keepSym = rec.symbol; resetForm(); newSym=false; $("f-sym").value = keepSym; filterSym=keepSym; syncSym(); ratioHint();
@@ -1815,9 +1815,9 @@ function closeOn(sym, d){ const h = histCache[sym]; if (!h) return null; let bes
 function isOpening(t){ return (t.type==="buy"||t.type==="sdiv") && /期初/.test(t.note||""); }
 const isOpeningDiv = t => t.type==="div" && /期初/.test(t.note||"");   // 期初以前累積的股息：不算開始記帳以後的現金流
 function cashFlows(list, f){ const cf = []; f = f || (()=>1);
-  for (const t of list){ if (t.check || isOpeningDiv(t)) continue; const k = f(t.date);
-    if (isOpening(t)){ const px = closeOn(t.symbol, t.date); if (px==null) return null; cf.push({d:t.date, v:-(t.shares*px)*k}); }
-    else if (t.type==="buy") cf.push({d:t.date, v:-(t.amount||0)*k}); else if (t.type==="sell"||t.type==="div") cf.push({d:t.date, v:(t.amount||0)*k}); }
+  for (const t of list){ if (t.check || isOpeningDiv(t)) continue; const d = t.xirrDate || t.date, k = f(t.date);   // xirrDate：只給年化用的投入日（例如富邦 4545 期初合計視為 2023-01-01，Tony 12/08），不影響成本與持股
+    if (isOpening(t)){ const px = closeOn(t.symbol, t.date); if (px==null) return null; cf.push({d, v:-(t.shares*px)*k}); }
+    else if (t.type==="buy") cf.push({d, v:-(t.amount||0)*k}); else if (t.type==="sell"||t.type==="div") cf.push({d, v:(t.amount||0)*k}); }
   return cf; }
 // list＝某帳戶（或某帳戶某一檔）的交易；mv＝今天市值（缺價回 null）
 function xirrOf(list, mv){
@@ -1858,7 +1858,7 @@ async function saveXirr(){
     const r1 = v => v==null ? null : Math.round(v*10000)/100;   // 存成百分比、兩位小數
     const accounts = {};
     tradeAccts().forEach(a=>{ const L = allTrades.filter(t=>acctOf(t)===a.id); if (!L.length) return; const x = xirrOf(L, acctStockMV(a.id));
-      accounts[a.id] = {owner:a.owner, currency:a.currency||"TWD", xirrPct:r1(x.r), note:x.why||"", firstTrade:L.map(t=>t.date).sort()[0]}; });
+      accounts[a.id] = {owner:a.owner, currency:a.currency||"TWD", xirrPct:r1(x.r), note:x.why||"", firstTrade:L.map(t=>t.xirrDate||t.date).sort()[0]}; });
     const t = ownerXirr("tony");
     const doc = {asOf:today(), updatedAt:new Date().toISOString(), src:"app",
       method:"XIRR：買進＝付出（負）、賣出與股息＝入帳（正）、今天持股市值＝期末入帳；「期初部位」（如 4545 信託 11 月以前合計）用當天市值當投入；未滿 1 年不年化。Tony 合計＝富邦＋4545 信託＋口袋＋美股（美股照當天 USDTWD 換台幣）",
