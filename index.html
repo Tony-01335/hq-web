@@ -1809,15 +1809,62 @@ function xirr(cf){
   for (let i=0;i<200;i++){ const m=(lo+hi)/2, fm=f(m); if (Math.abs(fm)<1e-9 || hi-lo<1e-9) return m; if (flo*fm<0) hi=m; else { lo=m; flo=fm; } }
   return (lo+hi)/2;
 }
+// 「期初部位」（例如 4545 信託 11 月以前多年累積的合計、公提 0 成本股）不是那天才付出的錢：改用當天市值當投入，算的是「開始記帳以後」的報酬（Tony 12/08）
+const histCache = {};
+function closeOn(sym, d){ const h = histCache[sym]; if (!h) return null; let best=null; for (const k in h){ if (k<=d && (!best || k>best)) best=k; } return best ? h[best] : null; }
+function isOpening(t){ return (t.type==="buy"||t.type==="sdiv") && /期初/.test(t.note||""); }
+const isOpeningDiv = t => t.type==="div" && /期初/.test(t.note||"");   // 期初以前累積的股息：不算開始記帳以後的現金流
+function cashFlows(list, f){ const cf = []; f = f || (()=>1);
+  for (const t of list){ if (t.check || isOpeningDiv(t)) continue; const k = f(t.date);
+    if (isOpening(t)){ const px = closeOn(t.symbol, t.date); if (px==null) return null; cf.push({d:t.date, v:-(t.shares*px)*k}); }
+    else if (t.type==="buy") cf.push({d:t.date, v:-(t.amount||0)*k}); else if (t.type==="sell"||t.type==="div") cf.push({d:t.date, v:(t.amount||0)*k}); }
+  return cf; }
 // list＝某帳戶（或某帳戶某一檔）的交易；mv＝今天市值（缺價回 null）
 function xirrOf(list, mv){
   if (mv==null) return {r:null, why:"缺價"};
-  const cf = []; list.forEach(t=>{ if (t.check) return; if (t.type==="buy") cf.push({d:t.date, v:-(t.amount||0)}); else if (t.type==="sell"||t.type==="div") cf.push({d:t.date, v:+(t.amount||0)}); });
+  const cf = cashFlows(list); if (cf==null) return {r:null, why:"缺期初股價"};
   if (!cf.length) return {r:null, why:""};
   const first = cf.map(c=>c.d).sort()[0], days = (Date.parse(today())-Date.parse(first))/864e5;
   if (days<365) return {r:null, why:"未滿 1 年"};
   if (mv>0) cf.push({d:today(), v:mv});
   return {r:xirr(cf), why:""};
+}
+// 帳戶今天的股票市值（缺價回 null），XIRR 用
+function acctStockMV(a){ const H = holdings(allTrades.filter(t=>acctOf(t)===a)); let mv=0, miss=false; Object.keys(H).forEach(k=>{ const h=H[k]; if (!(h.shares>1e-9)) return; const lc=lastClose(k); if (lc) mv+=h.shares*lc.close; else miss=true; }); return miss ? null : mv; }
+// Tony 股票合計 XIRR（富邦＋4545 信託＋口袋＋美股）：美股現金流照當天匯率換台幣（價格歷史的 USDTWD，沒有就用最新匯率），期末市值照最新匯率（Tony 12/08）
+let fxHist = null;
+function fxOn(d){ if (fxHist){ let best=null; for (const k in fxHist){ if (k<=d && (!best || k>best)) best=k; } if (best) return fxHist[best]; } return usdRate(); }
+function ownerXirr(owner){
+  const rate = usdRate(); const accts = tradeAccts().filter(a=>a.owner===owner); if (!accts.length) return {r:null, why:""};
+  const cf = []; let mv = 0, first = null;
+  for (const a of accts){ const usd = (a.currency||"TWD")==="USD", m = acctStockMV(a.id); if (m==null || (usd && !rate)) return {r:null, why:"缺價"};
+    mv += usd ? m*rate : m;
+    const c = cashFlows(allTrades.filter(t=>acctOf(t)===a.id), usd ? (d=>fxOn(d)||rate) : null); if (c==null) return {r:null, why:"缺期初股價"}; cf.push(...c); }
+  if (!cf.length) return {r:null, why:""};
+  first = cf.map(c=>c.d).sort()[0]; if ((Date.parse(today())-Date.parse(first))/864e5 < 365) return {r:null, why:"未滿 1 年", first};
+  cf.push({d:today(), v:mv}); return {r:xirr(cf), why:"", first, mv:Math.round(mv)};
+}
+// 寫進 db settings/xirr 給顧問讀（Tony 12/08）：一天最多寫一次，數字有變（差 ≥0.1 個百分點）才補寫；要等讀到舊資料、彙總表和報價都到了才寫
+let xirrDoc = null, xirrDocReady = false, xirrBusy = false, xirrLast = 0;
+async function saveXirr(){
+  if (Date.now()-xirrLast < 60e3 || xirrBusy || !db || !xirrDocReady || !hdbReady || !allTrades.length || !prices.length) return;
+  xirrBusy = true; xirrLast = Date.now();
+  try{
+    if (fxHist===null && window.hqHist){ try{ fxHist = await window.hqHist("USDTWD") || {}; }catch(e){ fxHist = {}; } }
+    for (const sym of [...new Set(allTrades.filter(isOpening).map(t=>t.symbol))]) if (!(sym in histCache) && window.hqHist){ try{ histCache[sym] = await window.hqHist(sym) || {}; }catch(e){ histCache[sym] = {}; } }
+    const r1 = v => v==null ? null : Math.round(v*10000)/100;   // 存成百分比、兩位小數
+    const accounts = {};
+    tradeAccts().forEach(a=>{ const L = allTrades.filter(t=>acctOf(t)===a.id); if (!L.length) return; const x = xirrOf(L, acctStockMV(a.id));
+      accounts[a.id] = {owner:a.owner, currency:a.currency||"TWD", xirrPct:r1(x.r), note:x.why||"", firstTrade:L.map(t=>t.date).sort()[0]}; });
+    const t = ownerXirr("tony");
+    const doc = {asOf:today(), updatedAt:new Date().toISOString(), src:"app",
+      method:"XIRR：買進＝付出（負）、賣出與股息＝入帳（正）、今天持股市值＝期末入帳；「期初部位」（如 4545 信託 11 月以前合計）用當天市值當投入；未滿 1 年不年化。Tony 合計＝富邦＋4545 信託＋口袋＋美股（美股照當天 USDTWD 換台幣）",
+      accounts, tonyStock:{xirrPct:r1(t.r), note:t.why||"", firstTrade:t.first||null, marketValueTWD:t.mv??null, accounts:tradeAccts().filter(a=>a.owner==="tony").map(a=>a.id)}};
+    const old = xirrDoc, same = old && old.asOf===doc.asOf && Math.abs((old.tonyStock?.xirrPct??0)-(doc.tonyStock.xirrPct??0))<0.1 && Object.keys(accounts).every(k=>Math.abs((old.accounts?.[k]?.xirrPct??0)-(accounts[k].xirrPct??0))<0.1);
+    if (!same){ await db.collection("settings").doc("xirr").set(doc); xirrDoc = doc; }
+    window.tonyXirr = t;
+  }catch(e){ console.error(e); }
+  xirrBusy = false;
 }
 // ---------- 對帳（Tony 12/08）：顧問讀的 db holdings（持股彙總表）跟交易紀錄 FIFO 推算的股數比，對不上就亮燈＋一鍵更新 ----------
 let hdb = {}, hdbReady = false;
@@ -3076,6 +3123,8 @@ $("pxGo").addEventListener("click", async()=>{
   d.collection("strategy").onSnapshot(s=>{ strategy={}; s.docs.forEach(x=>strategy[x.id]=x.data()); renderBoard(); }, ()=>{});
   d.collection("orders").onSnapshot(s=>{ orders = s.docs.map(x=>({id:x.id, ...x.data()})); renderBoard(); }, ()=>{});
   d.collection("holdings").onSnapshot(s=>{ hdb = {}; s.docs.forEach(x=>{ hdb[x.id] = x.data(); }); hdbReady = true; renderBoard(); }, ()=>{});
+  d.collection("settings").doc("xirr").onSnapshot?.(x=>{ xirrDoc = x?.data?.() || null; xirrDocReady = true; setTimeout(saveXirr, 1500); }, ()=>{ xirrDocReady = true; });
+  setTimeout(()=>{ xirrDocReady = true; saveXirr(); }, 8000); setInterval(saveXirr, 5*60e3);
   d.collection("playbooks").onSnapshot(s=>{ const x=s.docs.find(x=>x.id==="tony-tw"), u=s.docs.find(x=>x.id==="tony-us"); twBook = x ? x.data() : null; usBook = u ? u.data() : null; books = s.docs.filter(d=>d.id!=="tony-us").map(d=>({id:d.id, ...d.data()})); renderBoard(); }, ()=>{});
   const sp = await window.claude?.use?.("sample"); if (sp && (await sp.limits().catch(()=>null))?.images) $("pxShot").hidden=false;
 })();
