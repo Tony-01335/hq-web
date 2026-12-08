@@ -11,7 +11,7 @@
     del(k){ try { localStorage.removeItem(k); } catch(e){} }
   };
 
-  let KEY = ls.get(LS_KEY) || "", API = ls.get(LS_API) || OLD_API, fails = 0;   // fails：連續讀不到的次數（舊網址封存後 CORS 擋掉看不出 404，連 3 次就讓標籤可以點）
+  let KEY = ls.get(LS_KEY) || "", API = ls.get(LS_API) || OLD_API, fails = 0;   // fails：連續讀不到的次數（舊網址封存後 CORS 擋掉看不出 404，所以讀不到時標籤可以點來貼設定碼）
   let data = {};            // col -> {id: obj}
   let quotes = [], pulledAt = 0, pulling = null;
   // 12/08 增量讀取：平常只要「上次之後有改過」的列（C 欄更新時間）＋每張表的 id 清單（抓刪除）；開 APP 第一次、每 30 分鐘、或伺服器還是舊版時讀全部
@@ -66,7 +66,7 @@
         const r = await fetch(API + "?key=" + encodeURIComponent(KEY) + (since ? "&since=" + encodeURIComponent(since) : "") + "&t=" + Date.now(), {cache:"no-store"});
         let j = null; try { j = await r.json(); } catch(e){ j = null; }
         // 舊網址封存後會回 404 或不是 JSON 的頁面：請貼新的設定碼
-        if (!j){ if (r.status === 404){ askKey("資料網址換了，請貼上新的設定碼"); badge("請貼上新的設定碼"); } else { fails++; badge(fails >= 3 ? "連不上資料，點這裡貼設定碼" : "連不上資料，稍後自動重試", fails >= 3); } return; }
+        if (!j){ if (r.status === 404){ askKey("資料網址換了，請貼上新的設定碼"); badge("請貼上新的設定碼"); } else { fails++; badge("連不上資料・點這裡可貼設定碼", true); } return; }
         if (!j.ok){ if (j.error === "bad_key"){ KEY = ""; ls.del(LS_KEY); askKey("存取碼不對，請貼上設定碼"); } return; }
         const toDoc = o => { const d = Object.assign({}, o); delete d.id; return d; };
         if (j.inc){
@@ -86,7 +86,7 @@
         emitAll(false);
         fails = 0; badge();
         if (j.sec && j.sec.badToday >= 5) badge("今天有 " + j.sec.badToday + " 次存取碼錯誤的嘗試");
-      } catch(e){ fails++; badge(fails >= 3 ? "連不上資料，點這裡貼設定碼" : "連不上資料，稍後自動重試", fails >= 3); }
+      } catch(e){ fails++; badge("連不上資料・點這裡可貼設定碼", true); }
       finally { pulling = null; }
     })();
     return pulling;
@@ -184,9 +184,11 @@
     box.innerHTML = '<form style="background:var(--panel,#fff);color:var(--fg,#17201c);border-radius:18px;padding:20px;width:100%;max-width:360px;display:grid;gap:10px;font:16px -apple-system,\'PingFang TC\',sans-serif">' +
       '<b style="font-size:1.1rem">貼上設定碼</b><span style="font-size:.85rem;color:var(--muted,#66736d)"></span>' +
       '<input type="password" autocomplete="off" style="font:inherit;padding:10px 12px;border:1px solid var(--line,#dde3e0);border-radius:10px;background:var(--bg,#fff);color:inherit">' +
-      '<button style="font:inherit;font-weight:700;padding:11px;border:0;border-radius:12px;background:var(--accent,#0f6b5c);color:var(--accent-ink,#fff)">確定</button></form>';
+      '<button style="font:inherit;font-weight:700;padding:11px;border:0;border-radius:12px;background:var(--accent,#0f6b5c);color:var(--accent-ink,#fff)">確定</button>' +
+      (KEY ? '<button type="button" data-x style="font:inherit;padding:8px;border:0;background:none;color:var(--muted,#66736d)">取消</button>' : '') + '</form>';
     box.querySelector("span").textContent = msg || "只要貼一次，之後這支手機會記住。";
     const f = box.querySelector("form"), inp = box.querySelector("input");
+    const x = box.querySelector("[data-x]"); if (x) x.onclick = () => box.remove();
     f.onsubmit = e => { e.preventDefault(); const v = inp.value.trim(); if (!v) return;
       // 設定碼 hq:網址代號:存取碼（12/08）；只打存取碼也照舊可以
       const m = v.match(/^hq:([A-Za-z0-9_-]{20,}):(.+)$/);
