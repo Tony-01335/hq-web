@@ -743,6 +743,9 @@ section:has(> #hold){display:none!important}
 .hm-row .lab small{display:block;font-weight:400;font-size:.74rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .hm-row .amt{font-family:var(--font-num);font-weight:700;text-align:right;white-space:nowrap}
 .hm-row .pct{font-family:var(--font-num);font-size:.85rem;color:var(--muted);text-align:right}
+.hm-row:has(>.dlt){grid-template-columns:10px minmax(0,1fr) auto auto 3.2em}   /* 只有總覽明細列有日增欄，退休頁的 hm-row 不受影響 */
+.hm-row .dlt{font-family:var(--font-num);font-size:.78rem;font-weight:600;color:var(--muted);text-align:right;white-space:nowrap}
+.hm-row .dlt.up{color:var(--buy)} .hm-row .dlt.down{color:var(--sell)}
 .hm-warn{font-size:.78rem;color:var(--warn);margin-top:6px}
 .hm-warn:empty{display:none}
 .hm-cells{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
@@ -3742,7 +3745,10 @@ function renderHome(){
     keys.slice().sort((a,b)=>me.g[b].v-me.g[a].v).forEach(k=>{
       const x = me.g[k], r = hEl("button", "hm-row"); r.type="button";
       const dot = hEl("span", "dot"); dot.style.background = H_COLS[k];
-      r.append(dot, hEl("span", "lab", H_LAB[k]), hEl("span", "amt", hMoney(x.v)), hEl("span", "pct", me.total>0 ? Math.round(x.v/me.total*100)+"%" : ""));
+      // 日增（Tony 12/08）：這一組現值 − 前一筆快照的同一組，放在名稱和金額中間，小字紅綠
+      const pp = prev ? hPartsOf(prev)[k] : null, dv = pp!=null ? Math.round(x.v - pp) : null;
+      const dd = hEl("span", "dlt"+(dv>0?" up":dv<0?" down":""), dv==null ? "" : (dv>0?"+":dv<0?"-":"±")+"$"+fmt(Math.abs(dv),0));
+      r.append(dot, hEl("span", "lab", H_LAB[k]), dd, hEl("span", "amt", hMoney(x.v)), hEl("span", "pct", me.total>0 ? Math.round(x.v/me.total*100)+"%" : ""));
       r.addEventListener("click", ()=>{
         if (k==="stock"){ bAcct = x.accts[0]; try{ localStorage.setItem("board-acct", bAcct); }catch(e){} showPage("board"); }
         else showPage("acct");
