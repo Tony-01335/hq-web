@@ -1,8 +1,7 @@
 // 財務總部 網頁版資料層：把頁面原本用的 claude.use("db"/"mcp"/...) 換成 Google 試算表（Apps Script）。
 // 存取碼只存在這支手機（localStorage），不放在程式碼裡。
 (function(){
-  // 12/08 安全性：資料網址跟存取碼一樣只存在手機裡（貼一次「設定碼」hq:網址代號:存取碼）。下面這個舊網址只在過渡期用，舊部署封存後就失效
-  const OLD_API = "https://script.google.com/macros/s/AKfycbyVQ6dV1FthU88qWVH0DHXkpLTLhKYsWY6R7GYwyHRYuUrkEuLiQ4TTpiRCctOTueaxpA/exec";
+  // 12/08 安全性：資料網址跟存取碼一樣只存在手機裡（貼一次「設定碼」hq:網址代號:存取碼），程式碼裡不放網址
   const LS_KEY = "hq-key", LS_CACHE = "hq-cache", LS_QUEUE = "hq-queue", LS_API = "hq-api";
   const POLL_MS = 120000;
   const ls = {
@@ -11,7 +10,7 @@
     del(k){ try { localStorage.removeItem(k); } catch(e){} }
   };
 
-  let KEY = ls.get(LS_KEY) || "", API = ls.get(LS_API) || OLD_API, fails = 0;   // fails：連續讀不到的次數（舊網址封存後 CORS 擋掉看不出 404，所以讀不到時標籤可以點來貼設定碼）
+  let KEY = ls.get(LS_KEY) || "", API = ls.get(LS_API) || "", fails = 0;   // fails：連續讀不到的次數（舊網址封存後 CORS 擋掉看不出 404，所以讀不到時標籤可以點來貼設定碼）
   let data = {};            // col -> {id: obj}
   let quotes = [], pulledAt = 0, pulling = null;
   // 12/08 增量讀取：平常只要「上次之後有改過」的列（C 欄更新時間）＋每張表的 id 清單（抓刪除）；開 APP 第一次、每 30 分鐘、或伺服器還是舊版時讀全部
@@ -198,7 +197,7 @@
   }
 
   function start(){
-    if (!KEY) askKey(); else { pull().then(flush); }
+    if (!KEY || !API) askKey(); else { pull().then(flush); }
     setInterval(() => { if (!document.hidden) pull(); }, POLL_MS);
     document.addEventListener("visibilitychange", () => { if (!document.hidden && Date.now() - pulledAt > 20000) pull(); });
   }
