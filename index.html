@@ -731,6 +731,10 @@ section:has(> #hold){display:none!important}
 .hm-wm b{font-family:var(--font-num);font-weight:600;color:var(--fg)}
 .hm-wm b.up{color:var(--buy)}.hm-wm b.down{color:var(--sell)}
 .hm-wm small{font-size:.62rem}
+.hm-wm{display:grid;grid-template-columns:auto auto;column-gap:4px}   /* 週增／月增 字靠左、數字靠右（Tony 12/08） */
+.hm-wm > div{display:contents}
+.hm-wm > div > span{text-align:left}
+.hm-wm > div > b{text-align:right}
 .hm-big{display:block;font-family:var(--font-num);font-weight:800;font-size:clamp(1.9rem,9vw,2.5rem);line-height:1.15;letter-spacing:-.01em}
 .hm-sub{display:block;font-size:.85rem;color:var(--muted);margin-top:2px}
 .hm-sub b{font-family:var(--font-num);font-weight:700}
