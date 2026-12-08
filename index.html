@@ -3859,11 +3859,11 @@ function homeToday(o){
       const lo = usd ? -2 : -1; if (usd) e = shift(e, 1);
       if (e===t){
         if (dcaSyms.has(sym)) return;
-        if (sym==="4545") dRows.push(row("📅", `${tdName(bk,sym)}　${amt}`, `${acctName(a)}・信託自動買入，月底由顧問登錄`, null));
-        else dRows.push(row("📅", `${tdName(bk,sym)}　${amt}`, `${acctName(a)}・自動扣款，成交後記一筆`, bought(usd ? shift(t,-1) : t, t) ? hEl("span", "td-ok", "✓ 已登錄") : goBtn("記帳", a, sym)));   // 定期定額也要有記帳按鈕（Tony 12/07）
+        if (sym==="4545") dRows.push(row("📅", `${tdName(bk,sym)}　${amt}`, "信託自動買入，月底由顧問登錄", null));
+        else dRows.push(row("📅", `${tdName(bk,sym)}　${amt}`, "自動扣款，成交後記一筆", bought(usd ? shift(t,-1) : t, t) ? hEl("span", "td-ok", "✓ 已登錄") : goBtn("記帳", a, sym)));   // 定期定額也要有記帳按鈕（Tony 12/07）
       } else if (sym!=="4545" && e<shift(t,-1) && e>=shift(t,-14) && e>=TD_START && !bought(shift(e,lo), shift(e,4))){
         const days = Math.round((Date.parse(t)-Date.parse(e))/864e5);
-        mRows.push(row("✏️", `${e.slice(5).replace("-","/")} 的 ${sym} 定期定額`, `${acctName(a)}・過了 ${days} 天還沒有紀錄`, goBtn("補登", a, sym), "wn"));
+        mRows.push(row("✏️", `${e.slice(5).replace("-","/")} 的 ${sym} 定期定額`, `過了 ${days} 天還沒有紀錄`, goBtn("補登", a, sym), "wn"));
       }
     }); });
   }));
@@ -3893,15 +3893,16 @@ function homeToday(o){
     const end = ev.pay || ev.ex; if (end < shift(t,-7) || ev.ex > shift(t,120)) return;   // 發放（生效）後留 7 天；120 天內的才列
     const tag = ev.tent ? `（${ev.tent}）` : "";
     const perTx = !ev.per ? "" : ev.kind==="split" ? ev.per : ev.per==="未公告" ? "每股金額未公告" : "每股 "+ev.per;
-    const sub = [acctName(ev.acct)||nm0(ev.from), perTx, ev.est && (ev.kind==="split" ? "分割後約 " : "估 ")+ev.est].filter(Boolean).join("・");
+    // 12/08 Tony：不寫證券戶名稱（國泰複委託、富邦證券…），只留每股金額和估計
+    const sub = [perTx, ev.est && (ev.kind==="split" ? "分割後約 " : "估 ")+ev.est].filter(Boolean).join("・");
     const lab = ev.kind==="split" ? "分割生效" : ev.kind==="stock" ? "除權" : "除息";
     const day = d => d===t ? "今天" : md(d);
     if (ev.vote) dRowsX.push(row("🗳️", `${ev.sym} ${day(ev.ex)} 受益人會議表決分割`, sub, null, "wn"));
     else if (ev.pay && ev.pay<=t){
       const got = allTrades.some(x=>x.symbol===ev.sym && (x.type==="div"||x.type==="sdiv") && x.date>=ev.ex);
-      dTodo.push(row("💰", `${ev.sym} ${day(ev.pay)} 發放`, sub+(got?"":"・入帳後記一筆"), got ? hEl("span", "td-ok", "✓ 已登錄") : (ev.acct ? (b=>{ b.addEventListener("click", ()=>setType(ev.kind==="stock"?"sdiv":"div")); return b; })(goBtn("記帳", ev.acct, ev.sym)) : null), got?"":"wn"));
+      dTodo.push(row("💰", `${ev.sym} ${day(ev.pay)} 發放`, [sub, got?"":"入帳後記一筆"].filter(Boolean).join("・"), got ? hEl("span", "td-ok", "✓ 已登錄") : (ev.acct ? (b=>{ b.addEventListener("click", ()=>setType(ev.kind==="stock"?"sdiv":"div")); return b; })(goBtn("記帳", ev.acct, ev.sym)) : null), got?"":"wn"));
     } else if (ev.ex>=t) dRowsX.push(row("🗓️", `${ev.sym} ${day(ev.ex)} ${lab}${tag}`+(ev.pay?`・${md(ev.pay)} 發放`:""), sub, null, ev.tent?"wn":""));
-    else if (ev.pay) dRowsX.push(row("🗓️", `${ev.sym} ${md(ev.pay)} 發放${tag}`, `${md(ev.ex)} 已${lab}・`+sub, null));
+    else if (ev.pay) dRowsX.push(row("🗓️", `${ev.sym} ${md(ev.pay)} 發放${tag}`, `${md(ev.ex)} 已${lab}`+(sub?"・"+sub:""), null));
     else dRowsX.push(row("🗓️", `${ev.sym} ${md(ev.ex)} 已${lab}`, sub, null));
   });
   sec("除權息・發放了記得記帳", dTodo); sec("即將除權息／發放", dRowsX, true);
