@@ -191,7 +191,7 @@
     const x = box.querySelector("[data-x]"); if (x) x.onclick = () => box.remove();
     f.onsubmit = e => { e.preventDefault(); const v = inp.value.trim(); if (!v) return;
       // 設定碼 hq:網址代號:存取碼（12/08）；只打存取碼也照舊可以
-      const m = v.match(/^hq:([A-Za-z0-9_-]{20,}):(.+)$/);
+      const m = v.match(/hq:([A-Za-z0-9_-]{20,}):([A-Za-z0-9_-]+)/);   // 整份檔案一起貼也認得出來
       if (m){ API = "https://script.google.com/macros/s/" + m[1] + "/exec"; ls.set(LS_API, API); KEY = m[2]; } else KEY = v;
       ls.set(LS_KEY, KEY); lastAt = ""; box.remove(); pull().then(flush); };
     document.body.appendChild(box); setTimeout(() => inp.focus(), 50);
