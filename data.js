@@ -111,7 +111,7 @@
       queue = queue.slice(batch.length); ls.set(LS_QUEUE, JSON.stringify(queue));
       retryMs = 3000; badge();
     } catch(e){
-      badge("有 " + queue.length + " 筆還沒存到雲端，自動重試中");
+      badge("有 " + queue.length + " 筆還沒存到雲端・點這裡可貼設定碼", true);   // 12/08 換網址時這個也要能點
       setTimeout(flush, retryMs); retryMs = Math.min(retryMs * 2, 60000);
     } finally {
       flushing = false;
