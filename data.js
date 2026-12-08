@@ -149,11 +149,11 @@
     }
   };
 
-  // 個股歷史收盤（「價格歷史」工作表，交易頁點「走勢」才讀這一檔；舊版 Apps Script 沒有這功能就回空的）
+  // 個股歷史收盤（「價格歷史」工作表，交易頁點「走勢」才讀這一檔）；連不上或存取碼錯會丟錯
   window.hqHist = async sym => {
     if (!KEY) return {};
-    try { const r = await fetch(API + "?key=" + encodeURIComponent(KEY) + "&hist=" + encodeURIComponent(sym) + "&t=" + Date.now(), {cache:"no-store"}); const j = await r.json(); return (j && j.ok && j.hist) || {}; }
-    catch(e){ return {}; }
+    try { const r = await fetch(API + "?key=" + encodeURIComponent(KEY) + "&hist=" + encodeURIComponent(sym) + "&t=" + Date.now(), {cache:"no-store"}); const j = await r.json(); if (!j || !j.ok) throw new Error((j && j.error) || "hist_failed"); return j.hist || {}; }
+    catch(e){ throw e; }   // 12/08：讀不到要丟錯，不要回空的（不然年化會當成「缺期初股價」存進去）
   };
 
   window.claude = {

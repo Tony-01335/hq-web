@@ -1853,8 +1853,9 @@ async function saveXirr(){
   if (Date.now()-xirrLast < 60e3 || xirrBusy || !db || !xirrDocReady || !hdbReady || !allTrades.length || !prices.length) return;
   xirrBusy = true; xirrLast = Date.now();
   try{
-    if (fxHist===null && window.hqHist){ try{ fxHist = await window.hqHist("USDTWD") || {}; }catch(e){ fxHist = {}; } }
-    for (const sym of [...new Set(allTrades.filter(isOpening).map(t=>t.symbol))]) if (!(sym in histCache) && window.hqHist){ try{ histCache[sym] = await window.hqHist(sym) || {}; }catch(e){ histCache[sym] = {}; } }
+    // 12/08：歷史收盤讀不到（例如連不上資料）就整次不算不存，下次再試，避免把「缺期初股價」寫進給顧問的年化
+    if (fxHist===null && window.hqHist) fxHist = await window.hqHist("USDTWD") || {};
+    for (const sym of [...new Set(allTrades.filter(isOpening).map(t=>t.symbol))]) if (!(sym in histCache) && window.hqHist) histCache[sym] = await window.hqHist(sym) || {};
     const r1 = v => v==null ? null : Math.round(v*10000)/100;   // 存成百分比、兩位小數
     const accounts = {};
     tradeAccts().forEach(a=>{ const L = allTrades.filter(t=>acctOf(t)===a.id); if (!L.length) return; const x = xirrOf(L, acctStockMV(a.id));
@@ -2685,7 +2686,7 @@ function trProbe(pt){
 }
 function renderTradeTrend(){
   const hs = filterSym;
-  if (!(hs in trHist) && window.hqHist){ trHist[hs] = null; window.hqHist(hs).then(h=>{ trHist[hs] = h || {}; if (trView==="trend" && filterSym===hs && Object.keys(trHist[hs]).length) renderTradeTrend(); }).catch(()=>{ trHist[hs] = {}; }); }
+  if (!(hs in trHist) && window.hqHist){ trHist[hs] = null; window.hqHist(hs).then(h=>{ trHist[hs] = h || {}; if (trView==="trend" && filterSym===hs && Object.keys(trHist[hs]).length) renderTradeTrend(); }).catch(()=>{ delete trHist[hs]; }); }
   trS = trBuild(filterSym);
   const s = $("trSvg"); if (!trS || trS.pts.length<2){ s.innerHTML=""; $("trProbe").textContent="這一檔的交易或收盤價還不夠畫走勢。"; return; }
   if (!trSel || !trS.pts.some(p=>p.d===trSel.d)) trSel = null; else trSel = trS.pts.find(p=>p.d===trSel.d);
