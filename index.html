@@ -1750,11 +1750,30 @@ $("form").addEventListener("submit", async e=>{
   try{
     if (editingId){ const old = trades.find(t=>t.id===editingId); rec.src = old?.src || rec.src; await db.collection("trades").doc(editingId).set(rec); say(`已更新 ${rec.symbol} ${TYPE_NAME[rec.type]}。`); }
     else { await db.collection("trades").add(rec); say(`已存 ${rec.date} ${rec.symbol} ${TYPE_NAME[rec.type]}。`); }
+    syncHoldings(rec.account);
     const keepSym = rec.symbol; resetForm(); newSym=false; $("f-sym").value = keepSym; filterSym=keepSym; syncSym(); ratioHint();
   }catch(err){
     say(err?.code==="invalid_argument" ? "你目前沒有寫入權限，這筆沒有存。" : "存檔失敗（"+(err?.code||"未知錯誤")+"），請再按一次儲存。", true);
   }finally{ $("submitBtn").disabled=false; }
 });
+
+// 存／改／刪一筆交易後，立刻重算該帳戶的 db_holdings（給各顧問讀；早上 06:30 的自動版之後登錄的成交才不會要等到隔天）。
+// 格式同 Apps Script nwHoldingsWrite_，另加 lastTradeAt（最後一筆成交登錄時間）。收盤價用 db_prices 最新一筆（Tony 12/08）
+async function syncHoldings(a){
+  try{
+    const ac = acctById(a); if (!db || !ac) return;
+    const r2 = v => Math.round(v*100)/100, H = holdings(allTrades.filter(t=>acctOf(t)===a)), rows = [];
+    let tc=0, tm=0, full=true;
+    Object.keys(H).sort().forEach(k=>{ const x=H[k]; if (!(x.shares>1e-9)) return;
+      const lc = lastClose(k), p = lc ? lc.close : null, sh = Math.round(x.shares*1e5)/1e5;
+      const o = {symbol:k, shares:sh, cost:r2(x.cost), avgCost:r2(x.cost/x.shares), close:p};
+      if (p!=null){ const mv=x.shares*p; o.marketValue=r2(mv); o.unrealized=r2(mv-x.cost); o.unrealizedPct = x.cost>0 ? r2((mv-x.cost)/x.cost*100) : null; tm+=mv; } else full=false;
+      tc+=x.cost; rows.push(o); });
+    const tot = {cost:r2(tc)}; if (full){ tot.marketValue=r2(tm); tot.unrealized=r2(tm-tc); tot.unrealizedPct = tc>0 ? r2((tm-tc)/tc*100) : null; }
+    const lastT = allTrades.filter(t=>acctOf(t)===a).map(t=>t.updatedAt||"").sort().pop() || null, now = new Date().toISOString();
+    await db.collection("holdings").doc(a).set({account:a, owner:ac.owner, currency:ac.currency||"TWD", asOf:today(), method:"FIFO（成本含手續費、不扣股息）", holdings:rows, total:tot, lastTradeAt:lastT, updatedAt:now, src:"app"});
+  }catch(e){ console.error(e); }
+}
 
 // Chronological replay. Same-day order: corporate actions (split/merge) first, then trades.
 const ORDER = {split:0, merge:0, sdiv:1, buy:2, sell:3, div:4};
@@ -1861,7 +1880,7 @@ async function act(a,t){
     }
     if (a==="del"){ pendingDelete=t.id; render(); return; }
     if (a==="del-no"){ pendingDelete=null; render(); return; }
-    if (a==="del-yes"){ pendingDelete=null; await ref.delete(); say(`已刪除 ${t.date} ${t.symbol} ${TYPE_NAME[t.type]||""}。`); if(editingId===t.id) resetForm(); return; }
+    if (a==="del-yes"){ pendingDelete=null; await ref.delete(); syncHoldings(acctOf(t)); say(`已刪除 ${t.date} ${t.symbol} ${TYPE_NAME[t.type]||""}。`); if(editingId===t.id) resetForm(); return; }
     if (a==="ok"){ await ref.update({check:false, note:(t.note||"").replace(/^待確認：?/,"已確認：")}); return; }
   }catch(err){ say("操作失敗（"+(err?.code||"未知錯誤")+"）。", true); }
 }
