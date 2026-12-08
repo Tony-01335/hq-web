@@ -294,7 +294,10 @@ input:focus-visible,button:focus-visible,select:focus-visible{outline:2px solid 
 /* 到買賣點的個股：黃字閃爍（Tony 2026-12-03） */
 .hrow .sym.hot{animation:hotBlink 1s ease-in-out infinite;text-shadow:0 0 6px color-mix(in srgb,var(--warn) 60%,transparent)}
 @keyframes hotBlink{0%,100%{opacity:1}50%{opacity:.25}}
-@media (prefers-reduced-motion:reduce){.hrow .sym.hot{animation:none}}
+/* 12/08 燈號三級：定期定額 黃不閃；買賣單 黃閃＋光暈；價格已到 紅閃＋光暈 */
+.hrow .sym.dca,#bToday .sym.dca{color:var(--warn)}
+.hrow .sym.hit,#bToday .sym.hit{color:var(--buy);animation:hotBlink 1s ease-in-out infinite;text-shadow:0 0 7px color-mix(in srgb,var(--buy) 70%,transparent)}
+@media (prefers-reduced-motion:reduce){.hrow .sym.hot,.hrow .sym.hit{animation:none}}
 #bList .hrow{padding:6px 2px;line-height:1.3}
 .hrow .sym.nm{white-space:normal;font-size:.8rem;line-height:1.25;word-break:break-word;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 /* ---- 看板 ---- */
@@ -2404,7 +2407,12 @@ function renderBoard(){
     // 黃字只代表「要動作」：距買點／賣點在門檻內（已排除停買、停賣、防倒掛）或該做再平衡。停買／停賣閥門只在卡片上標示，不亮黃字。
     // 黃字 = 顧問對話「今買賣」當天列出的買單／賣單（orders 集合）
     const od = orderFor(r.s);
-    if (od.length){ sb.classList.add("hot"); sb.title="今買賣有單"; hotSyms.add(r.s);
+    if (od.length){
+      // 燈號（Tony 12/08）：定期定額＝黃字不閃；買賣單＝黃字閃＋光暈；買單現價 ≤ 單價、賣單現價 ≥ 單價＝紅字閃＋光暈。同一檔有多張單取最高的
+      const cur = r.lc?.close, lvOf = o => { const dca = /定期定額/.test((o.condition||"")+(o.type||"")), p = parseFloat(String(o.price??"").replace(/,/g,""));
+        if (dca) return 1; if (cur!=null && p>0 && (o.side==="買" ? cur<=p : cur>=p)) return 3; return 2; };
+      const lvl = Math.max(...od.map(lvOf)), cls = ["","dca","hot","hit"][lvl];
+      sb.classList.add(cls); sb.title = lvl===3 ? "今買賣有單，價格已到" : lvl===1 ? "今天定期定額" : "今買賣有單"; hotSyms.set(r.s, cls);
       let lv = card.querySelector(".lv"); if (!lv){ lv=document.createElement("div"); lv.className="lv"; card.appendChild(lv); }
       od.slice().reverse().forEach(o=>{ const d=document.createElement("div"); d.className="near"; const a=document.createElement("span"); a.className="hot"; a.textContent=`今買賣・${o.side}${o.type?"（"+o.type+"）":""}${o.condition?" "+o.condition:""}`; const b=document.createElement("span"); b.className="num"; b.textContent=[o.price!=null?fmtPx(r.s, o.price):"", o.qty||"", o.amount!=null?fmt(o.amount,usd?2:0):""].filter(Boolean).join("・"); d.append(a,b); lv.prepend(d); });
     }
@@ -2427,7 +2435,7 @@ function renderBoard(){
   renderPxGrid([...held, ...extra]);
 }
 const openRows = new Set();
-const hotSyms = new Set();
+const hotSyms = new Map();   // 代號 → dca／hot／hit（燈號，見 renderBoard）
 const STOCK_NAMES = {VT:"Vanguard Total World",GOOGL:"Alphabet",TSLA:"Tesla",NVDA:"NVIDIA",AAPL:"Apple",KO:"Coca-Cola",SPCX:"SpaceX",ANT:"Anthropic",AMZN:"Amazon",META:"Meta",MSFT:"Microsoft",TSM:"TSMC ADR",IONQ:"IonQ",OKLO:"Oklo",ONDS:"Ondas",VST:"Vistra",
   "0050":"元大台灣50","0056":"元大高股息","006208":"富邦台50","00646":"元大S&P500","00685L":"群益臺灣加權正2","00713":"元大台灣高息低波","00735":"國泰臺韓科技","00757":"統一FANG+","00830":"國泰費城半導體","00878":"國泰永續高股息","00919":"群益台灣精選高息","00924":"復華S&P500成長","00981A":"主動統一台股增長",
   "1519":"華城","1522":"堤維西","2303":"聯電","2308":"台達電","2317":"鴻海","2327":"國巨","2330":"台積電","2337":"旺宏","2454":"聯發科","2486":"一詮","2834":"臺企銀","3481":"群創","3491":"昇達科","4545":"銘鈺","5381":"合正","6182":"合晶","6239":"力成","6414":"樺漢","6669":"緯穎","7769":"鴻勁"};
@@ -2590,7 +2598,7 @@ function renderToday(rows, usd){
     const od = orderFor(r.s), det=document.createElement("div"); det.className="hdet"; det.hidden=!(od.length && openRows.has(r.s));
     if (od.length){ det.appendChild(orderCard(od, usd, r.s)); row.setAttribute("aria-expanded", openRows.has(r.s)); } else row.style.cursor="default";
     row.addEventListener("click",()=>{ if (!od.length) return; const o=det.hidden; det.hidden=!o; row.setAttribute("aria-expanded",o); o?openRows.add(r.s):openRows.delete(r.s); });
-    const c1=document.createElement("span"); const a=document.createElement("b"); a.className="sym"+(showNames?" nm":"")+(hotSyms.has(r.s)?" hot":""); a.textContent=symLabel(r.s); if (hotSyms.has(r.s)) a.title="接近買賣點／警示點";
+    const c1=document.createElement("span"); const a=document.createElement("b"); a.className="sym"+(showNames?" nm":"")+(hotSyms.has(r.s)?" "+hotSyms.get(r.s):""); a.textContent=symLabel(r.s); if (hotSyms.has(r.s)) a.title = hotSyms.get(r.s)==="hit" ? "今買賣有單，價格已到" : hotSyms.get(r.s)==="dca" ? "今天定期定額" : "今買賣有單";
     const a2=document.createElement("small"); a2.textContent=fmtSh(r.h.shares)+" 股"; c1.append(a,a2);
     const c2=document.createElement("span"); const b=document.createElement("b"); b.className=sg(d??0);
     b.textContent=(d>0?"▲ ":d<0?"▼ ":"")+fmtPx(r.s, r.lc.close);
