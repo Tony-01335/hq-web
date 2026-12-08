@@ -2608,8 +2608,7 @@ function renderToday(rows, usd){
     const b2=document.createElement("small"); b2.className=sg(d??0);
     b2.textContent = d!=null ? `${d>=0?"+":""}${fmt(d,2)}　${pctS(d/pv,1)}` : "缺前收"; c2.append(b,b2);
     // 漲跌到或接近 ±10%（≥9.5%）：現價和漲跌% 亮燈，台股漲跌停、美股大漲大跌都看得到（Tony 2026-12-03）
-    if (d!=null && pv>0 && Math.abs(d/pv)>=0.095){ b.classList.add("lim"); b2.textContent=""; b2.classList.add("limw");
-      [`${d>=0?"+":""}${fmt(d,2)}`, pctS(d/pv,1)].forEach(t=>{ const i=document.createElement("i"); i.className="lim "+sg(d); i.textContent=t; b2.appendChild(i); }); }
+    if (d!=null && pv>0 && Math.abs(d/pv)>=0.095) b.classList.add("lim");   // 只有現價有底色；漲跌、漲跌幅照一般文字（Tony 12/08）
     const c3=document.createElement("span"); const c=document.createElement("b"); c.className=sg(pl??0);
     c.textContent = pl!=null ? (pl>0?"+":"")+money(pl,usd) : "—"; c3.append(c);
     row.append(c1,c2,c3); box.append(row, det);
