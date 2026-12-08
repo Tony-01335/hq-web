@@ -572,7 +572,12 @@ input:focus-visible,button:focus-visible,select:focus-visible{outline:2px solid 
 #pg-board .hrow b{font-size:.92rem}
 #pg-board .hrow small{font-size:.76rem}
 
-/* ---- 持股明細 ⇄ 今日損益 左右滑 ---- */
+/* ---- 持股明細 ⇄ 今日損益：按鈕切換（12/08 起不再左右滑） ---- */
+#bPager{display:block;overflow:visible}
+#bPager > .pane[hidden]{display:none}
+.bseg{display:flex;gap:14px;margin-left:2px}
+.bseg button{appearance:none;background:none;border:0;border-bottom:2px solid transparent;padding:2px 0;font:inherit;font-weight:800;color:var(--muted);cursor:pointer;white-space:nowrap}
+.bseg button[aria-pressed="true"]{color:var(--fg);border-color:var(--fg)}
 .pager{display:flex;gap:28px;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;align-items:flex-start;overscroll-behavior-x:contain}
 .pager::-webkit-scrollbar{display:none}
 .pane{flex:0 0 100%;min-width:0;scroll-snap-align:start;scroll-snap-stop:always}
@@ -1319,8 +1324,8 @@ body{-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
       <h3 class="sh" id="bDistT"><svg class="hic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.5h12M4 12h16M4 17.5h8"/></svg><span id="bDistName">市值分佈</span><span class="cchip" data-cur></span><button type="button" class="collapse" id="bDistTog" aria-expanded="true" aria-label="收合市值分佈"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 13.5l4-4 4 4"/></svg></button></h3>
       <div class="dist" id="bDist"></div>
     </section>
-    <section class="panel" aria-labelledby="bListT">
-      <h3 class="sh" id="bListT"><svg class="hic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M8 9.5h8M8 12h8M8 14.5h5"/></svg><span id="bListName">持股明細</span><span id="bListDate" class="ldate" hidden></span><span class="cchip" data-cur></span><span class="pdots" id="bDots"><button type="button" aria-label="持股明細" aria-current="true"></button><button type="button" aria-label="今日損益"></button></span></h3>
+    <section class="panel" id="bListP" aria-labelledby="bListT">
+      <h3 class="sh" id="bListT"><svg class="hic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M8 9.5h8M8 12h8M8 14.5h5"/></svg><span class="bseg" id="bSeg" role="group" aria-label="持股明細或今日損益"><button type="button" data-v="0" aria-pressed="true">持股明細</button><button type="button" data-v="1" aria-pressed="false">今日損益</button></span><span id="bListDate" class="ldate" hidden></span><span class="cchip" data-cur></span></h3>
       <div class="pager" id="bPager">
         <div class="pane" aria-label="持股明細">
           <div class="hrow hhead"><span><button type="button" class="nmtog" id="nmTog" aria-label="切換代號或名稱"><span id="nmLab">代號</span> <i aria-hidden="true">⇆</i></button> 股數 / 權重</span><span><button type="button" class="nmtog" id="mvTog" aria-label="切換市值或成本"><span id="mvLab">市值 / 成本</span> <i aria-hidden="true">⇆</i></button></span><span><button type="button" class="nmtog" id="plTog" aria-label="切換未實現或總報酬"><span id="plLab">未實現 / 報酬</span> <i aria-hidden="true">⇆</i></button></span></div>
@@ -2284,13 +2289,13 @@ function renderBoardAccts(){
     b.addEventListener("pointerdown",e=>tabPressStart(e,b));
     nav.appendChild(b); });
 }
-// 在持股市值框或市值分佈框左右滑：切到上一個／下一個證券戶（順序同上方帳戶圖示）
+// 在持股市值框、市值分佈框或持股明細／今日損益框左右滑（12/08 加上明細框）：切到上一個／下一個證券戶（順序同上方帳戶圖示）
 // 翻頁感：兩張卡片跟著手指橫移，放開後整張滑出、下一個帳戶從另一側滑入；不到門檻就彈回（與總覽頁同參數，Tony 2026-12-03）
 (function(){
   const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const cards = ()=>["bHeroP","bDistP"].map(id=>$(id)).filter(c=>c && !c.hidden);
+  const cards = ()=>["bHeroP","bDistP","bListP"].map(id=>$(id)).filter(c=>c && !c.hidden);
   const setAll = (tr, tf, op)=>cards().forEach(c=>{ c.style.transition=tr; c.style.transform=tf; c.style.opacity=op; });
-  ["bHeroP","bDistP"].forEach(id=>{
+  ["bHeroP","bDistP","bListP"].forEach(id=>{
   const el=$(id); if(!el) return; let x0=null, y0=0, dir=0;
   el.addEventListener("touchstart",e=>{ const t=e.touches[0]; x0=t.clientX; y0=t.clientY; dir=0; setAll("none","",""); },{passive:true});
   el.addEventListener("touchmove",e=>{ if (x0==null) return; const t=e.touches[0], dx=t.clientX-x0, dy=t.clientY-y0;
@@ -2558,7 +2563,7 @@ $("backToday").addEventListener("click", ()=>{
   }
   bAcct = acct; try{ localStorage.setItem("board-acct", acct); }catch(e){}
   showPage("board"); document.body.scrollTo({top:0});
-  requestAnimationFrame(()=>{ const pg=$("bPager"); pg.scrollTo({left:0}); pg.closest("section")?.scrollIntoView({block:"start"}); });
+  requestAnimationFrame(()=>{ setBView(0); $("bListP")?.scrollIntoView({block:"start"}); });
 });
 function renderToday(rows, usd){
   const box=$("bToday"), sumB=$("bTodaySum"); box.textContent=""; sumB.textContent="";
@@ -2570,7 +2575,7 @@ function renderToday(rows, usd){
   const shTot=list.reduce((x,o)=>x+o.r.h.shares,0);
   const g=document.createElement("div"); g.className="tdg";
   const k1=document.createElement("div"); k1.className="tdc1";
-  const ld=$("bListDate"); ld.textContent=day ? day.slice(5).replace("-","/")+(day<today()?" 收盤":"") : ""; ld.hidden = !day || $("bListName").textContent!=="今日損益";
+  const ld=$("bListDate"); ld.textContent=day ? day.slice(5).replace("-","/")+(day<today()?" 收盤":"") : ""; ld.hidden = !day || bView!==1;
   const kd=document.createElement("b"); kd.textContent="持有 "+list.length+" 檔";
   const ks=document.createElement("small"); ks.textContent="共 "+fmtSh(shTot)+" 股"; k1.append(kd,ks);
   const k2=document.createElement("div"); k2.className="tdc2";
@@ -2600,13 +2605,16 @@ function renderToday(rows, usd){
   });
   if (!list.length) box.innerHTML='<div class="empty">還沒有今日報價。</div>';
 }
-(function(){
-  const pg=$("bPager"), dots=[...document.querySelectorAll("#bDots button")];
-  const names=["持股明細","今日損益"];
-  const sync=()=>{ const i=Math.round(pg.scrollLeft/Math.max(pg.clientWidth,1)); dots.forEach((d,j)=>d.setAttribute("aria-current", j===i)); $("bListName").textContent=names[i]||names[0]; $("bListDate").hidden = i!==1 || !$("bListDate").textContent; };
-  pg.addEventListener("scroll", ()=>requestAnimationFrame(sync), {passive:true});
-  dots.forEach((d,i)=>d.addEventListener("click", ()=>pg.scrollTo({left:i*(pg.clientWidth+28), behavior:"smooth"})));
-})();
+// 持股明細 ⇄ 今日損益 改成按鈕切換；左右滑留給切換證券戶（Tony 12/08）
+let bView = 0;
+function setBView(i){
+  bView = i;
+  document.querySelectorAll("#bPager > .pane").forEach((p,j)=>p.hidden = j!==i);
+  document.querySelectorAll("#bSeg button").forEach((b,j)=>b.setAttribute("aria-pressed", j===i));
+  const ld=$("bListDate"); ld.hidden = i!==1 || !ld.textContent;
+}
+document.querySelectorAll("#bSeg button").forEach(b=>b.addEventListener("click", ()=>setBView(+b.dataset.v)));
+setBView(0);
 function renderDist(priced, totMV, rr, usd, unreal){
   const P=$("bDistP"), box=$("bDist"); box.textContent="";
   $("bDistName").textContent = (usd ? "美股" : "台股") + "市值分佈";
