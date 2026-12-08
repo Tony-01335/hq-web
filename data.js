@@ -13,6 +13,9 @@
   let KEY = ls.get(LS_KEY) || "";
   let data = {};            // col -> {id: obj}
   let quotes = [], pulledAt = 0, pulling = null;
+  // 12/08 增量讀取：平常只要「上次之後有改過」的列（C 欄更新時間）＋每張表的 id 清單（抓刪除）；開 APP 第一次、每 30 分鐘、或伺服器還是舊版時讀全部
+  let lastAt = "", lastFull = 0;
+  const FULL_MS = 30 * 60000;
   let queue = [];           // ops not yet confirmed by the server
   try { queue = JSON.parse(ls.get(LS_QUEUE) || "[]") || []; } catch(e){ queue = []; }
   const colL = {}, docL = {};
@@ -56,11 +59,23 @@
     if (pulling) return pulling;
     pulling = (async () => {
       try {
-        const r = await fetch(API + "?key=" + encodeURIComponent(KEY) + "&t=" + Date.now(), {cache:"no-store"});
+        const full = !lastAt || Date.now() - lastFull > FULL_MS;
+        // 往前多抓 10 分鐘，避免伺服器與手機時間差、或同一分鐘內寫入漏掉
+        const since = full ? "" : new Date(Date.parse(lastAt) - 10 * 60000).toISOString();
+        const r = await fetch(API + "?key=" + encodeURIComponent(KEY) + (since ? "&since=" + encodeURIComponent(since) : "") + "&t=" + Date.now(), {cache:"no-store"});
         const j = await r.json();
         if (!j.ok){ if (j.error === "bad_key"){ KEY = ""; ls.del(LS_KEY); askKey("存取碼不對，請再輸入一次"); } return; }
-        data = {};
-        Object.keys(j.collections || {}).forEach(c => { const m = data[c] = {}; (j.collections[c] || []).forEach(o => { const id = String(o.id); const d = Object.assign({}, o); delete d.id; m[id] = d; }); });
+        const toDoc = o => { const d = Object.assign({}, o); delete d.id; return d; };
+        if (j.inc){
+          // 增量：改過的列覆蓋；id 清單裡沒有的就是被刪掉了
+          Object.keys(j.ids || {}).forEach(c => { const m = colOf(c), keep = new Set((j.ids[c] || []).map(String)); Object.keys(m).forEach(id => { if (!keep.has(id)) delete m[id]; }); });
+          Object.keys(j.collections || {}).forEach(c => { const m = colOf(c); (j.collections[c] || []).forEach(o => { m[String(o.id)] = toDoc(o); }); });
+        } else {
+          data = {};
+          Object.keys(j.collections || {}).forEach(c => { const m = data[c] = {}; (j.collections[c] || []).forEach(o => { m[String(o.id)] = toDoc(o); }); });
+          lastFull = Date.now();
+        }
+        lastAt = j.at || new Date().toISOString();
         quotes = j.quotes || [];
         pulledAt = Date.now();
         ls.set(LS_CACHE, JSON.stringify({collections:data, quotes, at:j.at}));
