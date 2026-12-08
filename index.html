@@ -815,6 +815,35 @@ section:has(> #hold){display:none!important}
 .trow small.limw{display:flex;justify-content:flex-end;gap:4px;margin-top:2px}
 .trow small.limw i.lim{font-style:normal;margin-left:0}
 .trow .lim.up{background:var(--buy)} .trow .lim.down{background:var(--sell)}
+
+/* 年化報酬 XIRR（Tony 12/08） */
+.rbadge .xr{display:block;font-size:.72rem;font-weight:600;color:var(--muted);margin-top:2px;white-space:nowrap}
+.rbadge .xr i{font-style:normal;font-family:var(--font-num)}
+/* 對帳：顧問讀的持股彙總表 vs 交易紀錄（Tony 12/08） */
+#bRecon{margin:0 0 10px;padding:10px 12px;border-radius:12px;background:var(--warn-bg);border:1px solid var(--warn);font-size:.85rem;color:var(--fg)}
+#bRecon b{color:var(--warn)}
+#bRecon ul{margin:6px 0 8px;padding-left:1.2em}
+#bRecon li{font-family:var(--font-num)}
+#bRecon button{padding:6px 14px;border-radius:999px;border:0;background:var(--warn);color:#fff;font-weight:700;font-size:.85rem}
+#bAccts button.rc{position:relative}
+#bAccts button.rc::after{content:"";position:absolute;top:2px;right:2px;width:9px;height:9px;border-radius:50%;background:var(--warn);box-shadow:0 0 0 2px var(--bg)}
+
+/* 股息年度總表（Tony 12/08） */
+.bseg{gap:12px}
+.dvy{display:flex;gap:6px;flex-wrap:wrap;margin:4px 0 8px}
+.dvy button{padding:4px 12px;border:1px solid var(--line);border-radius:999px;background:none;color:var(--muted);font-size:.8rem}
+.dvy button[aria-pressed=true]{background:var(--fg);border-color:var(--fg);color:var(--panel)}
+.dvsum{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:.8rem;color:var(--muted)}
+.dvsum span{flex:1;min-width:0}
+.dvsum b{font-family:var(--font-num);font-size:1.25rem;color:var(--fg);white-space:nowrap}
+.dvfig{position:relative;height:170px;margin:6px 0 4px}
+.dvfig svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.dvfig svg text{font-size:10.5px;fill:var(--muted)}
+#dvList .dvr{display:grid;grid-template-columns:12px 1fr auto;gap:8px;align-items:center;padding:7px 2px;border-top:1px solid var(--line);font-size:.9rem}
+#dvList .dvr i{width:10px;height:10px;border-radius:3px;display:block}
+#dvList .dvr small{display:block;color:var(--muted);font-size:.72rem}
+#dvList .dvr b{font-family:var(--font-num)}
+#dvList .empty{padding:16px 0;color:var(--muted);text-align:center;font-size:.85rem}
 </style>
 <style id="theme-v2">
 /* ==== 新版視覺「紙與墨」(2026-12)：暖色紙面、墨色介面；顏色只留給漲跌、提醒與分類 ==== */
@@ -1324,6 +1353,7 @@ body{-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
 <div class="page" id="pg-board" hidden>
     <nav class="accts bt6" id="bAccts" aria-label="股票帳戶"></nav>
     <h2 id="bTitle" class="btitle">股票</h2>
+    <div class="recon" id="bRecon" hidden></div>
     <section class="panel" id="bHeroP">
       <span class="status" id="bAsOf" hidden></span>
       <div id="bHero"></div>
@@ -1338,7 +1368,7 @@ body{-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
       <div class="dist" id="bDist"></div>
     </section>
     <section class="panel" id="bListP" aria-labelledby="bListT">
-      <h3 class="sh" id="bListT"><svg class="hic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M8 9.5h8M8 12h8M8 14.5h5"/></svg><span class="bseg" id="bSeg" role="group" aria-label="持股明細或今日損益"><button type="button" data-v="0" aria-pressed="true">持股明細</button><button type="button" data-v="1" aria-pressed="false">今日損益</button></span><span id="bListDate" class="ldate" hidden></span><span class="cchip" data-cur></span></h3>
+      <h3 class="sh" id="bListT"><svg class="hic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M8 9.5h8M8 12h8M8 14.5h5"/></svg><span class="bseg" id="bSeg" role="group" aria-label="持股明細、今日損益或股息"><button type="button" data-v="0" aria-pressed="true">持股明細</button><button type="button" data-v="1" aria-pressed="false">今日損益</button><button type="button" data-v="2" aria-pressed="false">股息</button></span><span id="bListDate" class="ldate" hidden></span><span class="cchip" data-cur></span></h3>
       <div class="pager" id="bPager">
         <div class="pane" aria-label="持股明細">
           <div class="hrow hhead"><span><button type="button" class="nmtog" id="nmTog" aria-label="切換代號或名稱"><span id="nmLab">代號</span> <i aria-hidden="true">⇆</i></button> 股數 / 權重</span><span><button type="button" class="nmtog" id="mvTog" aria-label="切換市值或成本"><span id="mvLab">市值 / 成本</span> <i aria-hidden="true">⇆</i></button></span><span><button type="button" class="nmtog" id="plTog" aria-label="切換未實現或總報酬"><span id="plLab">未實現 / 報酬</span> <i aria-hidden="true">⇆</i></button></span></div>
@@ -1348,6 +1378,12 @@ body{-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
           <div class="tday" id="bTodaySum"></div>
           <div class="hrow hhead"><span>股票 / 股數</span><span>現價 / 漲跌</span><span>今日損益</span></div>
           <div id="bToday"></div>
+        </div>
+        <div class="pane" aria-label="股息">
+          <div class="dvy" id="dvYears" role="group" aria-label="年份"></div>
+          <div class="dvsum" id="dvSum"></div>
+          <div class="dvfig"><svg id="dvSvg"></svg></div>
+          <div id="dvList"></div>
         </div>
       </div>
     </section>
@@ -1762,6 +1798,42 @@ $("form").addEventListener("submit", async e=>{
 
 // 存／改／刪一筆交易後，立刻重算該帳戶的 db_holdings（給各顧問讀；早上 06:30 的自動版之後登錄的成交才不會要等到隔天）。
 // 格式同 Apps Script nwHoldingsWrite_，另加 lastTradeAt（最後一筆成交登錄時間）。收盤價用 db_prices 最新一筆（Tony 12/08）
+// ---------- 真實年化報酬 XIRR（Tony 12/08）：用實際現金流（買進付出、賣出收入、股息入帳）＋今天市值，算「錢實際放了多久、年化賺多少」 ----------
+// 未滿 1 年不年化（短期年化會誇大，例如 3 週 +20% 會變成幾百 %），改顯示「未滿 1 年」
+function xirr(cf){
+  cf = cf.filter(c=>c.v && isFinite(c.v)).sort((a,b)=>a.d.localeCompare(b.d));
+  if (cf.length<2 || !cf.some(c=>c.v<0) || !cf.some(c=>c.v>0)) return null;
+  const t0=Date.parse(cf[0].d), ys=cf.map(c=>(Date.parse(c.d)-t0)/31557600000);
+  const f=r=>cf.reduce((a,c,i)=>a+c.v/Math.pow(1+r,ys[i]),0);
+  let lo=-0.9999, hi=10, flo=f(lo); if (flo*f(hi)>0) return null;
+  for (let i=0;i<200;i++){ const m=(lo+hi)/2, fm=f(m); if (Math.abs(fm)<1e-9 || hi-lo<1e-9) return m; if (flo*fm<0) hi=m; else { lo=m; flo=fm; } }
+  return (lo+hi)/2;
+}
+// list＝某帳戶（或某帳戶某一檔）的交易；mv＝今天市值（缺價回 null）
+function xirrOf(list, mv){
+  if (mv==null) return {r:null, why:"缺價"};
+  const cf = []; list.forEach(t=>{ if (t.check) return; if (t.type==="buy") cf.push({d:t.date, v:-(t.amount||0)}); else if (t.type==="sell"||t.type==="div") cf.push({d:t.date, v:+(t.amount||0)}); });
+  if (!cf.length) return {r:null, why:""};
+  const first = cf.map(c=>c.d).sort()[0], days = (Date.parse(today())-Date.parse(first))/864e5;
+  if (days<365) return {r:null, why:"未滿 1 年"};
+  if (mv>0) cf.push({d:today(), v:mv});
+  return {r:xirr(cf), why:""};
+}
+// ---------- 對帳（Tony 12/08）：顧問讀的 db holdings（持股彙總表）跟交易紀錄 FIFO 推算的股數比，對不上就亮燈＋一鍵更新 ----------
+let hdb = {}, hdbReady = false;
+function reconOf(a){
+  if (!hdbReady || !trades.length && !allTrades.length) return [];
+  const list = allTrades.filter(t=>acctOf(t)===a); if (!list.length) return [];
+  // 剛在 APP 存的交易會馬上重算彙總表；90 秒內不判斷，避免存檔瞬間誤亮
+  const lastT = list.map(t=>t.updatedAt||"").sort().pop(); if (lastT && Date.now()-Date.parse(lastT) < 90e3) return [];
+  const H = holdings(list), calc = {}; Object.keys(H).forEach(k=>{ if (H[k].shares>1e-9) calc[k]=H[k].shares; });
+  const doc = hdb[a], dbm = {}; (doc?.holdings||[]).forEach(x=>{ if (x.shares>1e-9) dbm[x.symbol]=x.shares; });
+  if (!doc && !Object.keys(calc).length) return [];
+  const out = []; new Set([...Object.keys(calc), ...Object.keys(dbm)]).forEach(k=>{ const c=calc[k]||0, d=dbm[k]||0; if (Math.abs(c-d)>1e-4) out.push({s:k, db:d, calc:c}); });
+  if (!doc && out.length) out.missing = true;
+  return out;
+}
+function reconAll(){ const m = {}; tradeAccts().forEach(a=>{ const r = reconOf(a.id); if (r.length) m[a.id]=r; }); return m; }
 async function syncHoldings(a){
   try{
     const ac = acctById(a); if (!db || !ac) return;
@@ -1774,7 +1846,8 @@ async function syncHoldings(a){
       tc+=x.cost; rows.push(o); });
     const tot = {cost:r2(tc)}; if (full){ tot.marketValue=r2(tm); tot.unrealized=r2(tm-tc); tot.unrealizedPct = tc>0 ? r2((tm-tc)/tc*100) : null; }
     const lastT = allTrades.filter(t=>acctOf(t)===a).map(t=>t.updatedAt||"").sort().pop() || null, now = new Date().toISOString();
-    await db.collection("holdings").doc(a).set({account:a, owner:ac.owner, currency:ac.currency||"TWD", asOf:today(), method:"FIFO（成本含手續費、不扣股息）", holdings:rows, total:tot, lastTradeAt:lastT, updatedAt:now, src:"app"});
+    const doc = {account:a, owner:ac.owner, currency:ac.currency||"TWD", asOf:today(), method:"FIFO（成本含手續費、不扣股息）", holdings:rows, total:tot, lastTradeAt:lastT, updatedAt:now, src:"app"};
+    await db.collection("holdings").doc(a).set(doc); hdb[a] = doc; return doc;
   }catch(e){ console.error(e); }
 }
 
@@ -2309,12 +2382,14 @@ function haptic(){
 function renderBoardAccts(){
   if (tabDrag) return;
   const nav=$("bAccts"); nav.textContent="";
+  const rcMap = reconAll();
   const ids = new Set(tradeAccts().map(a=>a.id));
   const list = orderedTabs().filter(t=>ids.has(t.id) || allTrades.some(x=>acctOf(x)===t.id));
   if (!list.some(a=>a.id===bAcct) && list.length) bAcct=list[0].id;
   list.forEach(a=>{ const b=document.createElement("button"); b.type="button"; b.dataset.id=a.id; b.setAttribute("aria-pressed", a.id===bAcct); b.title=acctName(a.id)+"（長按可拖曳排序）";
     const i=document.createElement("span"); i.className="ic"; i.setAttribute("aria-hidden","true"); if (a.img){ const g=document.createElement("img"); g.src=a.img; g.alt=""; g.draggable=false; i.appendChild(g); } else i.textContent=a.icon;
     b.setAttribute("aria-label", a.label);
+    if (rcMap[a.id]){ b.classList.add("rc"); b.setAttribute("aria-label", a.label+"（持股彙總表要更新）"); }
     b.append(i);
     b.addEventListener("click",e=>{ if (tabJustDragged){ e.preventDefault(); return; } bAcct=a.id; try{localStorage.setItem("board-acct",a.id);}catch(e){} renderBoard(); });
     b.addEventListener("contextmenu",e=>e.preventDefault());
@@ -2414,7 +2489,19 @@ function renderBoard(){
   const badge=document.createElement("div"); badge.className="rbadge";
   const tot=unreal+realized+divs, trr = ok&&totCost ? tot/totCost : null;
   const bt=document.createElement("span"); bt.textContent="總報酬率"; const bv=document.createElement("b"); bv.textContent= trr!=null?pctS(trr):"—"; if(trr!=null) bv.className=sg(trr);
-  badge.append(bt,bv); hero.append(hl,badge); heroBox.appendChild(hero);
+  badge.append(bt,bv);
+  { const x = xirrOf(allTrades.filter(t=>acctOf(t)===bAcct), missing.length ? null : totMV), xr=document.createElement("span"); xr.className="xr";
+    xr.textContent = "年化 "; const xi=document.createElement("i"); xi.textContent = x.r!=null ? pctS(x.r,1) : (x.why||"—"); if (x.r!=null) xi.className=sg(x.r); xr.append(xi); xr.title="真實年化報酬（XIRR）：照每筆買進、賣出、股息的實際日期和金額算"; badge.append(xr); }
+  hero.append(hl,badge); heroBox.appendChild(hero);
+  { const rc = reconOf(bAcct), box = $("bRecon"); box.textContent = ""; box.hidden = !rc.length;
+    if (rc.length){
+      const p1=document.createElement("div"); const w=document.createElement("b"); w.textContent="⚠ 顧問讀的持股彙總表跟交易紀錄對不上"; p1.append(w);
+      const ul=document.createElement("ul"); rc.forEach(x=>{ const li=document.createElement("li"); li.textContent=`${symLabel(x.s)}：彙總表 ${fmtSh(x.db)} 股，交易紀錄 ${fmtSh(x.calc)} 股`; ul.append(li); });
+      const bt2=document.createElement("button"); bt2.type="button"; bt2.textContent="更新彙總表";
+      bt2.addEventListener("click", async ()=>{ bt2.disabled=true; bt2.textContent="更新中…"; const a=bAcct; await syncHoldings(a); renderBoard(); });
+      const p2=document.createElement("div"); p2.className="hint"; p2.style.margin="6px 0 0"; p2.textContent="通常是顧問直接寫進交易紀錄、或彙總表被別的程式蓋掉。按下去會照交易紀錄重算，顧問下次就讀到對的股數。";
+      box.append(p1, ul, bt2, p2);
+    } }
   cell("累積總損益", ok?ms(unreal+realized+divs):"—", sg(unreal+realized+divs));
   cell("累積股息", ms(divs), divs>0?"up":"", totCost?divs/totCost:null);
   cell("未實現損益", ok?ms(unreal):"—", sg(unreal), ok&&totCost?unreal/totCost:null);
@@ -2425,6 +2512,7 @@ function renderBoard(){
   rows.sort((a,b)=>(b.mv??-1)-(a.mv??-1));
   document.querySelectorAll("[data-cur]").forEach(e=>e.textContent=usd?"USD":"TWD");
   renderDist(priced, totMV, rr, usd, unreal);
+  renderDivs(H, usd);
   hotSyms.clear();
   // 權重分母：台股照顧問 playbook 的帳戶合計（Tony 台股＝富邦＋4545 信託＋口袋證券的股票市值，不含現金；Tony 12/07），美股照本帳戶
   const wBook = usd ? null : bookFor(bAcct), wDen = wBook && (wBook.accounts||[]).length>1 ? twTotalMV() : totMV;
@@ -2658,6 +2746,51 @@ function renderToday(rows, usd){
   });
   if (!list.length) box.innerHTML='<div class="empty">還沒有今日報價。</div>';
 }
+// ---------- 股息年度總表（Tony 12/08）：本帳戶每月領多少（依個股堆疊），過去年份照實際入帳；明年預估＝過去 12 個月每股股息 × 現在股數，月份照去年同月 ----------
+let dvYear = null;
+function renderDivs(H, usd){
+  const yNow = +today().slice(0,4), list = allTrades.filter(t=>acctOf(t)===bAcct && t.type==="div" && !t.check && t.amount>0);
+  const years = [...new Set(list.map(t=>+t.date.slice(0,4)))].sort(); if (!years.includes(yNow)) years.push(yNow);
+  const yEst = yNow+1; years.push(yEst);
+  if (!years.includes(dvYear)) dvYear = yNow;
+  const yb=$("dvYears"); yb.textContent=""; years.forEach(y=>{ const b=document.createElement("button"); b.type="button"; b.textContent = y===yEst ? y+" 預估" : String(y); b.setAttribute("aria-pressed", y===dvYear); b.addEventListener("click",()=>{ dvYear=y; renderDivs(H, usd); }); yb.append(b); });
+  // 預估（Tony 12/08）：每檔看過去配息間隔判斷一年配幾次（月／季／半年／年），取最近那幾次的實際入帳，照現在股數等比放大，月份照原本的月份
+  const est = dvYear===yEst, lim18 = (()=>{ const d=new Date(today()+"T00:00:00Z"); d.setUTCMonth(d.getUTCMonth()-18); return d.toISOString().slice(0,10); })();
+  let items;
+  if (est){ items = [];
+    Object.keys(H).filter(k=>H[k].shares>1e-9).forEach(k=>{
+      const ps = list.filter(t=>t.symbol===k).sort((a,b)=>a.date.localeCompare(b.date)); if (!ps.length) return;
+      const gaps = ps.slice(1).map((t,i)=>(Date.parse(t.date)-Date.parse(ps[i].date))/864e5).sort((a,b)=>a-b), gap = gaps.length ? gaps[Math.floor(gaps.length/2)] : 365;
+      const n = gap<45 ? 12 : gap<120 ? 4 : gap<240 ? 2 : 1, sh = H[k].shares;
+      ps.slice(-n).filter(t=>t.date>=lim18).forEach(t=>items.push({symbol:k, m:+t.date.slice(5,7), v: t.shares>0 ? t.amount*sh/t.shares : t.amount}));
+    });
+  } else items = list.filter(t=>+t.date.slice(0,4)===dvYear).map(t=>({symbol:t.symbol, m:+t.date.slice(5,7), v:t.amount}));
+  const bySym = {}; items.forEach(x=>{ const o = bySym[x.symbol] ||= {v:0, ms:new Set()}; o.v+=x.v; o.ms.add(x.m); });
+  const syms = Object.keys(bySym).sort((a,b)=>bySym[b].v-bySym[a].v);
+  const RING=["var(--fg)","#587086","#879a78","#c18c5c","#c9a4a1","#dbcba0","#a8a297","#cfcabd"], col = s => RING[syms.indexOf(s)%RING.length];
+  const total = items.reduce((a,x)=>a+x.v,0);
+  const sm=$("dvSum"); sm.textContent=""; const l=document.createElement("span"); l.textContent = est ? `${yEst} 預估・最近一輪配息 × 現在股數` : (dvYear===yNow ? `${dvYear} 到今天` : `${dvYear} 全年`)+`・${items.length} 筆`;
+  const r=document.createElement("b"); r.textContent = money(total, usd); sm.append(l, r);
+  // 月長條（依個股堆疊）
+  const svg=$("dvSvg"), W=svg.clientWidth||330, Hh=170, top=12, bot=Hh-18, bw=(W-8)/12;
+  const mon = Array.from({length:12},()=>({}) ); items.forEach(x=>{ mon[x.m-1][x.symbol]=(mon[x.m-1][x.symbol]||0)+x.v; });
+  const mmax = Math.max(1, ...mon.map(o=>Object.values(o).reduce((a,v)=>a+v,0)));
+  const kf=v=>v>=1e6?(+(v/1e6).toFixed(1))+"M":v>=1000?(+(v/1000).toFixed(1))+"k":v>=10?String(Math.round(v)):String(+v.toFixed(1));
+  let g=""; const curM = +today().slice(5,7);
+  mon.forEach((o,i)=>{ const x=4+i*bw; let y=bot; const sum=Object.values(o).reduce((a,v)=>a+v,0);
+    syms.forEach(s=>{ const v=o[s]; if(!v) return; const h=v/mmax*(bot-top); y-=h; g+=`<rect x="${(x+bw*0.18).toFixed(1)}" y="${y.toFixed(1)}" width="${(bw*0.64).toFixed(1)}" height="${Math.max(h,1).toFixed(1)}" fill="${col(s)}"${est?' opacity=".55"':''}/>`; });
+    if (sum>=0.05) g+=`<text x="${(x+bw/2).toFixed(1)}" y="${(y-3).toFixed(1)}" text-anchor="middle" style="font-size:9.5px">${kf(sum)}</text>`;
+    const future = dvYear===yNow && i+1>curM;
+    g+=`<text x="${(x+bw/2).toFixed(1)}" y="${Hh-3}" text-anchor="middle"${future?' style="opacity:.45"':''}>${i+1}月</text>`; });
+  g+=`<line x1="4" x2="${W-4}" y1="${bot}" y2="${bot}" stroke="var(--line)"/>`;
+  svg.innerHTML = g;
+  // 依個股清單
+  const box=$("dvList"); box.textContent="";
+  if (!syms.length){ box.innerHTML = `<div class="empty">${est ? "最近沒有配息紀錄，無法預估。" : dvYear+" 沒有股息紀錄。"}</div>`; return; }
+  syms.forEach(s=>{ const o=bySym[s], d=document.createElement("div"); d.className="dvr"; const i=document.createElement("i"); i.style.background=col(s);
+    const n=document.createElement("span"); n.textContent=symLabel(s); const sm2=document.createElement("small"); sm2.textContent=[...o.ms].sort((a,b)=>a-b).map(m=>m+"月").join("、")+(est?"（預估）":""); n.append(sm2);
+    const v=document.createElement("b"); v.textContent=money(o.v, usd); d.append(i,n,v); box.append(d); });
+}
 // 持股明細 ⇄ 今日損益 改成按鈕切換；左右滑留給切換證券戶（Tony 12/08）
 let bView = 0;
 function setBView(i){
@@ -2665,6 +2798,7 @@ function setBView(i){
   document.querySelectorAll("#bPager > .pane").forEach((p,j)=>p.hidden = j!==i);
   document.querySelectorAll("#bSeg button").forEach((b,j)=>b.setAttribute("aria-pressed", j===i));
   const ld=$("bListDate"); ld.hidden = i!==1 || !ld.textContent;
+  if (i===2 && !$("pg-board").hidden) renderBoard();   // 股息圖要在看得到時才量得到寬度
 }
 document.querySelectorAll("#bSeg button").forEach(b=>b.addEventListener("click", ()=>setBView(+b.dataset.v)));
 setBView(0);
@@ -2941,6 +3075,7 @@ $("pxGo").addEventListener("click", async()=>{
   d.collection("settings").doc("boardTabs").onSnapshot?.(x=>{ const o=x?.data?.()?.order; if (Array.isArray(o) && !tabDrag){ tabOrder=o; try{localStorage.setItem("board-tab-order",JSON.stringify(o));}catch(e){} renderBoard(); } }, ()=>{});
   d.collection("strategy").onSnapshot(s=>{ strategy={}; s.docs.forEach(x=>strategy[x.id]=x.data()); renderBoard(); }, ()=>{});
   d.collection("orders").onSnapshot(s=>{ orders = s.docs.map(x=>({id:x.id, ...x.data()})); renderBoard(); }, ()=>{});
+  d.collection("holdings").onSnapshot(s=>{ hdb = {}; s.docs.forEach(x=>{ hdb[x.id] = x.data(); }); hdbReady = true; renderBoard(); }, ()=>{});
   d.collection("playbooks").onSnapshot(s=>{ const x=s.docs.find(x=>x.id==="tony-tw"), u=s.docs.find(x=>x.id==="tony-us"); twBook = x ? x.data() : null; usBook = u ? u.data() : null; books = s.docs.filter(d=>d.id!=="tony-us").map(d=>({id:d.id, ...d.data()})); renderBoard(); }, ()=>{});
   const sp = await window.claude?.use?.("sample"); if (sp && (await sp.limits().catch(()=>null))?.images) $("pxShot").hidden=false;
 })();
