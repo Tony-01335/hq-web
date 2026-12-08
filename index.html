@@ -3572,9 +3572,9 @@ function homeToday(o){
     [["買", od.buys], ["賣", od.sells]].forEach(([side, list])=>(list||[]).forEach(x=>{
       const isDca = /定期定額/.test(x.condition||x.type||"");   // 定期定額券商自動下單：照列在買賣單，但沒有下單按鈕、不算「件」（Tony 12/07）
       const a = bk ? tdAcctFor(bk, x.symbol) : a0, app = TRADE_APP[a], usd = acctById(a)?.currency==="USD";
-      const f = document.createDocumentFragment(); f.append(hEl("span", side==="買"?"up":"down", side), ` ${x.symbol} `, hEl("small", "td-nm", bk?.symbols?.[x.symbol]?.name || ""));   // 兩行：① 買 代號 名稱　② 類型 股數 @ 價格；帳戶只在這人有多個證券戶時才寫（Tony 12/08）
-      const sub = document.createDocumentFragment(), multi = acctList().filter(y=>y.owner===o && isTradeAcct(y) && y.active!==false).length>1;
-      sub.append(hEl("i", "td-pre", [multi ? acctById(a)?.short || acctName(a) : "", isDca ? "定期定額" : (x.type||x.condition||"")].filter(Boolean).join("・")), hEl("b", "td-qp", [(isDca && typeof x.qty==="string" && /^\d/.test(x.qty) ? "約"+x.qty : x.qty), x.price!=null?"@ "+fmtPx(x.symbol, x.price):""].filter(Boolean).join(" ")));
+      const f = document.createDocumentFragment(); f.append(hEl("span", side==="買"?"up":"down", side), ` ${x.symbol} `, hEl("small", "td-nm", bk?.symbols?.[x.symbol]?.name || ""));   // 兩行：① 買 代號 名稱　② 類型 股數 @ 價格；不寫帳戶（Tony 12/08）
+      const sub = document.createDocumentFragment();   // 不寫帳戶：下單、記帳按鈕本來就會開對的帳戶（Tony 12/08）
+      sub.append(hEl("i", "td-pre", isDca ? "定期定額" : (x.type||x.condition||"")), hEl("b", "td-qp", [(isDca && typeof x.qty==="string" && /^\d/.test(x.qty) ? "約"+x.qty : x.qty), x.price!=null?"@ "+fmtPx(x.symbol, x.price):""].filter(Boolean).join(" ")));
       let btn = null; if (app && !isDca){ btn = hEl("a", "td-go f", "下單"); btn.href = app.url; btn.title = `開啟 ${app.name}`; }
       if (isDca && a){ dcaSyms.add(x.symbol); btn = (allTrades.some(y=>y.symbol===x.symbol && y.type==="buy" && acctOf(y)===a && y.date===t)) ? hEl("span", "td-ok", "✓ 已登錄") : goBtn("記帳", a, x.symbol); }   // 定期定額＝一件事：買賣單那列只放記帳，下面不再重複（Tony 12/07）
       const doneS = !isDca && a && (od.date||t)===t && allTrades.some(y=>y.symbol===x.symbol && y.type===(side==="買"?"buy":"sell") && acctOf(y)===a && y.date===t);   // 策略單當天已記帳就打勾，不再算待辦（Tony 12/07）
