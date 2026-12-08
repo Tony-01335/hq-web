@@ -2583,7 +2583,7 @@ function renderBoard(){
       const lvl = Math.max(...od.map(lvOf)), cls = ["","dca","hot","hit"][lvl];
       sb.classList.add(cls); sb.title = lvl===3 ? "今買賣有單，價格已到" : lvl===1 ? "今天定期定額" : "今買賣有單"; hotSyms.set(r.s, cls);
       let lv = card.querySelector(".lv"); if (!lv){ lv=document.createElement("div"); lv.className="lv"; card.appendChild(lv); }
-      od.slice().reverse().forEach(o=>{ const d=document.createElement("div"); d.className="near"; const a=document.createElement("span"); a.className="hot"; a.textContent=`今買賣・${o.side}${o.type?"（"+o.type+"）":""}${o.condition?" "+o.condition:""}`; const b=document.createElement("span"); b.className="num"; b.textContent=[o.price!=null?fmtPx(r.s, o.price):"", o.qty||"", o.amount!=null?fmt(o.amount,usd?2:0):""].filter(Boolean).join("・"); d.append(a,b); lv.prepend(d); });
+      od.slice().reverse().forEach(o=>{ const d=document.createElement("div"); d.className="near"; const a=document.createElement("span"); a.className="hot"; a.textContent=`今買賣・${o.side}${o.type?"（"+o.type+"）":""}${o.condition?" "+o.condition:""}`; const b=document.createElement("span"); b.className="num"; b.textContent=[o.price!=null?fmtPx(r.s, o.price):"", qtyTx(o.qty), o.amount!=null?fmt(o.amount,usd?2:0):""].filter(Boolean).join("・"); d.append(a,b); lv.prepend(d); });
     }
     const c2=document.createElement("span"); const mb=document.createElement("b"); mb.textContent = r.mv!=null?money(r.mv,usd):"—"; const ms2=document.createElement("small"); ms2.textContent = r.h?money(r.h.cost,usd):(r.lc?`收盤 ${fmtPx(r.s, r.lc.close)}`:"");
     // 中欄（Tony 12/07 手繪）：平常 大字市值／小字成本；按 ⇆ 換成 大字現價／小字單價（FIFO 剩餘成本 ÷ 股數）
@@ -2630,6 +2630,8 @@ function prevOf(lc){
 }
 // 交易頁的「返回」：從哪裡來就回哪裡（Tony 12/07）。from＝"home"（總覽今日的按鈕）或 "board"（持股明細，預設）
 let tradeFrom = "board", tradeFromY = 0;
+// 買賣單數量：顧問只寫數字（例：NVDA 的 1）就補「股」；已經寫「張」「股」「元」的照原樣（Tony 12/08）
+function qtyTx(q){ if (q==null || q==="") return ""; const t=String(q).trim(); return /^[\d.,]+$/.test(t) ? t+"股" : t; }
 function goTrade(sym, from){
   tradeFrom = from==="home" ? "home" : "board";
   tradeFromY = tradeFrom==="home" ? (document.body.scrollTop || window.scrollY || 0) : 0;
@@ -3086,7 +3088,7 @@ function orderCard(od, usd, sym){
     const sd=document.createElement(app?"a":"b"); sd.className="oside "+(o.side==="買"?"up":"down"); sd.textContent=o.side;
     if (app){ sd.href=app.url; sd.title=`開啟 ${app.name}`; sd.addEventListener("click", e=>e.stopPropagation()); }
     const m=document.createElement("div"); m.className="omain";
-    const q=document.createElement("b"); q.textContent=[o.qty, o.price!=null?"@ "+fmtPx(o.symbol||sym, o.price):""].filter(Boolean).join("　");
+    const q=document.createElement("b"); q.textContent=[qtyTx(o.qty), o.price!=null?"@ "+fmtPx(o.symbol||sym, o.price):""].filter(Boolean).join("　");
     const sub=document.createElement("small"); sub.textContent=[o.type, o.condition].filter(Boolean).join("・");
     m.append(q, sub);
     const a=document.createElement("span"); a.className="oamt num"; a.textContent = o.amount!=null ? "$ "+fmt(o.amount, usd?2:0) : "";
@@ -3833,7 +3835,7 @@ function homeToday(o){
       const a = bk ? tdAcctFor(bk, x.symbol) : a0, app = TRADE_APP[a], usd = acctById(a)?.currency==="USD";
       const f = document.createDocumentFragment(); f.append(hEl("span", side==="買"?"up":"down", side), ` ${x.symbol} `, hEl("small", "td-nm", bk?.symbols?.[x.symbol]?.name || ""));   // 兩行：① 買 代號 名稱　② 類型 股數 @ 價格；不寫帳戶（Tony 12/08）
       const sub = document.createDocumentFragment();   // 不寫帳戶：下單、記帳按鈕本來就會開對的帳戶（Tony 12/08）
-      sub.append(hEl("i", "td-pre", isDca ? "定期定額" : (x.type||x.condition||"")), hEl("b", "td-qp", [(isDca && typeof x.qty==="string" && /^\d/.test(x.qty) ? "約"+x.qty : x.qty), x.price!=null?"@ "+fmtPx(x.symbol, x.price):""].filter(Boolean).join(" ")));
+      sub.append(hEl("i", "td-pre", isDca ? "定期定額" : (x.type||x.condition||"")), hEl("b", "td-qp", [(isDca && typeof x.qty==="string" && /^\d/.test(x.qty) ? "約"+qtyTx(x.qty) : qtyTx(x.qty)), x.price!=null?"@ "+fmtPx(x.symbol, x.price):""].filter(Boolean).join(" ")));
       let btn = null; if (app && !isDca){ btn = hEl("a", "td-go f", "下單"); btn.href = app.url; btn.title = `開啟 ${app.name}`; }
       if (isDca && a){ dcaSyms.add(x.symbol); btn = (allTrades.some(y=>y.symbol===x.symbol && y.type==="buy" && acctOf(y)===a && y.date===t)) ? hEl("span", "td-ok", "✓ 已登錄") : goBtn("記帳", a, x.symbol); }   // 定期定額＝一件事：買賣單那列只放記帳，下面不再重複（Tony 12/07）
       const doneS = !isDca && a && (od.date||t)===t && allTrades.some(y=>y.symbol===x.symbol && y.type===(side==="買"?"buy":"sell") && acctOf(y)===a && y.date===t);   // 策略單當天已記帳就打勾，不再算待辦（Tony 12/07）
