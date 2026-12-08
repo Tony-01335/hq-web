@@ -1844,6 +1844,9 @@ function ownerXirr(owner){
   first = cf.map(c=>c.d).sort()[0]; if ((Date.parse(today())-Date.parse(first))/864e5 < 365) return {r:null, why:"未滿 1 年", first};
   cf.push({d:today(), v:mv}); return {r:xirr(cf), why:"", first, mv:Math.round(mv)};
 }
+function hXirrFill(el){ const ln = el || document.getElementById("hmXirr"); if (!ln) return; const b = ln.querySelector("b"), t = window.tonyXirr;
+  if (!t){ ln.style.visibility="hidden"; b.textContent="+0.0%"; b.className=""; return; }
+  ln.style.visibility=""; if (t.r!=null){ b.textContent = pctS(t.r,1); b.className = t.r>0?"up":t.r<0?"down":""; } else { b.textContent = t.why || "—"; b.className=""; } }
 // 寫進 db settings/xirr 給顧問讀（Tony 12/08）：一天最多寫一次，數字有變（差 ≥0.1 個百分點）才補寫；要等讀到舊資料、彙總表和報價都到了才寫
 let xirrDoc = null, xirrDocReady = false, xirrBusy = false, xirrLast = 0;
 async function saveXirr(){
@@ -1862,7 +1865,7 @@ async function saveXirr(){
       accounts, tonyStock:{xirrPct:r1(t.r), note:t.why||"", firstTrade:t.first||null, marketValueTWD:t.mv??null, accounts:tradeAccts().filter(a=>a.owner==="tony").map(a=>a.id)}};
     const old = xirrDoc, same = old && old.asOf===doc.asOf && Math.abs((old.tonyStock?.xirrPct??0)-(doc.tonyStock.xirrPct??0))<0.1 && Object.keys(accounts).every(k=>Math.abs((old.accounts?.[k]?.xirrPct??0)-(accounts[k].xirrPct??0))<0.1);
     if (!same){ await db.collection("settings").doc("xirr").set(doc); xirrDoc = doc; }
-    window.tonyXirr = t;
+    window.tonyXirr = t; hXirrFill();
   }catch(e){ console.error(e); }
   xirrBusy = false;
 }
@@ -3952,6 +3955,8 @@ function renderHome(){
         else { const v = me.total - b.x.total; ln.append(hEl("b", v>0?"up":v<0?"down":"", (v>=0?"+":"-")+"$"+fmt(Math.abs(Math.round(v)),0)));
           }   // Tony 12/04：不寫基準日期
         side.appendChild(ln); });
+      // 股票年化（XIRR，Tony 12/08；總覽討論串同意位置）：只放 Tony 卡；還沒算好先佔位（不跳動），算好由 saveXirr 直接填字，不觸發 homeSoon
+      if (o==="tony"){ const ln = hEl("div"); ln.id = "hmXirr"; ln.append(hEl("span", "", "股票年化 "), hEl("b", "", "")); side.appendChild(ln); hXirrFill(ln); }
       bigRow.appendChild(side);
     }
     sec.appendChild(bigRow);
