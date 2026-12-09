@@ -3989,10 +3989,11 @@ function homeToday(o){
     const perTx = !ev.per ? "" : ev.kind==="split" ? ev.per : ev.per==="未公告" ? "每股金額未公告" : "每股 "+ev.per;
     // 12/08 Tony：不寫證券戶名稱（國泰複委託、富邦證券…），只留每股金額和估計
     // 12/10 Tony：股利行要寫參與除息股數；登錄後預估自動換成實際入帳（實際＝交易頁該帳戶除息日起的股息紀錄）
+    let shN = 0;
     let sub = [perTx, ev.est && (ev.kind==="split" ? "分割後約 " : "估 ")+ev.est].filter(Boolean).join("・");
     if (ev.kind!=="split" && !ev.vote && ev.acct){
       const mine = allTrades.filter(x=>x.symbol===ev.sym && acctOf(x)===ev.acct), usdA = acctById(ev.acct)?.currency==="USD";
-      const shN = Math.round((holdings(mine.filter(x=>x.date<ev.ex))[ev.sym]?.shares||0)*1e5)/1e5;
+      shN = Math.round((holdings(mine.filter(x=>x.date<ev.ex))[ev.sym]?.shares||0)*1e5)/1e5;
       const recd = mine.filter(x=>(x.type==="div"||x.type==="sdiv") && x.date>=ev.ex && (!ev.pay || x.date<=shift(ev.pay,10)));
       const actual = recd.length ? (ev.kind==="stock" ? fmt(recd.reduce((q,x)=>q+(x.shares||0),0), 0)+" 股" : (usdA ? "US$ "+fmt(recd.reduce((q,x)=>q+(x.amount||0),0), 2) : fmt(recd.reduce((q,x)=>q+(x.amount||0),0), 0)+" 元")) : null;
       sub = [[perTx, shN>0 && (ev.ex>t ? "持 " : "參與 ")+fmt(shN, shN%1 ? 5 : 0)+" 股"].filter(Boolean).join("・"), actual ? "實入 "+actual : (ev.est && "估 "+ev.est)].filter(Boolean).join("\n");   // 兩行：每股・股數／估或實入（Tony 12/10：一行太長被截掉）
@@ -4001,8 +4002,11 @@ function homeToday(o){
     const day = d => d===t ? "今天" : md(d);
     if (ev.vote) dRowsX.push(row("🗳️", `${ev.sym} ${day(ev.ex)} 受益人會議表決分割`, sub, null, "wn"));
     else if (ev.pay && ev.pay<=t){
-      const got = allTrades.some(x=>x.symbol===ev.sym && (x.type==="div"||x.type==="sdiv") && x.date>=ev.ex);
-      { const rr = row("💰", `${ev.sym} ${day(ev.pay)} 發放`, [sub, got?"":"入帳後記一筆"].filter(Boolean).join("・"), got ? hEl("span", "td-ok", "✓ 已登錄") : (ev.acct ? (b=>{ b.addEventListener("click", ()=>setType(ev.kind==="stock"?"sdiv":"div")); return b; })(goBtn("記帳", ev.acct, ev.sym)) : null), got?"":"wn"); dTodo.push(rr); if (!got) dOpen.push(rr); }
+      const got = allTrades.some(x=>x.symbol===ev.sym && (x.type==="div"||x.type==="sdiv") && x.date>=ev.ex && (!ev.acct || acctOf(x)===ev.acct));   // 要比對帳戶：Tony 和小C 都持有 00878，不能互相算成已登錄
+      { const rr = row("💰", `${ev.sym} ${day(ev.pay)} 發放`, [sub, got?"":"入帳後記一筆"].filter(Boolean).join("・"), got ? hEl("span", "td-ok", "✓ 已登錄") : (ev.acct ? (b=>{ b.addEventListener("click", ()=>{ setType(ev.kind==="stock"?"sdiv":"div");
+        // 12/10 Tony：帳戶、代號帶好，日期＝發放日，股數預填參與股數，他只填實際入帳金額（股票股利不預填）
+        if (ev.kind!=="stock"){ const set = (id, v) => { const el = $(id); if (!el) return; el.value = v; el.dispatchEvent(new Event("input", {bubbles:true})); el.dispatchEvent(new Event("change", {bubbles:true})); };
+          if (ev.pay && ev.pay<=t) set("f-date", ev.pay); if (shN>0) set("f-shares", String(shN)); } }); return b; })(goBtn("記帳", ev.acct, ev.sym)) : null), got?"":"wn"); dTodo.push(rr); if (!got) dOpen.push(rr); }
     } else if (ev.ex>=t) dRowsX.push(row("🗓️", `${ev.sym} ${day(ev.ex)} ${lab}${tag}`+(ev.pay?`・${md(ev.pay)} 發放`:""), sub, null, ev.tent?"wn":""));
     else if (ev.pay) dRowsX.push(row("🗓️", `${ev.sym} ${md(ev.pay)} 發放${tag}`, `${md(ev.ex)} 已${lab}`+(sub?"・"+sub:""), null));
     else dRowsX.push(row("🗓️", `${ev.sym} ${md(ev.ex)} 已${lab}`, sub, null));
