@@ -1141,6 +1141,8 @@ body{-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
 .hm-td .td-go.f{background:var(--fg);color:var(--panel)}
 .hm-td .td-btns{display:flex;gap:6px;flex:none;align-items:center}
 .hm-td .td-ok{flex:none;font-size:.78rem;color:var(--muted)}
+.hm-td .td-wrap .td-m div{white-space:normal;overflow:visible;text-overflow:clip}
+.hm-td .td-wrap .td-m>span{white-space:pre-line;overflow:visible;text-overflow:clip}
 .hm-td .td-dim .td-m{opacity:.55}   /* 12/09 收盤未成交的單變淡 */
 .hm-td .td-nm{font-weight:500;font-size:.78rem;color:var(--muted);margin-left:2px}
 .hm-td .td-m>span:has(>.td-qp){display:flex;align-items:baseline;gap:6px}
@@ -3993,7 +3995,7 @@ function homeToday(o){
       const shN = Math.round((holdings(mine.filter(x=>x.date<ev.ex))[ev.sym]?.shares||0)*1e5)/1e5;
       const recd = mine.filter(x=>(x.type==="div"||x.type==="sdiv") && x.date>=ev.ex && (!ev.pay || x.date<=shift(ev.pay,10)));
       const actual = recd.length ? (ev.kind==="stock" ? fmt(recd.reduce((q,x)=>q+(x.shares||0),0), 0)+" 股" : (usdA ? "US$ "+fmt(recd.reduce((q,x)=>q+(x.amount||0),0), 2) : fmt(recd.reduce((q,x)=>q+(x.amount||0),0), 0)+" 元")) : null;
-      sub = [perTx, shN>0 && (ev.ex>t ? "持 " : "參與 ")+fmt(shN, shN%1 ? 5 : 0)+" 股", actual ? "實入 "+actual : (ev.est && "估 "+ev.est)].filter(Boolean).join("・");
+      sub = [[perTx, shN>0 && (ev.ex>t ? "持 " : "參與 ")+fmt(shN, shN%1 ? 5 : 0)+" 股"].filter(Boolean).join("・"), actual ? "實入 "+actual : (ev.est && "估 "+ev.est)].filter(Boolean).join("\n");   // 兩行：每股・股數／估或實入（Tony 12/10：一行太長被截掉）
     }
     const lab = ev.kind==="split" ? "分割生效" : ev.kind==="stock" ? "除權" : "除息";
     const day = d => d===t ? "今天" : md(d);
@@ -4005,6 +4007,7 @@ function homeToday(o){
     else if (ev.pay) dRowsX.push(row("🗓️", `${ev.sym} ${md(ev.pay)} 發放${tag}`, `${md(ev.ex)} 已${lab}`+(sub?"・"+sub:""), null));
     else dRowsX.push(row("🗓️", `${ev.sym} ${md(ev.ex)} 已${lab}`, sub, null));
   });
+  dTodo.concat(dRowsX).forEach(r=>r.classList.add("td-wrap"));   // 除權息行不截斷、可換行
   sec("除權息・發放了記得記帳", dTodo, true); items.push(...dOpen); sec("即將除權息／發放", dRowsX, true);   // 已登錄的不算件（Tony 12/10 截圖：已登錄卻顯示 1 件）
   // 5) 留言板（Tony 2026-12-04）：各顧問對話與財務總部之間的留言（試算表 db_messages）。等你決定的排前面，再來還沒處理的；點一下展開內容
   if (o==="tony"){
