@@ -2847,9 +2847,10 @@ function renderToday(rows, usd){
   const shTot=list.reduce((x,o)=>x+o.r.h.shares,0);
   const g=document.createElement("div"); g.className="tdg";
   const k1=document.createElement("div"); k1.className="tdc1";
-  const ld=$("bListDate"); const lv=list.some(o=>o.r.lc?.src==="即時" && o.r.lc.date===day); ld.textContent=""; ld.classList.toggle("ld-live", !!(day && lv && liveAt));   // 12/09 Tony：即時時寫兩行「即時／13:03」置中，「即時」閃白燈
+  const ld=$("bListDate"); const mOpen = usd ? mktOpen("America/New_York", 9*60+30, 16*60) : mktOpen("Asia/Taipei", 9*60, 13*60+30);   // 12/09：收盤後一律寫「MM/DD 收盤」
+  const lv=mOpen && list.some(o=>o.r.lc?.src==="即時" && o.r.lc.date===day); ld.textContent=""; ld.classList.toggle("ld-live", !!(day && lv && liveAt));   // 12/09 Tony：即時時寫兩行「即時／13:03」置中，「即時」閃白燈
   if (day && lv && liveAt){ const a=document.createElement("b"); a.className="ld-blink"; a.textContent="即時"; const b=document.createElement("span"); b.textContent=new Date(liveAt).toLocaleTimeString("zh-TW",{hour:"2-digit",minute:"2-digit",hour12:false}); ld.append(a,b); }
-  else if (day) ld.textContent=day.slice(5).replace("-","/")+(day<today()?" 收盤":"");
+  else if (day) ld.textContent=day.slice(5).replace("-","/")+(day<today() || !mOpen ? " 收盤":"");
   ld.style.whiteSpace="nowrap"; ld.hidden = !day || bView!==1;
   const kd=document.createElement("b"); kd.textContent="持有 "+list.length+" 檔";
   const ks=document.createElement("small"); ks.textContent="共 "+fmtSh(shTot)+" 股"; k1.append(kd,ks);
