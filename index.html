@@ -3914,9 +3914,9 @@ function homeToday(o){
       let btn = null; if (app && !isDca){ btn = hEl("a", "td-go f", "下單"); btn.href = app.url; btn.title = `開啟 ${app.name}`; }
       if (isDca && a){ dcaSyms.add(x.symbol); btn = (allTrades.some(y=>y.symbol===x.symbol && y.type==="buy" && acctOf(y)===a && y.date===t)) ? hEl("span", "td-ok", "✓ 已登錄") : goBtn("記帳", a, x.symbol); }   // 定期定額＝一件事：買賣單那列只放記帳，下面不再重複（Tony 12/07）
       // 12/09 Tony：收盤後這張單就結束了——有記帳＝「✓ 已成交」，沒有＝「未成交」（沒有下單鈕、不算件；留記帳鈕以防其實有成交）
-      // 收盤：台股＝下單日 13:30；美股＝下單日隔天台北 05:00（美股成交後 Tony 隔天早上記，記帳日期可能是隔天）
+      // 判定「未成交」的截止：台股＝下單日 17:00、美股＝下單日隔天台北 12:00（Tony 12/09：成交與否靠他手動記，他來不及記之前不能判未成交；截止前維持原樣顯示下單／記帳）
       const oD = od.date||t, oD1 = (d=>{ const z=new Date(d+"T12:00:00"); z.setDate(z.getDate()+1); return tdYmd(z); })(oD);
-      const closed = Date.now() > Date.parse(usd ? oD1+"T05:00:00+08:00" : oD+"T13:30:00+08:00");
+      const closed = Date.now() > Date.parse(usd ? oD1+"T12:00:00+08:00" : oD+"T17:00:00+08:00");
       const doneS = !isDca && a && allTrades.some(y=>y.symbol===x.symbol && y.type===(side==="買"?"buy":"sell") && acctOf(y)===a && (y.date===oD || (usd && y.date===oD1)));   // 策略單已記帳就打勾，不再算待辦（Tony 12/07）
       if (doneS) btn = hEl("span", "td-ok", "✓ 已成交");
       else if (!isDca && a && closed){ const w = hEl("div", "td-btns"); w.append(hEl("span", "td-ok", "未成交"), goBtn("記帳", a, x.symbol)); btn = w; }
