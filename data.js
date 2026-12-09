@@ -92,7 +92,7 @@
   }
 
   // ---- 寫：先改畫面，再批次送到試算表 ----
-  let flushT = null, flushing = false, retryMs = 3000;
+  let flushT = null, flushing = false, retryMs = 3000, wFails = 0;
   function enqueue(op){
     applyOp(op); queue.push(op); ls.set(LS_QUEUE, JSON.stringify(queue));
     emit(op.col, false);
@@ -108,9 +108,12 @@
       const j = await r.json();
       if (!j.ok) throw new Error(j.error || "write_failed");
       queue = queue.slice(batch.length); ls.set(LS_QUEUE, JSON.stringify(queue));
-      retryMs = 3000; badge();
+      retryMs = 3000; wFails = 0; badge();
     } catch(e){
-      badge("有 " + queue.length + " 筆還沒存到雲端・點這裡可貼設定碼", true);   // 12/08 換網址時這個也要能點
+      // 12/09：偶爾連線失敗會自己重試成功，前幾次只說「稍後自動重試」；連續失敗 5 次（約 1.5 分鐘）才提示貼設定碼
+      wFails++;
+      if (wFails < 5) badge("有 " + queue.length + " 筆等待上傳・稍後自動重試");
+      else badge("有 " + queue.length + " 筆還沒存到雲端・點這裡可貼設定碼", true);   // 12/08 換網址時這個也要能點
       setTimeout(flush, retryMs); retryMs = Math.min(retryMs * 2, 60000);
     } finally {
       flushing = false;
