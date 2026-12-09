@@ -3986,7 +3986,15 @@ function homeToday(o){
     const tag = ev.tent ? `（${ev.tent}）` : "";
     const perTx = !ev.per ? "" : ev.kind==="split" ? ev.per : ev.per==="未公告" ? "每股金額未公告" : "每股 "+ev.per;
     // 12/08 Tony：不寫證券戶名稱（國泰複委託、富邦證券…），只留每股金額和估計
-    const sub = [perTx, ev.est && (ev.kind==="split" ? "分割後約 " : "估 ")+ev.est].filter(Boolean).join("・");
+    // 12/10 Tony：股利行要寫參與除息股數；登錄後預估自動換成實際入帳（實際＝交易頁該帳戶除息日起的股息紀錄）
+    let sub = [perTx, ev.est && (ev.kind==="split" ? "分割後約 " : "估 ")+ev.est].filter(Boolean).join("・");
+    if (ev.kind!=="split" && !ev.vote && ev.acct){
+      const mine = allTrades.filter(x=>x.symbol===ev.sym && acctOf(x)===ev.acct), usdA = acctById(ev.acct)?.currency==="USD";
+      const shN = Math.round((holdings(mine.filter(x=>x.date<ev.ex))[ev.sym]?.shares||0)*1e5)/1e5;
+      const recd = mine.filter(x=>(x.type==="div"||x.type==="sdiv") && x.date>=ev.ex && (!ev.pay || x.date<=shift(ev.pay,10)));
+      const actual = recd.length ? (ev.kind==="stock" ? fmt(recd.reduce((q,x)=>q+(x.shares||0),0), 0)+" 股" : (usdA ? "US$ "+fmt(recd.reduce((q,x)=>q+(x.amount||0),0), 2) : fmt(recd.reduce((q,x)=>q+(x.amount||0),0), 0)+" 元")) : null;
+      sub = [perTx, shN>0 && (ev.ex>t ? "持 " : "參與 ")+fmt(shN, shN%1 ? 5 : 0)+" 股", actual ? "實入 "+actual : (ev.est && "估 "+ev.est)].filter(Boolean).join("・");
+    }
     const lab = ev.kind==="split" ? "分割生效" : ev.kind==="stock" ? "除權" : "除息";
     const day = d => d===t ? "今天" : md(d);
     if (ev.vote) dRowsX.push(row("🗳️", `${ev.sym} ${day(ev.ex)} 受益人會議表決分割`, sub, null, "wn"));
@@ -3997,7 +4005,7 @@ function homeToday(o){
     else if (ev.pay) dRowsX.push(row("🗓️", `${ev.sym} ${md(ev.pay)} 發放${tag}`, `${md(ev.ex)} 已${lab}`+(sub?"・"+sub:""), null));
     else dRowsX.push(row("🗓️", `${ev.sym} ${md(ev.ex)} 已${lab}`, sub, null));
   });
-  sec("除權息・發放了記得記帳", dTodo, true); items.push(...dOpen);   // 已登錄的不算件（Tony 12/10 截圖：已登錄卻顯示 1 件） sec("即將除權息／發放", dRowsX, true);
+  sec("除權息・發放了記得記帳", dTodo, true); items.push(...dOpen); sec("即將除權息／發放", dRowsX, true);   // 已登錄的不算件（Tony 12/10 截圖：已登錄卻顯示 1 件）
   // 5) 留言板（Tony 2026-12-04）：各顧問對話與財務總部之間的留言（試算表 db_messages）。等你決定的排前面，再來還沒處理的；點一下展開內容
   if (o==="tony"){
     const MN = {hq:"財務總部","tony-us":"Tony美股","tony-tw":"Tony台股","c-tw":"小C","vault-tw":"小金庫","tony-retirement":"退休金計劃"}, nm = k => MN[k]||k;
