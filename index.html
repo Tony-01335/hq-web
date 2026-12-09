@@ -622,6 +622,7 @@ a.oside{padding:6px 12px}
 .ldate .ld-blink{color:var(--fg);font-weight:700;text-shadow:0 0 6px rgba(255,255,255,.85),0 0 12px rgba(255,255,255,.5);animation:ldBlink 1.6s ease-in-out infinite}
 @media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .ldate .ld-blink{color:#fff}}
 :root[data-theme="dark"] .ldate .ld-blink{color:#fff}
+.ldate .ld-cl{color:var(--fg);font-weight:700}
 @keyframes ldBlink{0%,100%{opacity:1}50%{opacity:.3}}
 .fl-up{animation:flUp 1.2s ease-out}.fl-dn{animation:flDn 1.2s ease-out}
 @keyframes flUp{0%{background:rgba(229,57,53,.55);box-shadow:0 0 0 3px rgba(229,57,53,.55)}100%{background:transparent;box-shadow:0 0 0 3px transparent}}
@@ -2850,7 +2851,8 @@ function renderToday(rows, usd){
   const ld=$("bListDate"); const mOpen = usd ? mktOpen("America/New_York", 9*60+30, 16*60) : mktOpen("Asia/Taipei", 9*60, 13*60+30);   // 12/09：收盤後一律寫「MM/DD 收盤」
   const lv=mOpen && list.some(o=>o.r.lc?.src==="即時" && o.r.lc.date===day); ld.textContent=""; ld.classList.toggle("ld-live", !!(day && lv && liveAt));   // 12/09 Tony：即時時寫兩行「即時／13:03」置中，「即時」閃白燈
   if (day && lv && liveAt){ const a=document.createElement("b"); a.className="ld-blink"; a.textContent="即時"; const b=document.createElement("span"); b.textContent=new Date(liveAt).toLocaleTimeString("zh-TW",{hour:"2-digit",minute:"2-digit",hour12:false}); ld.append(a,b); }
-  else if (day) ld.textContent=day.slice(5).replace("-","/")+(day<today() || !mOpen ? " 收盤":"");
+  else if (day && (day<today() || !mOpen)){ ld.classList.add("ld-live"); const a=document.createElement("b"); a.className="ld-cl"; a.textContent="收盤"; const b=document.createElement("span"); b.textContent=day.slice(5).replace("-","/"); ld.append(a,b); }   // 12/09 Tony：收盤後兩行「收盤／12/09」
+  else if (day) ld.textContent=day.slice(5).replace("-","/");
   ld.style.whiteSpace="nowrap"; ld.hidden = !day || bView!==1;
   const kd=document.createElement("b"); kd.textContent="持有 "+list.length+" 檔";
   const ks=document.createElement("small"); ks.textContent="共 "+fmtSh(shTot)+" 股"; k1.append(kd,ks);
