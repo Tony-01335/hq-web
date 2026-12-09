@@ -2832,7 +2832,7 @@ function renderToday(rows, usd){
   const shTot=list.reduce((x,o)=>x+o.r.h.shares,0);
   const g=document.createElement("div"); g.className="tdg";
   const k1=document.createElement("div"); k1.className="tdc1";
-  const ld=$("bListDate"); const lv=list.some(o=>o.r.lc?.src==="即時" && o.r.lc.date===day); ld.textContent=day ? day.slice(5).replace("-","/")+(lv&&liveAt ? " 即時 "+new Date(liveAt).toLocaleTimeString("zh-TW",{hour:"2-digit",minute:"2-digit",hour12:false}) : (day<today()?" 收盤":"")) : ""; ld.hidden = !day || bView!==1;
+  const ld=$("bListDate"); const lv=list.some(o=>o.r.lc?.src==="即時" && o.r.lc.date===day); ld.textContent=day ? (lv&&liveAt ? "即時 "+new Date(liveAt).toLocaleTimeString("zh-TW",{hour:"2-digit",minute:"2-digit",hour12:false}) : day.slice(5).replace("-","/")+(day<today()?" 收盤":"")) : ""; ld.style.whiteSpace="nowrap";   // 12/09：即時時只寫「即時 13:00」（加日期會擠成兩行） ld.hidden = !day || bView!==1;
   const kd=document.createElement("b"); kd.textContent="持有 "+list.length+" 檔";
   const ks=document.createElement("small"); ks.textContent="共 "+fmtSh(shTot)+" 股"; k1.append(kd,ks);
   const k2=document.createElement("div"); k2.className="tdc2";
