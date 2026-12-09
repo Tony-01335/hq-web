@@ -2364,6 +2364,57 @@ const LADDER = {A:[15,21,27,33,39,45], B:[20,27,34,41,48,55], C:[25,33,41,49,57,
 const SELL_A = [15,25,35,45,60];   // 停利 A：第 k 階門檻（未實現報酬率 %）
 const FEE_B = 0.0008;
 let prices = [], strategy = {}, bAcct = "cathay-us";
+// ---- 即時報價（12/09 Tony 同意）：盤中每 30 秒向 Apps Script 要證交所／Yahoo 即時價 ----
+// 只放在記憶體、蓋在畫面用的 prices 上；不寫進試算表（db_prices、收盤價、06:30 自動存淨值都照舊用 Google 收盤價）
+let livePend = false, liveTouch = 0;
+document.addEventListener("touchstart", ()=>{ liveTouch = Date.now(); }, {passive:true, capture:true});
+["touchend","touchcancel"].forEach(t=>document.addEventListener(t, e=>{ if (!e.touches || !e.touches.length) liveTouch = 0; }, {passive:true, capture:true}));
+let dbPrices = [], livePx = {}, liveAt = 0, liveBusy2 = false, liveNext = 0, liveSymC = null, liveSymAt = 0;
+function mergeLive(){
+  const m = new Map(dbPrices.map(p=>[p.id, p]));
+  Object.keys(livePx).forEach(s=>{ const q = livePx[s], id = `${s}_${q.date}`, o = m.get(id) || {id, symbol:s, date:q.date};
+    m.set(id, Object.assign({}, o, {close:q.px, chg:q.chg, prevClose:q.prev ?? o.prevClose ?? null, time:q.time, src:"即時", liveSrc:q.src})); });
+  prices = [...m.values()];
+}
+function mktOpen(tz, from, to){
+  const p = new Intl.DateTimeFormat("en-US",{timeZone:tz, weekday:"short", hour:"2-digit", minute:"2-digit", hourCycle:"h23"}).formatToParts(new Date()), g = k => p.find(x=>x.type===k)?.value;
+  if (g("weekday")==="Sat" || g("weekday")==="Sun") return false;
+  const m = (+g("hour"))*60 + (+g("minute")); return m>=from && m<to;
+}
+function liveSyms(){
+  if (liveSymC && Date.now()-liveSymAt < 10*60e3) return liveSymC;
+  const tw = new Set(), us = new Set(), ok = s => /^[A-Za-z0-9.\-]{1,12}$/.test(s) && s!=="USDTWD";
+  [...new Set(allTrades.map(acctOf))].forEach(a=>{ const H = holdings(allTrades.filter(t=>acctOf(t)===a)), u = curOf(a)==="USD";
+    Object.keys(H).forEach(s=>{ if (H[s].shares>1e-9 && ok(s)) (u?us:tw).add(s); }); });
+  Object.keys(strategy).forEach(s=>{ if (strategy[s].active===false || !ok(s)) return; (curOf(strategy[s].account||"cathay-us")==="USD"?us:tw).add(s); });
+  liveSymAt = Date.now(); return liveSymC = {tw:[...tw], us:[...us]};
+}
+async function liveTick(){
+  if (document.hidden || liveBusy2 || !window.hqLive || Date.now() < liveNext || !allTrades.length) return;
+  const twOn = mktOpen("Asia/Taipei", 8*60+59, 13*60+36), usOn = mktOpen("America/New_York", 9*60+29, 16*60+3);
+  if (!twOn && !usOn) return;
+  const L = liveSyms(), syms = [...(twOn?L.tw:[]), ...(usOn?L.us:[])]; if (!syms.length) return;
+  liveBusy2 = true;
+  try {
+    const j = await window.hqLive(syms);
+    if (!j){ liveNext = Date.now() + 2*60e3; return; }          // 連不上：2 分鐘後再試
+    if (j.noLive){ liveNext = Date.now() + 30*60e3; return; }    // 伺服器還沒裝即時報價
+    const tdTW = new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Taipei"}).format(new Date());
+    let n = 0;
+    Object.keys(j.q||{}).forEach(s=>{ const q = j.q[s]; if (!(q && q.px>0 && q.date)) return;
+      if (/^\d/.test(s) && (q.date!==tdTW || (q.prev>0 && Math.abs(q.px/q.prev-1)>0.105))) return;   // 台股：不是今天的、或超過漲跌停（報價錯）不用
+      const o = livePx[s]; if (!o || o.px!==q.px || o.date!==q.date) n++; livePx[s] = q; });
+    // 換日：前一天的即時價丟掉，回到試算表的收盤
+    Object.keys(livePx).forEach(s=>{ const q = livePx[s]; if (/^\d/.test(s) ? q.date!==tdTW : (Date.now()-Date.parse(q.time.replace(" ","T")+"Z") > 20*3600e3)) delete livePx[s]; });
+    liveAt = Date.now();
+    if (n){ mergeLive(); livePend = true; }
+    // 手指正在滑（翻帳戶、看走勢）或正在打字時不重畫，等下一輪再畫；觸控結束事件沒收到時 8 秒後照畫（保險）
+    if (livePend && !(liveTouch && Date.now()-liveTouch < 8000) && !document.activeElement?.matches?.("input,textarea,select")){ livePend = false; renderBoard(); }
+  } finally { liveBusy2 = false; }
+}
+setInterval(liveTick, 30e3);
+document.addEventListener("visibilitychange", ()=>{ if (!document.hidden) setTimeout(liveTick, 800); });
+setTimeout(liveTick, 4000);
 let twBook = null, usBook = null, orders = [];
 // 今買賣：orders/{顧問 id} = {accounts:[…], date:"YYYY-MM-DD"(台北), buys:[{symbol,type,condition,price,qty,amount}], sells:[…]}；只認當天
 const tpeToday = () => new Date(Date.now()+8*36e5).toISOString().slice(0,10);
@@ -2781,7 +2832,7 @@ function renderToday(rows, usd){
   const shTot=list.reduce((x,o)=>x+o.r.h.shares,0);
   const g=document.createElement("div"); g.className="tdg";
   const k1=document.createElement("div"); k1.className="tdc1";
-  const ld=$("bListDate"); ld.textContent=day ? day.slice(5).replace("-","/")+(day<today()?" 收盤":"") : ""; ld.hidden = !day || bView!==1;
+  const ld=$("bListDate"); const lv=list.some(o=>o.r.lc?.src==="即時" && o.r.lc.date===day); ld.textContent=day ? day.slice(5).replace("-","/")+(lv&&liveAt ? " 即時 "+new Date(liveAt).toLocaleTimeString("zh-TW",{hour:"2-digit",minute:"2-digit",hour12:false}) : (day<today()?" 收盤":"")) : ""; ld.hidden = !day || bView!==1;
   const kd=document.createElement("b"); kd.textContent="持有 "+list.length+" 檔";
   const ks=document.createElement("small"); ks.textContent="共 "+fmtSh(shTot)+" 股"; k1.append(kd,ks);
   const k2=document.createElement("div"); k2.className="tdc2";
@@ -2958,7 +3009,7 @@ function boardCard(r, totMV, usd){
   hd.append(name, rt); c.appendChild(hd);
   const kv=document.createElement("div"); kv.className="kv";
   const add=(k,v,cls)=>{ const d=document.createElement("div"); const a=document.createElement("span"); a.textContent=k; const b=document.createElement("b"); b.textContent=v; if(cls) b.className=cls; d.append(a,b); kv.appendChild(d); };
-  add(["Alpha Vantage","Google Finance"].includes(r.lc?.src) && (Date.now()-Date.parse(r.lc.updatedAt||0))<864e5 ? "現價" : "收盤", close!=null?fmtPx(r.s, close)+(r.lc?.chg!=null?` (${r.lc.chg>=0?"+":""}${r.lc.chg.toFixed(2)}%)`:""):"—", r.lc?.chg!=null?(r.lc.chg>=0?"up":"down"):"");
+  add(["Alpha Vantage","Google Finance","即時"].includes(r.lc?.src) && (Date.now()-Date.parse(r.lc.updatedAt||0))<864e5 ? "現價" : "收盤", close!=null?fmtPx(r.s, close)+(r.lc?.chg!=null?` (${r.lc.chg>=0?"+":""}${r.lc.chg.toFixed(2)}%)`:""):"—", r.lc?.chg!=null?(r.lc.chg>=0?"up":"down"):"");
   add("成本", r.h?money(r.h.cost,usd):"—");
   const sgn = v => (v>=0?"+":"")+money(v,usd), cl = v => v>=0?"up":"down";
   const rz = r.h?.realized||0, dv = r.h?.div||0;
@@ -3135,7 +3186,7 @@ $("pxGo").addEventListener("click", async()=>{
 });
 (async()=>{
   const d = await window.claude?.use?.("db"); if(!d) return;
-  d.collection("prices").onSnapshot(s=>{ prices=s.docs.map(x=>({id:x.id,...x.data()})).filter(p=>p.symbol&&p.date&&p.close>0); renderBoard(); if (page==="acct" && !document.activeElement?.closest?.("#acctList")) renderAcctPage(); }, ()=>{});
+  d.collection("prices").onSnapshot(s=>{ dbPrices=s.docs.map(x=>({id:x.id,...x.data()})).filter(p=>p.symbol&&p.date&&p.close>0); mergeLive(); renderBoard(); if (page==="acct" && !document.activeElement?.closest?.("#acctList")) renderAcctPage(); }, ()=>{});
   d.collection("settings").doc("boardTabs").onSnapshot?.(x=>{ const o=x?.data?.()?.order; if (Array.isArray(o) && !tabDrag){ tabOrder=o; try{localStorage.setItem("board-tab-order",JSON.stringify(o));}catch(e){} renderBoard(); } }, ()=>{});
   d.collection("strategy").onSnapshot(s=>{ strategy={}; s.docs.forEach(x=>strategy[x.id]=x.data()); renderBoard(); }, ()=>{});
   d.collection("orders").onSnapshot(s=>{ orders = s.docs.map(x=>({id:x.id, ...x.data()})); renderBoard(); }, ()=>{});
@@ -3176,7 +3227,7 @@ async function fetchLive(force){
       got.add(s);
       const tt = String(r[5]??""), day = /^\d{4}-\d{2}-\d{2}/.test(tt) ? tt.slice(0,10) : today();
       const chg = gsNum(r[3]), prev = gsNum(r[4]);
-      const id = `${s}_${day}`, cur = prices.find(p=>p.id===id);
+      const id = `${s}_${day}`, cur = dbPrices.find(p=>p.id===id);   // 12/09：跟試算表裡的比，不跟即時價比（不然每次都會重寫）
       if (!cur || Math.abs(cur.close-px)>1e-9 || (cur.chg??null)!==chg || cur.src!=="Google Finance")
         writes.push(db.collection("prices").doc(id).set({symbol:s, date:day, close:px, chg, prevClose:prev, time:tt||null, src:"Google Finance", updatedAt:new Date().toISOString()}));
       n++;
@@ -3721,7 +3772,7 @@ showPage(page);
 // 小C、小金庫（代管）各有自己的淨值卡（股票總和＋現金總和），不算進 Tony 淨值（Tony 2026-12-03）。
 // 每天開總覽且資料完整時把當天淨值存進 db networth：Tony 的 id = 日期；小C／小金庫 id = 歸屬_日期（欄位 owner）。
 let hEntries = [], hNet = [], hMsgs = [], hTimer = null;
-const hLastSaved = {};
+const hLastSaved = {}, hSavedAt = {};   // hSavedAt：即時報價開著時，今日淨值快照最多 10 分鐘存一次（12/09）
 // Tony 2026-12-03：台股＋美股複委託＋信託 = 股票；台幣＋美金 = 現金
 const H_COLS = {stock:"#587086", cash:"#c18c5c", pension:"#879a78"};   // 和走勢線同色（Tony 12/04：方塊顏色要對上線條）
 const H_LAB = {stock:"股票總和", cash:"現金總和", pension:"勞退新制"};
@@ -4015,8 +4066,8 @@ function renderHome(){
     const complete = me.total>0 && !me.warn.some(w=>/缺/.test(w));
     if (db && complete){
       const d = today(), id = o==="tony" ? d : `${o}_${d}`, cur = hNet.find(x=>x.id===id), key = id+":"+Math.round(me.total);
-      if ((!cur || !cur.byAcct || (me.byAcct && me.byAcct['ctbc-pocket']!=null && !(cur.parts && cur.parts.stockPocket!=null)) || Math.abs(cur.total-me.total)>=1) && hLastSaved[o]!==key){
-        hLastSaved[o] = key;
+      if ((!cur || !cur.byAcct || (me.byAcct && me.byAcct['ctbc-pocket']!=null && !(cur.parts && cur.parts.stockPocket!=null)) || Math.abs(cur.total-me.total)>=1) && hLastSaved[o]!==key && (!cur || !liveAt || Date.now()-(hSavedAt[o]||0) > 10*60e3)){
+        hLastSaved[o] = key; hSavedAt[o] = Date.now();
         const parts = {}; Object.keys(me.g).forEach(k=>parts[k]=Math.round(me.g[k].v)); if (me.byAcct && me.byAcct['ctbc-pocket']!=null) parts.stockPocket=Math.round(me.byAcct['ctbc-pocket']);
         const byAcct = {}; Object.keys(me.byAcct||{}).forEach(k=>byAcct[k]=Math.round(me.byAcct[k]));
         const rec = {date:d, total:Math.round(me.total), parts, byAcct, rate:rate||null, updatedAt:new Date().toISOString()};

@@ -158,6 +158,17 @@
     catch(e){ throw e; }   // 12/08：讀不到要丟錯，不要回空的（不然年化會當成「缺期初股價」存進去）
   };
 
+  // 即時報價（12/09）：盤中由 index.html 每 30 秒呼叫；伺服器還沒貼 Live.gs 時回 null，畫面照舊用 Google 報價
+  window.hqLive = async syms => {
+    if (!KEY || !API || !syms.length) return null;
+    try {
+      const r = await fetch(API + "?key=" + encodeURIComponent(KEY) + "&live=" + encodeURIComponent(syms.join(",")) + "&t=" + Date.now(), {cache:"no-store"});
+      const j = await r.json();
+      if (j && j.ok && !j.q) return {noLive:true};   // 伺服器還沒裝 Live.gs（回的是整包資料）：先別再問
+      return j && j.ok && j.q ? j : null;
+    } catch(e){ return null; }
+  };
+
   window.claude = {
     async use(name){
       if (name === "db") return db;
