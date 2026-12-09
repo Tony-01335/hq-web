@@ -3978,7 +3978,7 @@ function homeToday(o){
   }
   sec("提醒", rRows);
   // 4.5) 除權息（Tony 2026-12-05）：顧問寄給 hq 的「除權息／拆股：代號 名稱」留言，解析出除息日／發放日，各歸屬看自己的
-  const dRowsX = [], dTodo = [];
+  const dRowsX = [], dTodo = [], dOpen = [];
   hDivs().forEach(ev=>{
     if (ev.owner!==o) return;
     const md = d => d.slice(5).replace("-","/"), shift = (ds, n) => { const d = new Date(ds+"T12:00:00"); d.setDate(d.getDate()+n); return tdYmd(d); };
@@ -3992,12 +3992,12 @@ function homeToday(o){
     if (ev.vote) dRowsX.push(row("🗳️", `${ev.sym} ${day(ev.ex)} 受益人會議表決分割`, sub, null, "wn"));
     else if (ev.pay && ev.pay<=t){
       const got = allTrades.some(x=>x.symbol===ev.sym && (x.type==="div"||x.type==="sdiv") && x.date>=ev.ex);
-      dTodo.push(row("💰", `${ev.sym} ${day(ev.pay)} 發放`, [sub, got?"":"入帳後記一筆"].filter(Boolean).join("・"), got ? hEl("span", "td-ok", "✓ 已登錄") : (ev.acct ? (b=>{ b.addEventListener("click", ()=>setType(ev.kind==="stock"?"sdiv":"div")); return b; })(goBtn("記帳", ev.acct, ev.sym)) : null), got?"":"wn"));
+      { const rr = row("💰", `${ev.sym} ${day(ev.pay)} 發放`, [sub, got?"":"入帳後記一筆"].filter(Boolean).join("・"), got ? hEl("span", "td-ok", "✓ 已登錄") : (ev.acct ? (b=>{ b.addEventListener("click", ()=>setType(ev.kind==="stock"?"sdiv":"div")); return b; })(goBtn("記帳", ev.acct, ev.sym)) : null), got?"":"wn"); dTodo.push(rr); if (!got) dOpen.push(rr); }
     } else if (ev.ex>=t) dRowsX.push(row("🗓️", `${ev.sym} ${day(ev.ex)} ${lab}${tag}`+(ev.pay?`・${md(ev.pay)} 發放`:""), sub, null, ev.tent?"wn":""));
     else if (ev.pay) dRowsX.push(row("🗓️", `${ev.sym} ${md(ev.pay)} 發放${tag}`, `${md(ev.ex)} 已${lab}`+(sub?"・"+sub:""), null));
     else dRowsX.push(row("🗓️", `${ev.sym} ${md(ev.ex)} 已${lab}`, sub, null));
   });
-  sec("除權息・發放了記得記帳", dTodo); sec("即將除權息／發放", dRowsX, true);
+  sec("除權息・發放了記得記帳", dTodo, true); items.push(...dOpen);   // 已登錄的不算件（Tony 12/10 截圖：已登錄卻顯示 1 件） sec("即將除權息／發放", dRowsX, true);
   // 5) 留言板（Tony 2026-12-04）：各顧問對話與財務總部之間的留言（試算表 db_messages）。等你決定的排前面，再來還沒處理的；點一下展開內容
   if (o==="tony"){
     const MN = {hq:"財務總部","tony-us":"Tony美股","tony-tw":"Tony台股","c-tw":"小C","vault-tw":"小金庫","tony-retirement":"退休金計劃"}, nm = k => MN[k]||k;
