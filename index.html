@@ -623,6 +623,12 @@ a.oside{padding:6px 12px}
 @media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .ldate .ld-blink{color:#fff}}
 :root[data-theme="dark"] .ldate .ld-blink{color:#fff}
 @keyframes ldBlink{0%,100%{opacity:1}50%{opacity:.3}}
+.fl-up{animation:flUp 1.2s ease-out}.fl-dn{animation:flDn 1.2s ease-out}
+@keyframes flUp{0%{background:rgba(229,57,53,.55);box-shadow:0 0 0 3px rgba(229,57,53,.55)}100%{background:transparent;box-shadow:0 0 0 3px transparent}}
+@keyframes flDn{0%{background:rgba(46,160,67,.55);box-shadow:0 0 0 3px rgba(46,160,67,.55)}100%{background:transparent;box-shadow:0 0 0 3px transparent}}
+.fl-up,.fl-dn{border-radius:5px}
+.trow .fl-up,.trow .fl-dn{width:fit-content;margin-left:auto}
+@media (prefers-reduced-motion: reduce){.fl-up,.fl-dn{animation:none}}
 @media (prefers-reduced-motion: reduce){.ldate .ld-blink{animation:none}}
 .tdg b.up{color:var(--buy)} .tdg b.down{color:var(--sell)}
 
@@ -2373,7 +2379,7 @@ const FEE_B = 0.0008;
 let prices = [], strategy = {}, bAcct = "cathay-us";
 // ---- 即時報價（12/09 Tony 同意）：盤中每 30 秒向 Apps Script 要證交所／Yahoo 即時價 ----
 // 只放在記憶體、蓋在畫面用的 prices 上；不寫進試算表（db_prices、收盤價、06:30 自動存淨值都照舊用 Google 收盤價）
-let livePend = false, liveTouch = 0;
+let livePend = false, liveTouch = 0, liveFlash = {};
 document.addEventListener("touchstart", ()=>{ liveTouch = Date.now(); }, {passive:true, capture:true});
 ["touchend","touchcancel"].forEach(t=>document.addEventListener(t, e=>{ if (!e.touches || !e.touches.length) liveTouch = 0; }, {passive:true, capture:true}));
 let dbPrices = [], livePx = {}, liveAt = 0, liveBusy2 = false, liveNext = 0, liveSymC = null, liveSymAt = 0;
@@ -2410,7 +2416,9 @@ async function liveTick(){
     let n = 0;
     Object.keys(j.q||{}).forEach(s=>{ const q = j.q[s]; if (!(q && q.px>0 && q.date)) return;
       if (/^\d/.test(s) && (q.date!==tdTW || (q.prev>0 && Math.abs(q.px/q.prev-1)>0.105))) return;   // 台股：不是今天的、或超過漲跌停（報價錯）不用
-      const o = livePx[s]; if (!o || o.px!==q.px || o.date!==q.date) n++; livePx[s] = q; });
+      const o = livePx[s]; if (!o || o.px!==q.px || o.date!==q.date) n++;
+      if (o && o.date===q.date && o.px!==q.px) liveFlash[s] = {up: q.px>o.px, at: Date.now()};   // 價格變了：閃紅（漲）／綠（跌）
+      livePx[s] = q; });
     // 換日：前一天的即時價丟掉，回到試算表的收盤
     Object.keys(livePx).forEach(s=>{ const q = livePx[s]; if (/^\d/.test(s) ? q.date!==tdTW : (Date.now()-Date.parse(q.time.replace(" ","T")+"Z") > 20*3600e3)) delete livePx[s]; });
     liveAt = Date.now();
@@ -2419,7 +2427,7 @@ async function liveTick(){
     if (livePend && !(liveTouch && Date.now()-liveTouch < 8000) && !document.activeElement?.matches?.("input,textarea,select")){ livePend = false; renderBoard(); }
   } finally { liveBusy2 = false; }
 }
-setInterval(liveTick, 30e3);
+setInterval(liveTick, 10e3);   // 12/09 Tony：10 秒更新（伺服器快取 8 秒）
 document.addEventListener("visibilitychange", ()=>{ if (!document.hidden) setTimeout(liveTick, 800); });
 setTimeout(liveTick, 4000);
 let twBook = null, usBook = null, orders = [];
@@ -2864,9 +2872,11 @@ function renderToday(rows, usd){
     const b2=document.createElement("small"); b2.className=sg(d??0);
     b2.textContent = d!=null ? `${d>=0?"+":""}${fmt(d,2)}　${pctS(d/pv,1)}` : "缺前收"; c2.append(b,b2);
     // 漲跌到或接近 ±10%（≥9.5%）：現價和漲跌% 亮燈，台股漲跌停、美股大漲大跌都看得到（Tony 2026-12-03）
-    if (d!=null && pv>0 && Math.abs(d/pv)>=0.095) b.classList.add("lim");   // 只有現價有底色；漲跌、漲跌幅照一般文字（Tony 12/08）
+    if (d!=null && pv>0 && Math.abs(d/pv)>=0.095) b.classList.add("lim");
+    const lf = liveFlash[r.s], lfOn = lf && Date.now()-lf.at < 2500;   // 即時價剛跳動（12/09 Tony：像券商一樣閃紅綠）   // 只有現價有底色；漲跌、漲跌幅照一般文字（Tony 12/08）
     const c3=document.createElement("span"); const c=document.createElement("b"); c.className=sg(pl??0);
     c.textContent = pl!=null ? (pl>0?"+":"")+money(pl,usd) : "—"; c3.append(c);
+    if (lfOn){ b.classList.add(lf.up?"fl-up":"fl-dn"); c.classList.add(lf.up?"fl-up":"fl-dn"); }
     row.append(c1,c2,c3); box.append(row, det);
   });
   if (!list.length) box.innerHTML='<div class="empty">還沒有今日報價。</div>';
