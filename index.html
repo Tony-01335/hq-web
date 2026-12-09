@@ -1174,6 +1174,8 @@ body{-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
 #trTrend .trleg{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:.72rem;color:var(--muted);margin-top:4px}
 #trTrend .trleg span{display:inline-flex;align-items:center;gap:4px}
 #trTrend .trleg svg{position:static;width:12px;height:12px}
+#trTrend .trleg span[data-k]{cursor:pointer;padding:2px 8px;border:1px solid var(--line);border-radius:999px;-webkit-tap-highlight-color:transparent;user-select:none}
+#trTrend .trleg span[data-k].off{opacity:.35;text-decoration:line-through}
 </style>
 <style id="exp-ink">
 /* 記帳「墨印」外觀（Tony 12/5 核准）：印章字分類、墨色數字、細線帳本、文字式切換 */
@@ -2717,6 +2719,10 @@ function goTrade(sym, from){
    價格點＝每筆交易的成交價＋報價表存過的收盤（db prices）；有更長的歷史價之後再補。成本照 FIFO（同持股明細）。
    副作用：只在交易頁、選了個股、按「走勢」才畫；平常停在「紀錄」（一進頁面要看得到最近紀錄）；圖上觸控 pan-y，縱向捲動不受影響；放開手指沒收到也不會卡（只用 pointer capture，沒有全域旗標）。 */
 document.querySelectorAll("#lgSeg button").forEach(b=>b.addEventListener("click",()=>{ trView = b.dataset.v; trSel = null; render(); }));
+let trMkOff = new Set(); try { trMkOff = new Set(JSON.parse(localStorage.getItem("tr-mk-off")||"[]")); } catch(e){}
+function trLegMark(){ $("trLeg")?.querySelectorAll("[data-k]").forEach(x=>{ const off = trMkOff.has(x.dataset.k); x.classList.toggle("off", off); x.setAttribute("aria-pressed", String(!off)); }); }
+setTimeout(()=>$("trLeg")?.addEventListener("click", ev=>{ const x = ev.target.closest("[data-k]"); if (!x) return; const k = x.dataset.k; trMkOff.has(k) ? trMkOff.delete(k) : trMkOff.add(k);
+  try { localStorage.setItem("tr-mk-off", JSON.stringify([...trMkOff])); } catch(e){} trLegMark(); if (typeof trDraw==="function" && trS) trDraw(); }), 0);
 const TR_K = {buy:["加碼","var(--buy)"],dca:["定期定額","var(--buy)"],sell:["賣出","var(--sell)"],div:["股息","var(--div)"],sdiv:["股利","var(--sdiv)"]};
 function trBuild(sym){
   const list = trades.filter(t=>t.symbol===sym && acctOf(t)===acct && !t.check).sort((a,b)=>a.date.localeCompare(b.date) || (a.id||"").localeCompare(b.id||""));
@@ -2770,7 +2776,7 @@ function renderTradeTrend(){
   const s = $("trSvg"); if (!trS || trS.pts.length<2){ s.innerHTML=""; $("trProbe").textContent="這一檔的交易或收盤價還不夠畫走勢。"; return; }
   if (!trSel || !trS.pts.some(p=>p.d===trSel.d)) trSel = null; else trSel = trS.pts.find(p=>p.d===trSel.d);
   trProbe(trSel || trS.pts[trS.pts.length-1]); if (!trSel) $("trProbe").lastChild.textContent = "按住圖左右滑，看當時的股價、均價、市值與報酬率；點到有動作的那天，再點一下看那筆紀錄";
-  const L = $("trLeg"); L.innerHTML = `<span><svg viewBox="0 0 12 12"><path d="M1 6h10" stroke="var(--fg)" stroke-width="2"/></svg>股價</span><span><svg viewBox="0 0 12 12"><path d="M1 6h10" stroke="var(--warn)" stroke-width="1.6" stroke-dasharray="3 2"/></svg>我的均價</span><span><svg viewBox="0 0 12 12"><rect x="1" y="2" width="10" height="8" fill="var(--buy)" opacity=".25"/></svg>賺</span><span><svg viewBox="0 0 12 12"><rect x="1" y="2" width="10" height="8" fill="var(--sell)" opacity=".25"/></svg>賠</span><span><svg viewBox="0 0 12 12"><circle cx="6" cy="6" r="5.5" fill="var(--buy)"/><text x="6" y="8.6" text-anchor="middle" style="font-size:7px;font-weight:700;fill:#fff">B</text></svg>加碼</span><span><svg viewBox="0 0 12 12"><circle cx="6" cy="6" r="3" fill="var(--panel)" stroke="var(--buy)" stroke-width="1.5"/></svg>定期定額</span><span><svg viewBox="0 0 12 12"><circle cx="6" cy="6" r="5.5" fill="var(--sell)"/><text x="6" y="8.6" text-anchor="middle" style="font-size:7px;font-weight:700;fill:#fff">S</text></svg>賣出</span>`;
+  const L = $("trLeg"); L.innerHTML = `<span><svg viewBox="0 0 12 12"><path d="M1 6h10" stroke="var(--fg)" stroke-width="2"/></svg>股價</span><span><svg viewBox="0 0 12 12"><path d="M1 6h10" stroke="var(--warn)" stroke-width="1.6" stroke-dasharray="3 2"/></svg>我的均價</span><span><svg viewBox="0 0 12 12"><rect x="1" y="2" width="10" height="8" fill="var(--buy)" opacity=".25"/></svg>賺</span><span><svg viewBox="0 0 12 12"><rect x="1" y="2" width="10" height="8" fill="var(--sell)" opacity=".25"/></svg>賠</span><span data-k="buy" role="button"><svg viewBox="0 0 12 12"><circle cx="6" cy="6" r="5.5" fill="var(--buy)"/><text x="6" y="8.6" text-anchor="middle" style="font-size:7px;font-weight:700;fill:#fff">B</text></svg>加碼</span><span data-k="dca" role="button"><svg viewBox="0 0 12 12"><circle cx="6" cy="6" r="3" fill="var(--panel)" stroke="var(--buy)" stroke-width="1.5"/></svg>定期定額</span><span data-k="sell" role="button"><svg viewBox="0 0 12 12"><circle cx="6" cy="6" r="5.5" fill="var(--sell)"/><text x="6" y="8.6" text-anchor="middle" style="font-size:7px;font-weight:700;fill:#fff">S</text></svg>賣出</span>`; trLegMark();
   trDraw();
 }
 let trRange = 0;   // 走勢區間（月數，0＝全部）；每次開 APP 從「全部」開始
@@ -2783,7 +2789,7 @@ function trDraw(){
   const n = pts.length, L = pts[n-1], d0 = pts[0].d;
   const ml=2, mr=46, top=10, bot=H-112, h=bot-top, t2=bot+30, h2=H-t2-20;
   const t0=Date.parse(d0), tN=Date.parse(L.d), X=d=>ml+(Date.parse(d)-t0)/(tN-t0||1)*(W-ml-mr);
-  const evs = trS.ev.filter(e=>(e.k==="buy"||e.k==="dca"||e.k==="sell") && e.t.date>=d0);
+  const evs = trS.ev.filter(e=>(e.k==="buy"||e.k==="dca"||e.k==="sell") && !trMkOff.has(e.k) && e.t.date>=d0);   // 12/09 Tony：點圖例可隱藏加碼／賣出／定期定額
   const pv=[]; pts.forEach(p=>{ if (p.px) pv.push(p.px); if (p.avg) pv.push(p.avg); }); evs.forEach(e=>{ if (e.px>0) pv.push(e.px); });
   let pmin=Math.min(...pv), pmax=Math.max(...pv); const pp=(pmax-pmin)*0.08||pmax*0.05||1; pmin-=pp; pmax+=pp;
   const Y=v=>top+(pmax-v)/(pmax-pmin)*h;
