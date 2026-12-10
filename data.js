@@ -84,7 +84,9 @@
         queue.forEach(applyOp);
         emitAll(false);
         fails = 0; badge();
-        if (j.sec && j.sec.badToday >= 5) badge("今天有 " + j.sec.badToday + " 次存取碼錯誤的嘗試");
+        // 12/10 Tony：同一個次數只提示一次（點一下或 10 秒後收起，記住看過了），次數有增加才再提示；以前每次讀資料都重新浮出來
+        if (j.sec && j.sec.badToday >= 5){ const sk = new Date(Date.now() + 8*3600e3).toISOString().slice(0,10) + "|" + j.sec.badToday;
+          if (ls.get("hq-bad-seen") !== sk) badge("今天有 " + j.sec.badToday + " 次存取碼錯誤的嘗試・點一下關閉", "bad:" + sk); }
       } catch(e){ fails++; badge("連不上資料・點這裡可貼設定碼", true); }
       finally { pulling = null; }
     })();
@@ -203,7 +205,9 @@
 
   // ---- 狀態小標籤 ----
   let badgeEl = null, baseText = "", baseTap = false;
-  function badge(text, tap){ baseText = text || ""; baseTap = !!tap; renderBadge(); }
+  let badT = null;
+  function badge(text, tap){ baseText = text || ""; baseTap = tap || false; renderBadge();
+    clearTimeout(badT); if (typeof tap === "string" && tap.startsWith("bad:")) badT = setTimeout(() => { if (baseTap === tap){ ls.set("hq-bad-seen", tap.slice(4)); badge(); } }, 10000); }
   // 有還沒上傳的紀錄才提示；點一下看是哪幾筆
   // 12/10 根治假警報：收盤後 APP 一次寫 20 多檔收盤價，伺服器要 20 秒以上，以前 8 秒就跳「還沒存到雲端」。
   //   改成：真的連續失敗 3 次（約 20 秒），或最舊那筆放了 60 秒還沒送出，才提示。
@@ -217,7 +221,9 @@
     }
     if (pendingShown()){ badgeEl.textContent = "有 " + queue.length + " 筆還沒存到雲端・點我看"; badgeEl.hidden = false; badgeEl.style.pointerEvents = "auto"; badgeEl.onclick = openPending; return; }
     badgeEl.textContent = baseText; badgeEl.hidden = !baseText;
-    badgeEl.style.pointerEvents = baseTap ? "auto" : "none"; badgeEl.onclick = baseTap ? () => askKey("貼上新的設定碼") : null;
+    const bad = typeof baseTap === "string" && baseTap.startsWith("bad:");
+    badgeEl.style.pointerEvents = baseTap ? "auto" : "none";
+    badgeEl.onclick = bad ? () => { ls.set("hq-bad-seen", baseTap.slice(4)); badge(); } : baseTap ? () => askKey("貼上新的設定碼") : null;
   }
   const opLabel = o => { const d = o.data || {}, bits = [d.date, d.symbol, ({buy:"買進",sell:"賣出",div:"股息",sdiv:"股利",split:"分割",merge:"合併"})[d.type] || d.type, d.amount!=null ? "$" + d.amount : "", d.account].filter(Boolean);
     return ({set:"新增／修改", update:"修改", delete:"刪除"})[o.op] + "・" + o.col + "・" + (bits.length ? bits.join(" ") : o.id); };
