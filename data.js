@@ -92,10 +92,10 @@
   }
 
   // ---- 寫：先改畫面，再批次送到試算表 ----
-  let flushT = null, flushing = false, retryMs = 3000, wFails = 0;
+  let flushT = null, flushing = false, retryMs = 3000, wFails = 0, lastWErr = "";
   function enqueue(op){
-    applyOp(op); queue.push(op); ls.set(LS_QUEUE, JSON.stringify(queue));
-    emit(op.col, false);
+    op._t = Date.now(); applyOp(op); queue.push(op); ls.set(LS_QUEUE, JSON.stringify(queue));   // _t 只留在手機，送出前拿掉
+    emit(op.col, false); setTimeout(renderBadge, 8500);
     clearTimeout(flushT); flushT = setTimeout(flush, 60);
     return Promise.resolve();
   }
@@ -104,16 +104,16 @@
     flushing = true;
     const batch = queue.slice(0, 200);
     try {
-      const r = await fetch(API, { method:"POST", headers:{"Content-Type":"text/plain;charset=utf-8"}, body: JSON.stringify({key:KEY, ops:batch}) });
+      const r = await fetch(API, { method:"POST", headers:{"Content-Type":"text/plain;charset=utf-8"}, body: JSON.stringify({key:KEY, ops:batch.map(o=>{ const c = Object.assign({}, o); delete c._t; return c; })}) });
       const j = await r.json();
       if (!j.ok) throw new Error(j.error || "write_failed");
       queue = queue.slice(batch.length); ls.set(LS_QUEUE, JSON.stringify(queue));
-      retryMs = 3000; wFails = 0; badge();
+      retryMs = 3000; wFails = 0; lastWErr = ""; badge(); renderBadge();
     } catch(e){
+      lastWErr = String(e && e.message || e);
       // 12/09：偶爾連線失敗會自己重試成功，前幾次只說「稍後自動重試」；連續失敗 5 次（約 1.5 分鐘）才提示貼設定碼
       wFails++;
-      if (wFails < 5) badge("有 " + queue.length + " 筆等待上傳・稍後自動重試");
-      else badge("有 " + queue.length + " 筆還沒存到雲端・點這裡可貼設定碼", true);   // 12/08 換網址時這個也要能點
+      renderBadge();   // 12/10：還沒上傳的紀錄一直提示（點開看是哪幾筆、可立刻重傳），不再因為讀取成功或失敗 5 次就消失
       setTimeout(flush, retryMs); retryMs = Math.min(retryMs * 2, 60000);
     } finally {
       flushing = false;
@@ -189,15 +189,44 @@
   };
 
   // ---- 狀態小標籤 ----
-  let badgeEl = null;
-  function badge(text, tap){
+  let badgeEl = null, baseText = "", baseTap = false;
+  function badge(text, tap){ baseText = text || ""; baseTap = !!tap; renderBadge(); }
+  // 有還沒上傳的紀錄就一直顯示（寫入後 8 秒還沒送出、或已經失敗過才顯示，免得一般存檔時閃一下）；點一下看是哪幾筆
+  function pendingShown(){ return queue.length > 0 && (wFails > 0 || !KEY || Date.now() - (queue[0]._t || 0) > 8000); }
+  function renderBadge(){
     if (!badgeEl){
       badgeEl = document.createElement("div");
       badgeEl.style.cssText = "position:fixed;left:50%;transform:translateX(-50%);top:calc(6px + env(safe-area-inset-top,0px));z-index:50;font:600 12px -apple-system,sans-serif;background:var(--warn,#b7791f);color:var(--panel,#fff);padding:4px 10px;border-radius:999px;pointer-events:none";
-      document.body.appendChild(badgeEl);
+      if (document.body) document.body.appendChild(badgeEl); else return;
     }
-    badgeEl.textContent = text || ""; badgeEl.hidden = !text;
-    badgeEl.style.pointerEvents = tap ? "auto" : "none"; badgeEl.onclick = tap ? () => askKey("貼上新的設定碼") : null;
+    if (pendingShown()){ badgeEl.textContent = "有 " + queue.length + " 筆還沒存到雲端・點這裡查看"; badgeEl.hidden = false; badgeEl.style.pointerEvents = "auto"; badgeEl.onclick = openPending; return; }
+    badgeEl.textContent = baseText; badgeEl.hidden = !baseText;
+    badgeEl.style.pointerEvents = baseTap ? "auto" : "none"; badgeEl.onclick = baseTap ? () => askKey("貼上新的設定碼") : null;
+  }
+  const opLabel = o => { const d = o.data || {}, bits = [d.date, d.symbol, ({buy:"買進",sell:"賣出",div:"股息",sdiv:"股利",split:"分割",merge:"合併"})[d.type] || d.type, d.amount!=null ? "$" + d.amount : "", d.account].filter(Boolean);
+    return ({set:"新增／修改", update:"修改", delete:"刪除"})[o.op] + "・" + o.col + "・" + (bits.length ? bits.join(" ") : o.id); };
+  function openPending(){
+    let box = document.getElementById("hq-pending"); if (box) box.remove();
+    box = document.createElement("div"); box.id = "hq-pending";
+    box.style.cssText = "position:fixed;inset:0;z-index:100;background:rgba(0,0,0,.55);display:grid;place-items:center;padding:24px";
+    const card = document.createElement("div");
+    card.style.cssText = "background:var(--panel,#fff);color:var(--fg,#17201c);border-radius:18px;padding:18px;width:100%;max-width:380px;max-height:80vh;overflow:auto;display:grid;gap:10px;font:15px -apple-system,'PingFang TC',sans-serif";
+    const paint = () => {
+      card.innerHTML = "";
+      const h = document.createElement("b"); h.style.fontSize = "1.05rem"; h.textContent = queue.length ? "還沒存到雲端的紀錄（" + queue.length + " 筆）" : "都已經存到雲端了"; card.append(h);
+      if (queue.length){
+        const n = document.createElement("span"); n.style.cssText = "font-size:.82rem;color:var(--muted,#66736d)";
+        n.textContent = "這些只存在這支手機，電腦或別的裝置看不到。重傳是安全的：每筆都有固定編號，傳兩次也只會是同一筆，不會變重複。" + (lastWErr ? "最近一次失敗原因：" + lastWErr : "");
+        card.append(n);
+        queue.slice(0, 40).forEach(o => { const d = document.createElement("div"); d.style.cssText = "font-size:.85rem;padding:6px 0;border-top:1px solid var(--line,#dde3e0)"; const ago = o._t ? Math.max(0, Math.round((Date.now() - o._t) / 60000)) : null; d.textContent = opLabel(o) + (ago!=null ? "（" + (ago < 1 ? "剛剛" : ago < 90 ? ago + " 分鐘前" : Math.round(ago / 60) + " 小時前") + "）" : ""); card.append(d); });
+        if (queue.length > 40){ const m = document.createElement("span"); m.textContent = "…還有 " + (queue.length - 40) + " 筆"; card.append(m); }
+      }
+      const row = document.createElement("div"); row.style.cssText = "display:flex;gap:8px";
+      const mk = (t, f, primary) => { const b = document.createElement("button"); b.type = "button"; b.textContent = t; b.style.cssText = "flex:1;font:inherit;font-weight:700;padding:10px;border-radius:12px;border:" + (primary ? "0;background:var(--accent,#0f6b5c);color:var(--accent-ink,#fff)" : "1px solid var(--line,#dde3e0);background:none;color:inherit"); b.onclick = f; return b; };
+      if (queue.length) row.append(mk("立刻重傳", async () => { retryMs = 3000; wFails = 0; if (!KEY){ box.remove(); askKey("貼上設定碼後會自動重傳"); return; } clearTimeout(flushT); for (let i = 0; i < 40 && flushing; i++) await new Promise(r => setTimeout(r, 500)); await flush(); renderBadge(); paint(); }, true));
+      row.append(mk("關閉", () => box.remove())); card.append(row);
+    };
+    paint(); box.append(card); box.onclick = e => { if (e.target === box) box.remove(); }; document.body.appendChild(box);
   }
 
   // ---- 第一次使用：輸入存取碼 ----
@@ -222,6 +251,7 @@
   }
 
   function start(){
+    renderBadge(); setInterval(renderBadge, 15000);
     if (!KEY || !API) askKey(); else { pull().then(flush); }
     setInterval(() => { if (!document.hidden) pull(); }, POLL_MS);
     document.addEventListener("visibilitychange", () => { if (!document.hidden && Date.now() - pulledAt > 20000) pull(); });

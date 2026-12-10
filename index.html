@@ -3397,7 +3397,7 @@ $("pxGo").addEventListener("click", async()=>{
   d.collection("strategy").onSnapshot(s=>{ strategy={}; s.docs.forEach(x=>strategy[x.id]=x.data()); renderBoard(); }, ()=>{});
   d.collection("orders").onSnapshot(s=>{ orders = s.docs.map(x=>({id:x.id, ...x.data()})); renderBoard(); }, ()=>{});
   d.collection("holdings").onSnapshot(s=>{ hdb = {}; s.docs.forEach(x=>{ hdb[x.id] = x.data(); }); hdbReady = true; renderBoard(); }, ()=>{});
-  d.collection("settings").doc("closeSignal").onSnapshot?.(x=>{ const n = x?.data?.() || null; const o = JSON.stringify(closeSig||null), m = JSON.stringify(n); closeSig = n; if (o!==m) homeSoon(); }, ()=>{});   // 顧問收到收盤暗號後寫的「已結算下單日」（Tony 12/09）
+  d.collection("settings").doc("closeSignal").onSnapshot?.(x=>{ const n = x?.data?.() || null; const o = JSON.stringify(window.closeSig||null), m = JSON.stringify(n); window.closeSig = n; if (o!==m) homeSoon(); }, ()=>{});   // 顧問收到收盤暗號後寫的「已結算下單日」（Tony 12/09）
   d.collection("settings").doc("xirr").onSnapshot?.(x=>{ xirrDoc = x?.data?.() || null; xirrDocReady = true; setTimeout(saveXirr, 1500); }, ()=>{ xirrDocReady = true; });
   setTimeout(()=>{ xirrDocReady = true; saveXirr(); }, 8000); setInterval(saveXirr, 5*60e3);
   d.collection("playbooks").onSnapshot(s=>{ const x=s.docs.find(x=>x.id==="tony-tw"), u=s.docs.find(x=>x.id==="tony-us"); twBook = x ? x.data() : null; usBook = u ? u.data() : null; books = s.docs.filter(d=>d.id!=="tony-us").map(d=>({id:d.id, ...d.data()})); renderBoard(); }, ()=>{});
@@ -3987,7 +3987,6 @@ const H_OWNERS = [{o:"tony", n:"Tony", icon:"👤"}, {o:"c", n:"小C", icon:"�
 // Tony 2026-12-03：總覽跟股票頁一樣，上方三個 icon 切換 Tony／小C／小金庫
 let hSel = "tony";
 // Tony 2026-12-04：每次重開一律先看 Tony，不記上次選誰
-var closeSig = null;   // settings/closeSignal
 let hProbe = null, hDrag = false;   // 走勢圖數值框：停在哪個時間點（重畫總覽後要還原）、手指是否正在滑
 function homeSoon(){ clearTimeout(hTimer); if (hDrag && Date.now()-hDrag > 8000) hDrag = false;   // 保險：觸控結束事件萬一沒收到（切到別的 APP 等），最多擋 8 秒，總覽不會卡住不更新
   hTimer = setTimeout(()=>{ if (hDrag) return homeSoon(); renderHome(); }, hDrag ? 400 : 80); }   // 手指正在圖上滑時先不重畫（資料同步會打斷）
@@ -4101,7 +4100,7 @@ function homeToday(o){
       // 12/09 Tony：收盤後這張單就結束了——有記帳＝「✓ 已成交」，沒有＝「未成交」（沒有下單鈕、不算件；留記帳鈕以防其實有成交）
       // 判定「未成交」：Tony 在顧問對話打「X月X日收盤／本週收盤／本月收盤」＝當天都記完了，顧問寫 settings/closeSignal[單的id]=單日期；沒訊號就一直待判（Tony 12/09）
       const oD = od.date||t, oD1 = (d=>{ const z=new Date(d+"T12:00:00"); z.setDate(z.getDate()+1); return tdYmd(z); })(oD);
-      const closed = !!(closeSig && typeof closeSig[od.id]==="string" && closeSig[od.id] >= oD);   // 只有顧問寫了收盤訊號（已結算到這張單的下單日）才判未成交，沒有時間備援（Tony 12/09）
+      const closeSig = window.closeSig, closed = !!(closeSig && typeof closeSig[od.id]==="string" && closeSig[od.id] >= oD);   // 只有顧問寫了收盤訊號（已結算到這張單的下單日）才判未成交，沒有時間備援（Tony 12/09）
       const doneS = !isDca && a && allTrades.some(y=>y.symbol===x.symbol && y.type===(side==="買"?"buy":"sell") && acctOf(y)===a && (y.date===oD || (usd && y.date===oD1)));   // 策略單已記帳就打勾，不再算待辦（Tony 12/07）
       if (doneS) btn = hEl("span", "td-ok", "✓ 已成交");
       else if (!isDca && a && closed){ const w = hEl("div", "td-btns"); w.append(hEl("span", "td-ok", "未成交"), goBtn("記帳", a, x.symbol)); btn = w; }
