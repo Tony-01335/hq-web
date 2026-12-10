@@ -70,6 +70,10 @@ html.st-lock,html.st-lock body{overflow:hidden}
 .st-prow{display:flex;align-items:center;gap:6px;padding:3px 0;font-size:.82rem}
 .st-prow .st-in{width:auto;flex:1}
 .st-prow .st-to{text-align:left}
+#bStrat .st-acct > .st-k{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.st-aedit{font-weight:700;flex:0 0 auto}
+.st-apar{border-top:1px solid var(--fg);border-radius:12px}
+.st-apar .st-step > span{flex:1;min-width:0;line-height:1.4}
 .st-quick{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 6px}
 .st-quick .st-add[aria-pressed="true"]{border-style:solid;border-color:var(--fg);background:var(--accent-soft);font-weight:700}
 .st-sheet .st-dsel{width:auto;flex:0 1 auto;max-width:38%;padding:6px 6px;font-size:16px}
@@ -86,7 +90,7 @@ html.st-lock,html.st-lock body{overflow:hidden}
 .st-b2{border:0;background:var(--fg);color:var(--panel)}
 .st-b2:disabled{opacity:.5}
 .st-diff{border:1px solid var(--line);border-radius:12px;padding:6px 12px;margin:8px 0}
-.st-drow{display:grid;grid-template-columns:92px 1fr;gap:8px;padding:5px 0;border-top:1px solid var(--line);font-size:.84rem}
+.st-drow{display:grid;grid-template-columns:112px 1fr;gap:8px;padding:5px 0;border-top:1px solid var(--line);font-size:.84rem}
 .st-drow:first-child{border-top:0}
 .st-drow s{text-decoration:line-through}
 .st-imp{display:grid;gap:2px;font-size:.82rem;margin-top:8px}
@@ -3348,7 +3352,7 @@ function stDivText(d, book){
 function stModel(book, s, sym){
   const div = stDivParse(book, sym, s);
   s = s || {}; const us = book.id==="tony-us", b = s.buy || {}, sl = s.sell || {};
-  const m = {role: s.role || "", buy:{type:"none"}, sell:{type:"hold"}, div};
+  const m = {role: s.role || "", buy:{type:"none"}, sell:{type:"hold"}, div, stage: s.currentStage ?? null};
   if (s.dca) m.buy = {type:"dca", days:[...(s.dca.days||[])], amount:s.dca.amount ?? null, stopWeightPct:s.dca.stopWeightPct ?? null};
   else if (b.type==="dailyDrop") m.buy = {type:"dailyDrop", dropPct:b.dropPct ?? null, unit: b.lots!=null ? "lots" : b.amount!=null ? "amount" : "shares", qty: b.lots ?? b.amount ?? b.shares ?? null,
     stopBuyWeightPct:b.stopBuyWeightPct ?? null, requireWeightBelowPct:b.requireWeightBelowPct ?? null, stopBuyPrice:b.stopBuyPrice ?? null};
@@ -3372,6 +3376,7 @@ function stProcText(list){ return list.length ? "處分資金 "+list.map(x=>x.to
 function stApply(book, s0, m, sym){
   const us = book.id==="tony-us", usd = us, n = stClone(s0) || {}, b = m.buy, sl = m.sell;
   if (m.role) n.role = m.role;
+  if ((s0?.currentStage ?? null)!==m.stage){ if (m.stage==null) delete n.currentStage; else n.currentStage = m.stage; }   // Tony 12/10：停利階段也可手動調
   // 股息去處：有改才寫，並把顧問文字規則裡講股息的那幾條換成一條新的（保留原本括號裡的補充說明，例如信託配息先轉富邦）
   { const d0 = stDivParse(book, sym, s0); const strip = x => JSON.stringify({mode:x.mode, split:x.split});
     if (strip(d0)!==strip(m.div)){
@@ -3466,6 +3471,7 @@ function stLines(m, usd){
   if (b.type==="ladder"){ L.push(["階梯", (b.preset==="custom"?"自訂 ":b.preset+" ")+b.drops.join("／")+"%"]); L.push(["每階股數 N", String(b.N)]); L.push(["佔比超過停買", b.stopBuyWeightPct!=null ? stPct(b.stopBuyWeightPct) : "不設"]); }
   if (b.type==="priceTiers") L.push(["價位", b.tiers.map(x=>`${x.price} 買 ${stAmt(x.amount, usd)}`).join("、")]);
   if (m.div) L.push(["股息去處", stDivText(m.div)]);
+  if (m.stage!=null || (s && (s.type==="tpA"||s.type==="stageLadder"))) L.push(["目前停利階段", m.stage!=null ? `第 ${m.stage} 階` : "顧問自己算"]);
   L.push(["賣出方式", nm(ST_SELL,s.type)]);
   if (s.type==="tpA"||s.type==="stageLadder") L.push(["停利階梯", s.stages.map(x=>x.t+"%"+(x.r!=null?`(<${x.r}%回)`:"")).join("／")]);
   if (s.type==="tpA"){ L.push(["每次賣出", s.n+" 股"]); L.push(["佔比低於不賣", s.minWeightPct!=null ? stPct(s.minWeightPct) : "不設"]); }
@@ -3529,7 +3535,7 @@ function renderStrat(){
   const kv = [["今買賣列出距離", pr.sellShowWithin!=null ? stPct(pr.sellShowWithin*100)+" 內" : ""], ["可承受回撤", String(book.riskTolerance||"").match(/\d+%/)?.[0]||""],
     ["美國註冊資產停買線", book.usAssetCap?.stopBuyUsd ? book.usAssetCap.stopBuyUsd.toLocaleString("en-US")+" 美元" : ""]].filter(x=>x[1]);
   kv.forEach(([k,v])=>{ const r=mk("div","st-kv"); r.append(mk("span",null,k), mk("b",null,v)); head.append(r); });
-  head.append(mk("div","st-note","帳戶規則先只顯示，要改請在專案聊天跟總部說。"));
+  { const eb = mk("button","st-undo st-aedit","修改"); eb.type="button"; eb.addEventListener("click", ()=>stAcctOpen(book.id)); head.querySelector(".st-k").append(eb); }
   box.append(head);
   // 個股：這個帳戶持有的＋（只在顧問的第一個帳戶）還沒建倉的策略
   const H = holdings(allTrades.filter(t=>acctOf(t)===bAcct)), held = Object.keys(H).filter(s=>H[s].shares>1e-9);
@@ -3562,7 +3568,7 @@ function renderStrat(){
   logs.slice(0, stLogAll ? 50 : 5).forEach(x=>{
     const r = mk("div","st-lrow"), t = mk("div");
     t.append(mk("div",null, `${String(x.at).slice(5,16).replace("T"," ").replace("-","/")} ${x.symbol} ${x.restoreOf?"還原":""}`), mk("div","q", (x.summary||"").slice(0,80)));
-    const bt = mk("button","st-undo","還原"); bt.type="button"; bt.addEventListener("click", ()=>stOpen(book.id, x.symbol, x));
+    const bt = mk("button","st-undo","還原"); bt.type="button"; bt.addEventListener("click", ()=>x.symbol==="帳戶規則" ? stAcctOpen(book.id, x) : stOpen(book.id, x.symbol, x));
     r.append(t, bt); lg.append(r); });
   if (logs.length>5){ const more = mk("button","st-more", stLogAll ? "收起" : "全部"); more.type="button"; more.addEventListener("click",()=>{ stLogAll=!stLogAll; renderStrat(); }); lg.append(more); }
   box.append(lg);
@@ -3587,6 +3593,7 @@ function stOpen(bookId, sym, log){
 }
 function stDraw(){
   const card = document.getElementById("stCard"); if (!card || !stEd) return;
+  if (stEd.kind==="acct") return stAcctDraw(card);
   const E = stEd, m = E.m, mk = (t,c,x)=>{ const e=document.createElement(t); if(c) e.className=c; if(x!=null) e.textContent=x; return e; };
   const book = E.bookId==="tony-us" ? {id:"tony-us", ...usBook} : books.find(b=>b.id===E.bookId);
   card.textContent = ""; card.append(mk("div","rs-grip"));
@@ -3606,11 +3613,14 @@ function stDraw(){
       const tx = mk("div"); tx.append(mk("div","st-ot",t)); if (d) tx.append(mk("div","st-od",d)); r.append(tx, mk("i","st-radio"));
       r.addEventListener("click", ()=>{ if (cur.type===k) return; if (isBuy) m.buy = stDefault(k, m.buy, E); else m.sell = stDefault(k, m.sell, E); stDraw(); });
       card.append(r);
-      if (cur.type===k) card.append(stParams(isBuy ? m.buy : m.sell, E, mk));
+      if (cur.type===k){ const pw = stParams(isBuy ? m.buy : m.sell, E, mk);
+        if (!isBuy && (k==="tpA"||k==="stageLadder")) pw.append(stStep("目前在第幾階", ()=>m.stage, v=>{ m.stage=v; }, {min:1, max:(m.sell.stages||[]).length||9, optional:true, start:1}),
+          mk("div","st-note","一般由顧問照規則自己升降階；只有你確定要手動調時才改。按到「不設」＝交給顧問算。"));
+        card.append(pw); }
     });
   }
   const st = stStatus(book, E.sym, E.orig, null);
-  card.append(mk("div","rs-f st-state", `目前狀態只顯示、不在這裡改${st.txt?"："+st.txt:""}。要手動調整階段，請在專案聊天跟總部說。`));
+  if (st.txt) card.append(mk("div","rs-f st-state", `目前狀態：${st.txt}。P（60 日高點）和佔比是照收盤價算的，不能手動改；停利階段在「賣出」裡可以調。`));
   if (E.err.length){ const er = mk("div","st-err"); E.err.forEach(x=>er.append(mk("div",null,"・"+x))); card.append(er); }
   const bs = mk("div","st-btns"), c = mk("button","st-b1","取消"), ok = mk("button","st-b2","檢查變更"); c.type=ok.type="button";
   c.addEventListener("click", stClose);
@@ -3768,6 +3778,72 @@ function stDrawConfirm(card, book, mk){
   bs.append(c, ok); card.append(bs);
 }
 // ---- 儲存：先重新讀一次，確認這一檔沒被顧問改過，才寫 ----
+// ---- 帳戶規則（Tony 12/10 23:26 開放修改）：今買賣列出距離、可承受回撤、美國註冊資產停買線 ----
+function stAcctPick(b){ return {pricing: stClone(b.pricing||{}), riskTolerance: b.riskTolerance ?? null, usAssetCap: stClone(b.usAssetCap ?? null)}; }
+function stAcctModel(src){ return {show: src.pricing?.sellShowWithin!=null ? stR(src.pricing.sellShowWithin*100) : null, risk: +(String(src.riskTolerance||"").match(/(\d+(?:\.\d+)?)%/)?.[1] ?? NaN) || null, cap: src.usAssetCap?.stopBuyUsd ?? null}; }
+function stAcctLines(a, us){ const L = [["今買賣列出距離", a.show!=null ? stPct(a.show)+" 內" : "不設"], ["可承受回撤", a.risk!=null ? stPct(a.risk) : "不設"]]; if (us) L.push(["美國註冊資產停買線", a.cap!=null ? a.cap.toLocaleString("en-US")+" 美元" : "不設"]); return L; }
+function stAcctOpen(bookId, log){
+  const book = bookId==="tony-us" ? {id:"tony-us", ...usBook} : books.find(b=>b.id===bookId); if (!book) return;
+  const src = stAcctPick(book), a0 = stAcctModel(src);
+  stEd = {kind:"acct", bookId, sym:"帳戶規則", usd: bookId==="tony-us", origJ: JSON.stringify(src), a0, a: log ? stAcctModel(log.before||{}) : {...a0}, step: log ? "confirm" : "edit", reason:"", restore: log||null, err:[]};
+  stSheet().hidden = false; document.documentElement.classList.add("st-lock"); stDraw();
+}
+function stAcctDraw(card){
+  const E = stEd, a = E.a, mk = (t,c,x)=>{ const e=document.createElement(t); if(c) e.className=c; if(x!=null) e.textContent=x; return e; };
+  card.textContent = ""; card.append(mk("div","rs-grip"));
+  const h = mk("div","rs-h"); h.append(mk("b",null, E.step==="confirm" ? (E.restore?"帳戶規則還原確認":"帳戶規則確認修改") : "帳戶規則"), mk("span","st-sub", ST_WHO[E.bookId]||E.bookId)); card.append(h);
+  const L0 = new Map(stAcctLines(E.a0, E.usd)), diffNow = ()=>stAcctLines(a, E.usd).filter(([k,v])=>L0.get(k)!==v).map(([k,v])=>[k, L0.get(k), v]), d = diffNow();
+  if (E.step==="edit"){
+    const w = mk("div","st-par st-apar");
+    w.append(stStep("今買賣列出距離（市價距買賣價幾 % 內才列）", ()=>a.show, v=>a.show=v, {unit:"%", step:0.5, min:0.5, max:30, optional:true, start:5}),
+      mk("div","st-note","數字越大，今買賣列出的單越多，到價推播也會跟著多。"),
+      stStep("可承受回撤（風險線 = 市值高點 × (1 − 這個 %)）", ()=>a.risk, v=>a.risk=v, {unit:"%", step:1, min:5, max:80, optional:true, start:30}));
+    if (E.usd) w.append(stStep("美國註冊資產停買線", ()=>a.cap, v=>a.cap=v, {unit:" 美元", step:1000, min:10000, max:60000}), mk("div","st-note","VT＋個股市值加上這筆買單超過就不掛；上限 60,000 美元是遺產稅門檻，不建議超過。"));
+    card.append(w);
+    if (E.err.length){ const er = mk("div","st-err"); E.err.forEach(x=>er.append(mk("div",null,"・"+x))); card.append(er); }
+    const bs = mk("div","st-btns"), c = mk("button","st-b1","取消"), ok = mk("button","st-b2","檢查變更"); c.type=ok.type="button";
+    c.addEventListener("click", stClose);
+    ok.addEventListener("click", ()=>{ E.err = []; if (E.usd && a.cap!=null && a.cap>60000) E.err.push("停買線不能超過 60,000 美元"); if (!diffNow().length) E.err.push("沒有任何變更"); if (E.err.length){ stDraw(); return; } E.step="confirm"; stDraw(); });
+    bs.append(c, ok); card.append(bs); return;
+  }
+  const tb = mk("div","st-diff"); d.forEach(([k,x,y])=>{ const r=mk("div","st-drow"); const v=mk("span"); v.append(mk("s","q",x)); v.append(document.createTextNode(" → ")); v.append(mk("b",null,y)); r.append(mk("span","q",k), v); tb.append(r); });
+  if (!d.length) tb.append(mk("div","st-note","跟現在的設定一樣，不用改。")); card.append(tb);
+  const who = ST_WHO[E.bookId]||E.bookId, f = mk("div","rs-f st-imp");
+  [["改了會怎樣", "這個帳戶所有個股都套用；今買賣列出距離改大，列出的單和到價推播都會變多。"], ["什麼時候生效", `${who}下一次「今買賣」開始用；今天已出的單不變。`], ["誰會知道", `會自動留言給${who}，請照新規則算。`]].forEach(([k,v])=>f.append(mk("b",null,k), mk("div",null,v)));
+  card.append(f);
+  if (E.err.length){ const er = mk("div","st-err"); E.err.forEach(x=>er.append(mk("div",null,"・"+x))); card.append(er); }
+  const bs = mk("div","st-btns"), c = mk("button","st-b1", E.restore ? "取消" : "返回修改"), ok = mk("button","st-b2", stBusy ? "儲存中…" : E.restore ? "確認還原" : "確認儲存"); c.type=ok.type="button"; ok.disabled = stBusy || !d.length;
+  c.addEventListener("click", ()=>{ if (E.restore) stClose(); else { E.step="edit"; E.err=[]; stDraw(); } });
+  ok.addEventListener("click", ()=>stAcctSave(d)); bs.append(c, ok); card.append(bs);
+}
+async function stAcctSave(d){
+  const E = stEd; if (!E || stBusy) return;
+  stBusy = true; E.err = []; stDraw();
+  try{
+    try{ if (mcpNS) await mcpNS.callTool(GS, "get_values", {spreadsheetId:GS_ID, range:GS_RANGE}, {cache:{staleTime:0, gcTime:36e5, refresh:true}}); }catch(e){}
+    await new Promise(r=>setTimeout(r, 300));
+    const snap = await db.collection("playbooks").doc(E.bookId).get(), fresh = snap && snap.exists!==false && typeof snap.data==="function" ? snap.data() : null;
+    if (!fresh) throw new Error("讀不到顧問規則（playbooks/"+E.bookId+"）");
+    const cur = stAcctPick(fresh);
+    if (JSON.stringify(cur)!==E.origJ){ stBusy=false; stClose(); renderStrat(); alertSoft("帳戶規則剛剛被顧問改過，已重新載入，請再改一次。"); return; }
+    const now = new Date(), iso = new Date(now.getTime()+8*36e5).toISOString().slice(0,19)+"+08:00", a = E.a, a0 = E.a0, up = {};
+    let after;
+    if (E.restore){ after = stClone(E.restore.before||{}); Object.keys(after).forEach(k=>{ if (JSON.stringify(after[k])!==JSON.stringify(cur[k])) up[k] = after[k]; }); }
+    else {
+      if (a.show!==a0.show){ const pr = {...(fresh.pricing||{})}; if (a.show==null) delete pr.sellShowWithin; else { pr.sellShowWithin = stR(a.show/100); if (pr.sellShowNote) pr.sellShowNote = pr.sellShowNote.replace(/\d+(?:\.\d+)?%\s*內/, stPct(a.show)+" 內"); } up.pricing = pr; }
+      if (a.risk!==a0.risk) up.riskTolerance = a.risk==null ? null : `可承受回撤 ${stPct(a.risk)}（${stPct(a.risk)} 風險線 = 市值最高點 ×${stR(1-a.risk/100)}，創新高時同步上調；Tony ${iso.slice(0,10)} 在 APP 修改）`;
+      if (E.usd && a.cap!==a0.cap){ const u = {...(fresh.usAssetCap||{})}; const old = u.stopBuyUsd; u.stopBuyUsd = a.cap; if (u.stopBuyRule && old) u.stopBuyRule = u.stopBuyRule.split(old.toLocaleString("en-US")).join(a.cap.toLocaleString("en-US")); up.usAssetCap = u; }
+      after = {...stAcctPick(fresh), ...up};
+    }
+    const summary = d.map(([k,x,y])=>`${k} ${x} → ${y}`).join("；");
+    await db.collection("playbooks").doc(E.bookId).update({...up, updatedAt: iso, lastEdit:{by:"Tony", via:"APP", symbol:"帳戶規則", at:iso}});
+    await db.collection("strategylog").add({at:iso, by:"Tony", via:"APP", book:E.bookId, account:bAcct, symbol:"帳戶規則", before:cur, after, summary, reason:E.reason||"", restoreOf: E.restore ? E.restore.id||E.restore.at : null});
+    const mid = `m-${iso.slice(0,10).replace(/-/g,"")}-${iso.slice(11,16).replace(":","")}-tony-${E.bookId}-acct`;
+    await db.collection("messages").doc(mid).set({from:"tony", to:E.bookId, via:"APP", createdAt:iso, status:"待處理", subject:`策略${E.restore?"還原":"修改"}：帳戶規則`,
+      text:`Tony 在財務總部 APP ${E.restore?"還原":"修改"}了帳戶規則，db_playbooks ${E.bookId} 已更新（${Object.keys(up).join("、")}；updatedAt ${iso}）。變更：${summary}。請從下一次今買賣起照新規則算；風險線請依新的 % 重算。處理完標已完成。`, reply:"", doneAt:""});
+    stBusy = false; stClose(); renderStrat(); alertSoft(`已儲存帳戶規則，也已通知${ST_WHO[E.bookId]||"顧問"}。`);
+  }catch(e){ stBusy = false; E.err = ["儲存失敗："+(e && e.message || e)]; stDraw(); }
+}
 async function stSave(){
   const E = stEd; if (!E || stBusy) return;
   if (!db){ E.err=["還沒連上試算表，請稍後再試"]; stDraw(); return; }
