@@ -668,7 +668,10 @@ a.oside{padding:6px 12px}
 .ix-foot .ix-v{white-space:nowrap}
 .ix-foot .ix-v em{font-style:normal;margin-left:10px;color:var(--muted)}
 .ix-foot .ix-v em b{color:var(--fg)}
-.ix-foot{grid-template-columns:auto 1fr}   /* 12/10 Tony：即時／收盤日期靠最右，跟股息分開 */
+.ix-foot{grid-template-columns:auto 1fr}
+.ix-foot .ix-vr{grid-column:1/-1;display:flex;justify-content:space-between;gap:8px}   /* 成交｜昨量｜比昨日 一排（Tony 12/10） */
+.ix-foot .ix-est{grid-column:1/-1;color:var(--muted)}
+.ix-foot .ix-est b{color:var(--fg)}   /* 12/10 Tony：即時／收盤日期靠最右，跟股息分開 */
 .ldate .ld-blink{color:var(--fg);font-weight:700;text-shadow:0 0 6px rgba(255,255,255,.85),0 0 12px rgba(255,255,255,.5);animation:ldBlink 1.6s ease-in-out infinite}
 @media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .ldate .ld-blink{color:#fff}}
 :root[data-theme="dark"] .ldate .ld-blink{color:#fff}
@@ -3359,11 +3362,12 @@ function idxRender(onlyFig){
     const cls = up ? "up" : "down";
     head.innerHTML = `<div class="ix-big"><b class="${cls}">${f2(last)}</b><span class="${cls}">${up?"▲":"▼"} ${f2(Math.abs(chg))}　${pS(pc)}</span></div>`+
       `<div class="ix-row"><button type="button" class="ix-name" data-ixnext aria-label="換下一個指數">${esc(name)}<i>⇆</i></button>`+
-      `<span class="ix-y">昨收 ${f2(prev)}${amtS(x.prevAmt)?" 昨量 "+amtS(x.prevAmt).replace(" ",""):""}</span>`+
+      `<span class="ix-y">昨收 ${f2(prev)}</span>`+   // 12/10 Tony：昨量移到下方「成交」和「比昨日」中間
       `<span class="ix-st"><b>${live?"即時":"收盤"}</b> ${live ? hm(Date.now()/1000,"Asia/Taipei") : md(x.t[n-1])}</span></div>`;
     const am = amtS(x.amt), ratio = x.amt>0 && x.prevAmt>0 ? (x.amt/x.prevAmt-1)*100 : null;
     foot.innerHTML = `<span>最高 ${f2(x.hi ?? Math.max(...x.c))}</span><span class="r">最低 ${f2(x.lo ?? Math.min(...x.c))}</span>`+
-      (am ? `<span class="ix-v">${us?"今日量":"成交"} <b>${am}</b>${live && amtS(x.est) ? `<em>預估 <b>${amtS(x.est)}</b></em>` : ""}</span><span class="r">比昨日 ${ratio!=null?`<b class="${ratio>=0?"up":"down"}">${pS(ratio)}</b>`:"—"}</span>` : "");   // 12/10 Tony：加預估量（盤中才有）
+      (am ? `<div class="ix-vr"><span class="ix-v">${us?"今日量":"成交"} <b>${am.replace(" ","")}</b></span><span class="ix-v">昨量 <b>${amtS(x.prevAmt) ? amtS(x.prevAmt).replace(" ","") : "—"}</b></span><span class="ix-v">比昨日 ${ratio!=null?`<b class="${ratio>=0?"up":"down"}">${pS(ratio)}</b>`:"—"}</span></div>`+
+        (live && amtS(x.est) ? `<span class="ix-v ix-est">預估全天 <b>${amtS(x.est).replace(" ","")}</b></span>` : "") : "");   // 12/10 Tony：加預估量（盤中才有）
   }
   // ---- 圖 ----
   const W=340, H=214, pL=4, pR=46, pT=8, hasV = x.v && x.v.some(v=>v>0), pB = hasV ? 56 : 22, vb=H-20, vh=24, yB=H-pB;
