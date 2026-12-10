@@ -642,7 +642,11 @@ a.oside{padding:6px 12px}
 .ix-fig svg text.ix-tag{font-size:11px;font-weight:700;fill:#111;opacity:1}
 .ix-fig svg text.ix-tip{font-size:10.5px;font-weight:600;fill:var(--panel);opacity:1}
 .ix-foot{display:grid;grid-template-columns:1fr 1fr;gap:2px 12px;font-size:.8rem;margin-top:6px;padding-top:6px;border-top:1px solid var(--line)}
-.ix-foot .r{text-align:right}   /* 12/10 Tony：即時／收盤日期靠最右，跟股息分開 */
+.ix-foot .r{text-align:right}
+.ix-foot .ix-v{white-space:nowrap}
+.ix-foot .ix-v em{font-style:normal;margin-left:10px;color:var(--muted)}
+.ix-foot .ix-v em b{color:var(--fg)}
+.ix-foot{grid-template-columns:auto 1fr}   /* 12/10 Tony：即時／收盤日期靠最右，跟股息分開 */
 .ldate .ld-blink{color:var(--fg);font-weight:700;text-shadow:0 0 6px rgba(255,255,255,.85),0 0 12px rgba(255,255,255,.5);animation:ldBlink 1.6s ease-in-out infinite}
 @media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .ldate .ld-blink{color:#fff}}
 :root[data-theme="dark"] .ldate .ld-blink{color:#fff}
@@ -3129,7 +3133,7 @@ function idxRender(onlyFig){
       `<span class="ix-st"><b>${live?"即時":"收盤"}</b> ${live ? hm(Date.now()/1000,"Asia/Taipei") : md(x.t[n-1])}</span></div>`;
     const am = amtS(x.amt), ratio = x.amt>0 && x.prevAmt>0 ? (x.amt/x.prevAmt-1)*100 : null;
     foot.innerHTML = `<span>最高 ${f2(x.hi ?? Math.max(...x.c))}</span><span class="r">最低 ${f2(x.lo ?? Math.min(...x.c))}</span>`+
-      (am ? `<span>${us?"今日量":"成交"} <b>${am}</b></span><span class="r">比昨日 ${ratio!=null?`<b class="${ratio>=0?"up":"down"}">${pS(ratio)}</b>`:"—"}</span>` : "");
+      (am ? `<span class="ix-v">${us?"今日量":"成交"} <b>${am}</b>${live && amtS(x.est) ? `<em>預估 <b>${amtS(x.est)}</b></em>` : ""}</span><span class="r">比昨日 ${ratio!=null?`<b class="${ratio>=0?"up":"down"}">${pS(ratio)}</b>`:"—"}</span>` : "");   // 12/10 Tony：加預估量（盤中才有）
   }
   // ---- 圖 ----
   const W=340, H=214, pL=4, pR=46, pT=8, hasV = x.v && x.v.some(v=>v>0), pB = hasV ? 56 : 22, vb=H-20, vh=24, yB=H-pB;
