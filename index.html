@@ -326,6 +326,8 @@ input:focus-visible,button:focus-visible,select:focus-visible{outline:2px solid 
 .dist{display:block;border-top:1px solid var(--line);padding-top:14px}
 .dist[hidden]{display:none}
 .dist.collapsed .dbars{display:none}
+#pg-board .dist.collapsed{display:none}
+#pg-board .panel:has(>.dist.collapsed) .sh{margin-bottom:0}
 .dist.collapsed .dsum{margin-top:0}
 .dbars{display:flex;flex-direction:column;gap:12px}
 .dbar{display:grid;grid-template-columns:4.4em minmax(0,1fr) 3em;grid-template-rows:auto auto;column-gap:10px;row-gap:2px;align-items:center}
@@ -3259,7 +3261,7 @@ function renderDist(priced, totMV, rr, usd, unreal){
    ["未實現損益", (unreal>0?"+":"")+money(unreal,usd), uc, "未實現報酬率 "+(rrv>0?"+":"")+(rrv*100).toFixed(1)+"%", uc]].forEach(([k,v,c,sv,sc])=>{
     const d=document.createElement("div"), a=document.createElement("span"), b=document.createElement("b"), m=document.createElement("small");
     a.textContent=k; b.textContent=v; if(c) b.className=c; m.textContent=sv; if(sc) m.className=sc; d.append(a,b,m); ds.appendChild(d); });
-  box.append(list, ds);
+  box.append(list);   // Tony 12/10 18:29：圓環下方那列（市值／成本／未實現）跟上方持股市值卡重複，拿掉；要恢復改回 box.append(list, ds)
 }
 $("bDistTog").addEventListener("click", ()=>{
   if (bView===2){ const b=$("bDvg"), c=b.classList.toggle("collapsed"); $("bDistTog").setAttribute("aria-expanded", !c); try{ localStorage.setItem("dvg-collapsed", c?"1":"0"); }catch(e){} return; }
