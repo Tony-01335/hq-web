@@ -652,6 +652,7 @@ a.oside{padding:6px 12px}
 .dvg-big b{font-family:var(--font-hero,var(--font-num));font-size:1.8rem;font-weight:600}
 .dvg-big em{font-style:normal;font-size:.8rem;font-weight:600}
 .dvg-svg{width:100%;display:block;margin-top:6px;color:var(--fg)}
+.dvg-note{font-size:.68rem;color:var(--muted);margin-top:4px}
 .dvg-svg text{font-size:10px;fill:currentColor;opacity:.6}
 #pg-board > #bAllP{margin-bottom:16px;padding:12px 16px}
 .allsum .as-h{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:6px}
@@ -2978,6 +2979,8 @@ function renderToday(rows, usd){
 }
 // ---------- 股息年度總表（Tony 12/08）：本帳戶每月領多少（依個股堆疊），過去年份照實際入帳；明年預估＝過去 12 個月每股股息 × 現在股數，月份照去年同月 ----------
 let dvYear = null;
+// 期初累計股息（期初部位那天一次記的歷年股息合計）不是一次配息，預估與成長比較都不算（12/10）
+function dvLump(t){ return allTrades.some(b=>b.type==="buy" && acctOf(b)===acctOf(t) && b.symbol===t.symbol && b.date===t.date && (b.xirrDate || /期初/.test(b.note||""))); }
 function renderDivs(H, usd){
   const yNow = +today().slice(0,4), list = allTrades.filter(t=>acctOf(t)===bAcct && t.type==="div" && !t.check && t.amount>0);
   const years = [...new Set(list.map(t=>+t.date.slice(0,4)))].sort(); if (!years.includes(yNow)) years.push(yNow);
@@ -2989,7 +2992,7 @@ function renderDivs(H, usd){
   let items;
   if (est){ items = [];
     Object.keys(H).filter(k=>H[k].shares>1e-9).forEach(k=>{
-      const ps = list.filter(t=>t.symbol===k).sort((a,b)=>a.date.localeCompare(b.date)); if (!ps.length) return;
+      const ps = list.filter(t=>t.symbol===k && !dvLump(t)).sort((a,b)=>a.date.localeCompare(b.date)); if (!ps.length) return;
       const gaps = ps.slice(1).map((t,i)=>(Date.parse(t.date)-Date.parse(ps[i].date))/864e5).sort((a,b)=>a-b), gap = gaps.length ? gaps[Math.floor(gaps.length/2)] : 365;
       const n = gap<45 ? 12 : gap<120 ? 4 : gap<240 ? 2 : 1, sh = H[k].shares;
       ps.slice(-n).filter(t=>t.date>=lim18).forEach(t=>items.push({symbol:k, m:+t.date.slice(5,7), v: t.shares>0 ? t.amount*sh/t.shares : t.amount}));
@@ -3026,7 +3029,7 @@ function renderDivs(H, usd){
 function dvEstTotal(H, list){
   const lim18 = (()=>{ const d=new Date(today()+"T00:00:00Z"); d.setUTCMonth(d.getUTCMonth()-18); return d.toISOString().slice(0,10); })(); let tot=0;
   Object.keys(H).filter(k=>H[k].shares>1e-9).forEach(k=>{
-    const ps = list.filter(t=>t.symbol===k).sort((a,b)=>a.date.localeCompare(b.date)); if (!ps.length) return;
+    const ps = list.filter(t=>t.symbol===k && !dvLump(t)).sort((a,b)=>a.date.localeCompare(b.date)); if (!ps.length) return;
     const gaps = ps.slice(1).map((t,i)=>(Date.parse(t.date)-Date.parse(ps[i].date))/864e5).sort((a,b)=>a-b), gap = gaps.length ? gaps[Math.floor(gaps.length/2)] : 365;
     const n = gap<45 ? 12 : gap<120 ? 4 : gap<240 ? 2 : 1, sh = H[k].shares;
     ps.slice(-n).filter(t=>t.date>=lim18).forEach(t=>{ tot += t.shares>0 ? t.amount*sh/t.shares : t.amount; }); });
@@ -3034,14 +3037,14 @@ function dvEstTotal(H, list){
 }
 function renderDvg(usd){
   const box=$("bDvg"), H = holdings(allTrades.filter(t=>acctOf(t)===bAcct));
-  const list = allTrades.filter(t=>acctOf(t)===bAcct && t.type==="div" && !t.check && t.amount>0);
+  const all0 = allTrades.filter(t=>acctOf(t)===bAcct && t.type==="div" && !t.check && t.amount>0), lumps = all0.filter(dvLump), list = all0.filter(t=>!lumps.includes(t));
   const td = today(), d12 = (()=>{ const d=new Date(td+"T00:00:00Z"); d.setUTCFullYear(d.getUTCFullYear()-1); return d.toISOString().slice(0,10); })(), d24 = (()=>{ const d=new Date(td+"T00:00:00Z"); d.setUTCFullYear(d.getUTCFullYear()-2); return d.toISOString().slice(0,10); })();
   const l12 = list.filter(t=>t.date>d12 && t.date<=td).reduce((a,t)=>a+t.amount,0), p12 = list.filter(t=>t.date>d24 && t.date<=d12).reduce((a,t)=>a+t.amount,0);
   const yNow = +td.slice(0,4), yEst = yNow+1, first = list.length ? Math.min(...list.map(t=>+t.date.slice(0,4))) : yNow;
   const years = []; for (let y=Math.max(first, yNow-7); y<=yNow; y++) years.push(y);
   const byY = {}; list.forEach(t=>{ const y=+t.date.slice(0,4); byY[y]=(byY[y]||0)+t.amount; });
   const est = dvEstTotal(H, list), cost = Object.values(H).filter(h=>h.shares>1e-9).reduce((a,h)=>a+h.cost,0);
-  const pS = v => (v>0?"+":v<0?"−":"")+Math.abs(v).toFixed(1)+"%", gr = p12>0 ? (l12/p12-1)*100 : null;
+  const pS = v => (v>0?"+":v<0?"−":"")+Math.abs(v).toFixed(1)+"%", gr = (p12>0 && list.some(t=>t.date<=d24)) ? (l12/p12-1)*100 : null; // 前 12 個月要有完整紀錄才比（紀錄從 2025/11 開始的帳戶不比）
   if (!list.length){ box.innerHTML = '<div class="ix-wait">這個帳戶還沒有股息紀錄</div>'; return; }
   // 長條
   const W=340, H2=150, pT=16, bot=H2-20, all=[...years.map(y=>({y, v:byY[y]||0})), {y:yEst, v:est, est:true}], n=all.length, bw=(W-8)/n;
@@ -3057,7 +3060,8 @@ function renderDvg(usd){
   g += `<line x1="4" x2="${W-4}" y1="${bot}" y2="${bot}" stroke="var(--line)"/>`;
   box.innerHTML = `<div class="dvg-big"><span>近 12 個月股息</span><div><b>${money(l12, usd)}</b>${gr!=null?`<em class="${gr>=0?"up":"down"}">比前 12 個月 ${pS(gr)}</em>`:""}</div></div>`+
     `<svg class="dvg-svg" viewBox="0 0 ${W} ${H2}" role="img" aria-label="歷年股息">${g}</svg>`+
-    `<div class="ix-foot"><span>成本殖利率 <b>${cost>0 ? (l12/cost*100).toFixed(1)+"%" : "—"}</b></span><span class="r">月平均 <b>${money(l12/12, usd)}</b></span></div>`;
+    `<div class="ix-foot"><span>成本殖利率 <b>${cost>0 ? (l12/cost*100).toFixed(1)+"%" : "—"}</b></span><span class="r">月平均 <b>${money(l12/12, usd)}</b></span></div>`+
+    (lumps.length ? `<div class="dvg-note">不含期初累計股息：${lumps.map(t=>`${t.symbol} ${money(t.amount, usd)}（${t.date.slice(0,4)}）`).join("、")}，那是歷年合計、不是一次配息</div>` : "");
 }
 $("bDvg").addEventListener("click", e=>{ const r=e.target.closest("[data-y]"); if (!r) return; dvYear = +r.dataset.y; haptic(); renderBoard(); });
 // ===== 全部股票合計（Tony 12/10 選 A，先只算 Tony 自己 4 個帳戶：富邦、4545 信託、口袋、美股；美股照最新匯率換台幣）=====
