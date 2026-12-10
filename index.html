@@ -70,6 +70,12 @@ html.st-lock,html.st-lock body{overflow:hidden}
 .st-prow{display:flex;align-items:center;gap:6px;padding:3px 0;font-size:.82rem}
 .st-prow .st-in{width:auto;flex:1}
 .st-prow .st-to{text-align:left}
+.st-quick{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 6px}
+.st-quick .st-add[aria-pressed="true"]{border-style:solid;border-color:var(--fg);background:var(--accent-soft);font-weight:700}
+.st-sheet .st-dsel{width:auto;flex:0 1 auto;max-width:38%;padding:6px 6px;font-size:16px}
+.st-prow .st-to{min-width:72px}
+.st-prow .st-ctl button{width:28px;height:28px}
+.st-prow .st-ctl em{min-width:42px}
 .st-x{border:0;background:none;color:var(--muted);font-size:1.1rem;cursor:pointer;padding:0 4px}
 .st-l2{font-size:.84rem;line-height:1.55;margin:3px 0}
 .st-state{margin-top:10px;font-size:.78rem;color:var(--muted)}
@@ -3321,9 +3327,28 @@ function stProceeds(sell){
   while ((m = re.exec(t))) out.push({to: m[2] || "pool", pct:+m[1]});
   return out;
 }
-function stModel(book, s){
+// 股息去處（Tony 12/10 23:05）：symbols.X.dividend = {split:[{to, pct}], note}；to = 代號／pool 資金池／cash 留在現金／hdLowest 高股息年總領息最低一檔。
+// 還沒有 dividend 欄位的，從顧問的文字規則讀出來。
+const stIsDivRule = r => /股息|股利|配息|除息/.test(r) && !/目標價|EPS/.test(r);
+function stDivParse(book, sym, s){
+  s = s || {};
+  if (s.dividend && Array.isArray(s.dividend.split)) return {mode: s.dividend.split.length ? "split" : "none", split: s.dividend.split.map(x=>({to:x.to, pct:x.pct}))};
+  const rs = (s.rules||[]).filter(stIsDivRule);
+  if ((s.rules||[]).some(r=>/不配息/.test(r))) return {mode:"none", split:[]};
+  if (sym && (book.highDividendRule?.set||[]).includes(sym)) return {mode:"split", split:[{to:"hdLowest", pct:100}]};
+  for (const r of rs){ const m = r.match(/零股買入\s*([0-9A-Z]{2,8})/); if (m) return {mode:"split", split:[{to:m[1], pct:100}]}; if (/資金池/.test(r)) return {mode:"split", split:[{to:"pool", pct:100}]}; }
+  return {mode:"split", split:[], unset:true};
+}
+function stDivTo(to, book){ if (to==="pool") return "進資金池"; if (to==="cash") return "留在帳戶現金"; if (to==="hdLowest") return `以現價零股買入高股息（${(book?.highDividendRule?.set||[]).join("／")||"三檔"}）中年總領息最低的一檔`; return `以現價零股買入 ${to}`; }
+function stDivText(d, book){
+  if (d.mode==="none") return "不配息";
+  if (!d.split.length) return "（未設，留在帳戶現金）";
+  return d.split.length===1 ? stDivTo(d.split[0].to, book) : d.split.map(x=>`${stPct(x.pct)} ${stDivTo(x.to, book)}`).join("、");
+}
+function stModel(book, s, sym){
+  const div = stDivParse(book, sym, s);
   s = s || {}; const us = book.id==="tony-us", b = s.buy || {}, sl = s.sell || {};
-  const m = {role: s.role || "", buy:{type:"none"}, sell:{type:"hold"}};
+  const m = {role: s.role || "", buy:{type:"none"}, sell:{type:"hold"}, div};
   if (s.dca) m.buy = {type:"dca", days:[...(s.dca.days||[])], amount:s.dca.amount ?? null, stopWeightPct:s.dca.stopWeightPct ?? null};
   else if (b.type==="dailyDrop") m.buy = {type:"dailyDrop", dropPct:b.dropPct ?? null, unit: b.lots!=null ? "lots" : b.amount!=null ? "amount" : "shares", qty: b.lots ?? b.amount ?? b.shares ?? null,
     stopBuyWeightPct:b.stopBuyWeightPct ?? null, requireWeightBelowPct:b.requireWeightBelowPct ?? null, stopBuyPrice:b.stopBuyPrice ?? null};
@@ -3344,11 +3369,22 @@ function stModel(book, s){
 const stPct = v => v==null ? "" : (+v).toLocaleString("en-US",{maximumFractionDigits:2})+"%";
 const stAmt = (v, usd) => v==null ? "" : (usd?"":"")+(+v).toLocaleString("en-US",{maximumFractionDigits:2})+(usd?" 美元":" 元");
 function stProcText(list){ return list.length ? "處分資金 "+list.map(x=>x.to==="pool" ? `${stPct(x.pct)} 進入資金池` : `${stPct(x.pct)} 立即買入 ${x.to}`).join("、") : ""; }
-function stApply(book, s0, m){
+function stApply(book, s0, m, sym){
   const us = book.id==="tony-us", usd = us, n = stClone(s0) || {}, b = m.buy, sl = m.sell;
   if (m.role) n.role = m.role;
+  // 股息去處：有改才寫，並把顧問文字規則裡講股息的那幾條換成一條新的（保留原本括號裡的補充說明，例如信託配息先轉富邦）
+  { const d0 = stDivParse(book, sym, s0); const strip = x => JSON.stringify({mode:x.mode, split:x.split});
+    if (strip(d0)!==strip(m.div)){
+      const old = (n.rules||[]).filter(stIsDivRule), extra = old.map(r=>(r.match(/（[^）]*）/)||[""])[0]).filter(Boolean).join("");
+      const note = m.div.mode==="none" ? "本檔不配息" : `股息入帳後下一個交易日：${stDivText(m.div, book)}${extra}`;
+      n.dividend = {split: m.div.mode==="none" ? [] : m.div.split.map(x=>({to:x.to, pct:x.pct})), note};
+      n.rules = [...(n.rules||[]).filter(r=>!stIsDivRule(r) && !/不配息/.test(r)), note];
+    } }
   const clrUsBuy = () => { delete n.ladder; delete n.N; delete n.ladderCustom; delete n.stopBuyAbovePct; };
   const clrUsSell = () => { delete n.takeProfit; delete n.takeProfitN; delete n.tpCustom; delete n.stopSellBelowPct; };
+  // 只有改到的那一段（買入／賣出）才重寫，沒動的保留顧問原本的寫法和說明
+  const m0x = stModel(book, s0, sym), chB = JSON.stringify(m0x.buy)!==JSON.stringify(b), chS = JSON.stringify(m0x.sell)!==JSON.stringify(sl);
+  if (chB){
   // 買入
   if (b.type==="dca"){
     n.dca = {...(n.dca||{}), days:[...b.days].sort((x,y)=>x-y), amount:b.amount};
@@ -3383,6 +3419,8 @@ function stApply(book, s0, m){
     }
     n.buy = o; if ("dca" in n || !us) n.dca = null; if (us) clrUsBuy();
   }
+  }
+  if (chS){
   // 賣出
   if (sl.type==="tpA" && us){
     n.takeProfit = "A"; n.takeProfitN = sl.n; n.stopSellBelowPct = sl.minWeightPct;
@@ -3414,6 +3452,7 @@ function stApply(book, s0, m){
     if (sl.type!=="tpA"){ if (sl.proceeds.length){ o.proceeds = stProcText(sl.proceeds); o.proceedsSplit = sl.proceeds.map(x=>({to:x.to, pct:x.pct})); } }
     n.sell = o; if (us) clrUsSell();
   }
+  }
   return n;
 }
 // ---- 說明與差異 ----
@@ -3426,6 +3465,7 @@ function stLines(m, usd){
     L.push(["佔比超過停買", b.stopBuyWeightPct!=null ? stPct(b.stopBuyWeightPct) : "不設"]); L.push(["佔比低於才買", b.requireWeightBelowPct!=null ? stPct(b.requireWeightBelowPct) : "不設"]); L.push(["股價高於停買", b.stopBuyPrice!=null ? String(b.stopBuyPrice) : "不設"]); }
   if (b.type==="ladder"){ L.push(["階梯", (b.preset==="custom"?"自訂 ":b.preset+" ")+b.drops.join("／")+"%"]); L.push(["每階股數 N", String(b.N)]); L.push(["佔比超過停買", b.stopBuyWeightPct!=null ? stPct(b.stopBuyWeightPct) : "不設"]); }
   if (b.type==="priceTiers") L.push(["價位", b.tiers.map(x=>`${x.price} 買 ${stAmt(x.amount, usd)}`).join("、")]);
+  if (m.div) L.push(["股息去處", stDivText(m.div)]);
   L.push(["賣出方式", nm(ST_SELL,s.type)]);
   if (s.type==="tpA"||s.type==="stageLadder") L.push(["停利階梯", s.stages.map(x=>x.t+"%"+(x.r!=null?`(<${x.r}%回)`:"")).join("／")]);
   if (s.type==="tpA"){ L.push(["每次賣出", s.n+" 股"]); L.push(["佔比低於不賣", s.minWeightPct!=null ? stPct(s.minWeightPct) : "不設"]); }
@@ -3454,6 +3494,7 @@ function stCheck(m){
   if (s.proceeds && s.proceeds.length && Math.abs(s.proceeds.reduce((x,y)=>x+(+y.pct||0),0)-100)>0.01) e.push("賣出的錢分配合計要等於 100%");
   const stopB = b.stopBuyWeightPct ?? null, stopS = s.type==="tpA" ? s.minWeightPct : s.type==="targetPrice" ? (s.stopSellBelowWeightPct ?? null) : null;
   if (stopB!=null && stopS!=null && stopB<=stopS) e.push("停買佔比要高於停賣佔比");
+  if (m.div && m.div.mode==="split" && m.div.split.length){ if (Math.abs(m.div.split.reduce((x,y)=>x+(+y.pct||0),0)-100)>0.01) e.push("股息分配合計要等於 100%"); if (m.div.split.some(x=>!x.to)) e.push("股息去處有一列沒填代號"); }
   return e;
 }
 // ---- 狀態（只顯示）：P、目前階段、佔比 ----
@@ -3465,13 +3506,13 @@ function stStatus(book, sym, s, wt){
   const b = stModel(book, s).buy, lim = b.stopBuyWeightPct ?? b.stopWeightPct;
   return {txt: out.join("・"), stop: wt!=null && lim!=null && wt*100>lim};
 }
-function stSummary(book, s, usd){
-  const m = stModel(book, s), b = m.buy, sl = m.sell, nm = (list,k)=>(list.find(x=>x[0]===k)||[,k])[1];
+function stSummary(book, s, usd, sym){
+  const m = stModel(book, s, sym), b = m.buy, sl = m.sell, nm = (list,k)=>(list.find(x=>x[0]===k)||[,k])[1];
   const bt = b.type==="dca" ? `定期定額 ${b.days.join("／")} 日 各 ${stAmt(b.amount, usd)}` : b.type==="ladder" ? `回檔階梯 ${b.preset==="custom"?"自訂":b.preset}・N=${b.N}` :
     b.type==="dailyDrop" ? `跌 >${stPct(b.dropPct)} 買 ${b.unit==="amount"?stAmt(b.qty,usd):b.qty+(b.unit==="lots"?" 張":" 股")}` : nm(ST_BUY,b.type);
   const tt = sl.type==="tpA" ? `五階停利・每次 ${sl.n} 股` : sl.type==="stageLadder" ? `階梯停利・每階 ${stPct(sl.frac)}` : sl.type==="targetPrice" ? `目標價 ${sl.price}・賣 ${stPct(sl.frac)}` : nm(ST_SELL,sl.type);
   const v = [b.stopBuyWeightPct ?? b.stopWeightPct, sl.type==="tpA" ? sl.minWeightPct : sl.type==="targetPrice" ? sl.minWeightPct : sl.minWeightPct];
-  return {bt, tt, valve: (v[0]!=null ? `停買 >${stPct(v[0])}` : "") + (v[1]!=null && sl.type!=="hold" ? `${v[0]!=null?"／":""}${sl.type==="targetPrice"?"佔比 >":"停賣 <"}${stPct(v[1])}` : "")};
+  return {bt, tt, dt: stDivText(m.div, book), valve: (v[0]!=null ? `停買 >${stPct(v[0])}` : "") + (v[1]!=null && sl.type!=="hold" ? `${v[0]!=null?"／":""}${sl.type==="targetPrice"?"佔比 >":"停賣 <"}${stPct(v[1])}` : "")};
 }
 // ---- 列表 ----
 function renderStrat(){
@@ -3505,8 +3546,8 @@ function renderStrat(){
     top.append(mk("i","st-chev","›")); r.append(top);
     if (!strat){ r.append(mk("div","st-l q","沒有策略（擺著不動）・點一下可設定")); }
     else {
-      const sm = stSummary(book, strat, usd), st = stStatus(book, s, strat, den>0 && mv>0 ? mv/den : null);
-      r.append(mk("div","st-l1","買　"+sm.bt), mk("div","st-l1","賣　"+sm.tt));
+      const sm = stSummary(book, strat, usd, s), st = stStatus(book, s, strat, den>0 && mv>0 ? mv/den : null);
+      r.append(mk("div","st-l1","買　"+sm.bt), mk("div","st-l1","賣　"+sm.tt), mk("div","st-l1","息　"+sm.dt.replace(/^以現價零股買入 /,"買 ").replace(/^以現價零股買入高股息.*$/,"買高股息年領息最低一檔")));
       const l2 = mk("div","st-l"); l2.append(mk("span","q",sm.valve||" "), mk("span", st.stop?"st-warn":"", (st.stop?"停買中・":"")+st.txt)); r.append(l2);
     }
     r.addEventListener("click", ()=>{ if (typeof retSwipeAt!=="undefined" && Date.now()-retSwipeAt<400) return; stOpen(book.id, s); });   // 左右滑換帳戶時不要順便打開
@@ -3541,7 +3582,7 @@ function stOpen(bookId, sym, log){
   const orig = stClone((book.symbols||{})[sym] ?? null), usd = bookId==="tony-us";
   let target = null;
   if (log){ target = log.before ?? null; }
-  stEd = {bookId, sym, usd, orig, origJ: JSON.stringify(orig), m0: stModel(book, orig), m: stModel(book, log ? target : orig), tab:"buy", step: log ? "confirm" : "edit", reason:"", restore: log||null, err:[]};
+  stEd = {bookId, sym, usd, orig, origJ: JSON.stringify(orig), m0: stModel(book, orig, sym), m: stModel(book, log ? target : orig, sym), tab:"buy", step: log ? "confirm" : "edit", reason:"", restore: log||null, err:[]};
   stSheet().hidden = false; document.documentElement.classList.add("st-lock"); stDraw();
 }
 function stDraw(){
@@ -3678,14 +3719,29 @@ function stParams(x, E, mk){
   return w;
 }
 function stDrawDiv(card, book, mk){
-  const s = E0 => (book.symbols||{})[stEd.sym] || {}, rules = (s().rules||[]).filter(r=>/股息|股利|配息|除息/.test(r));
-  const hd = book.highDividendRule && (book.highDividendRule.set||[]).includes(stEd.sym) ? book.highDividendRule : null;
-  const w = mk("div","st-par");
-  w.append(mk("div","st-cap","股息怎麼用（第一版先照顧問規則顯示）"));
-  if (hd) w.append(mk("div","st-l2", `高股息配息再投入：${hd.reinvest||""}${hd.continueUntil?"；"+hd.continueUntil:""}`));
-  rules.forEach(r=>w.append(mk("div","st-l2", "・"+r)));
-  if (!hd && !rules.length) w.append(mk("div","st-l2 q","顧問規則裡沒有寫這檔的股息去處。"));
-  w.append(mk("div","st-note","股息去處現在寫在顧問的文字規則裡，直接改容易跟其他規則打架；要改請在專案聊天跟總部說，第二版再做成選項。"));
+  const E = stEd, d = E.m.div, hdSet = book.highDividendRule?.set || [], w = mk("div","st-par");
+  const sg = mk("div","st-seg st-seg2"); [["split","有配息"],["none","不配息"]].forEach(([k,t])=>{ const b=mk("button",null,t); b.type="button"; b.setAttribute("aria-pressed", d.mode===k);
+    b.addEventListener("click",()=>{ d.mode=k; if (k==="split" && !d.split.length) d.split=[{to:E.sym, pct:100}]; stDraw(); }); sg.append(b); });
+  w.append(mk("div","st-cap","股息入帳後下一個交易日怎麼用"), sg);
+  if (d.mode==="split"){
+    // 快速選一個去處（100%）
+    const quick = [[E.sym,"買回本檔"],["pool","進資金池"],["cash","留在現金"]]; if (hdSet.length) quick.push(["hdLowest","買年領息最低的高股息"]);
+    const q = mk("div","st-quick"); quick.forEach(([to,t])=>{ const b=mk("button","st-add",t); b.type="button"; b.setAttribute("aria-pressed", d.split.length===1 && d.split[0].to===to);
+      b.addEventListener("click",()=>{ d.split=[{to, pct:100}]; stDraw(); }); q.append(b); });
+    w.append(q, mk("div","st-cap","或分幾個去處（合計 100%）"));
+    const opts = [["pool","資金池"],["cash","留在現金"],...(hdSet.length?[["hdLowest","高股息年領息最低"]]:[]),["code","買指定代號"]];
+    d.split.forEach((p,i)=>{ const r = mk("div","st-prow");
+      const sel = document.createElement("select"); sel.className="st-sel st-dsel"; opts.forEach(([v,t])=>{ const o=document.createElement("option"); o.value=v; o.textContent=t; sel.append(o); });
+      const isCode = !["pool","cash","hdLowest"].includes(p.to); sel.value = isCode ? "code" : p.to; r.append(sel);
+      if (isCode){ const inp = document.createElement("input"); inp.className="st-in st-to"; inp.value=p.to||""; inp.placeholder="代號"; inp.addEventListener("input",()=>{ p.to = inp.value.trim().toUpperCase(); }); r.append(inp); }
+      sel.addEventListener("change",()=>{ p.to = sel.value==="code" ? E.sym : sel.value; stDraw(); });
+      r.append(stStep("", ()=>p.pct, v=>p.pct=v, {unit:"%", step:5, min:0, max:100}).lastChild);
+      const x = mk("button","st-x","×"); x.type="button"; x.addEventListener("click",()=>{ d.split.splice(i,1); stDraw(); }); r.append(x); w.append(r); });
+    const a = mk("button","st-add","＋ 加一個去處"); a.type="button"; a.addEventListener("click",()=>{ d.split.push({to:"pool", pct:0}); stDraw(); }); w.append(a);
+    if (!d.split.length) w.append(mk("div","st-note","沒設＝股息留在帳戶現金。"));
+    if (d.split.some(x=>x.to==="hdLowest") && book.highDividendRule) w.append(mk("div","st-note", `高股息規則：${book.highDividendRule.reinvest||""}${book.highDividendRule.continueUntil?"；"+book.highDividendRule.continueUntil:""}`));
+  }
+  if (d.unset) w.append(mk("div","st-note","顧問規則裡原本沒寫這檔的股息去處。"));
   card.append(w);
 }
 function stDrawConfirm(card, book, mk){
@@ -3724,7 +3780,7 @@ async function stSave(){
     const cur = (fresh.symbols||{})[E.sym] ?? null;
     if (JSON.stringify(cur)!==E.origJ){ stBusy=false; stClose(); renderStrat(); alertSoft(`${E.sym} 的策略剛剛被顧問改過，已重新載入，請再改一次。`); return; }
     const book = E.bookId==="tony-us" ? {id:"tony-us", ...fresh} : {id:E.bookId, ...fresh};
-    const target = E.restore ? stClone(E.restore.before ?? null) : stApply(book, cur, E.m);
+    const target = E.restore ? stClone(E.restore.before ?? null) : stApply(book, cur, E.m, E.sym);
     const symbols = {...(fresh.symbols||{})}; if (target==null) delete symbols[E.sym]; else symbols[E.sym] = target;
     const now = new Date(), iso = new Date(now.getTime()+8*36e5).toISOString().slice(0,19)+"+08:00", diff = stDiff(E.m0, E.m, E.usd);
     const summary = diff.map(([k,a,b])=>`${k} ${a} → ${b}`).join("；");
