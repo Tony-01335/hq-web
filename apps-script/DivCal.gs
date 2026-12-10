@@ -199,3 +199,31 @@ function dcProbe(){
   sh.getRange(at,1,1,3).setValues([["divCalProbe", JSON.stringify(out).slice(0,45000), now]]);
   return out;
 }
+
+// ---- 探測 2（12/10 第一輪結果後）：Yahoo 股市（台灣）股利頁裡有沒有發放日；Yahoo 美股 calendarEvents（要 crumb）有沒有未來除息／發放日 ----
+// 結果寫 db_settings 的 divCalProbe2。
+function dcProbe2(){
+  const out = {};
+  ["00878","2330","00924"].forEach(s=>{
+    try {
+      const r = UrlFetchApp.fetch("https://tw.stock.yahoo.com/quote/"+s+".TW/dividend", {muteHttpExceptions:true, headers:{"User-Agent":"Mozilla/5.0"}}), t = r.getContentText();
+      const keys = {}, re = /"([A-Za-z]*(?:[Pp]ayDate|[Pp]ayDay|exDividend|ExDividend|exDate|dividendDate|cashDividend|[Dd]istributionDate|[Pp]aymentDate)[A-Za-z]*)"\s*:/g; let m;
+      while ((m = re.exec(t))){ if (!keys[m[1]]) keys[m[1]] = t.slice(Math.max(0,m.index-80), m.index+260).replace(/\s+/g," "); if (Object.keys(keys).length>=6) break; }
+      const ix = t.indexOf("發放日"); out["yahootw_"+s] = {code:r.getResponseCode(), len:t.length, keys:keys, pay:ix>=0 ? t.slice(Math.max(0,ix-200), ix+400).replace(/\s+/g," ") : null};
+    } catch(e){ out["yahootw_"+s] = {err:String(e).slice(0,150)}; }
+    Utilities.sleep(400);
+  });
+  try {
+    const r0 = UrlFetchApp.fetch("https://fc.yahoo.com", {muteHttpExceptions:true, followRedirects:false, headers:{"User-Agent":"Mozilla/5.0"}});
+    const sc = r0.getAllHeaders()["Set-Cookie"], cookie = (Array.isArray(sc) ? sc : [sc||""]).map(c=>String(c).split(";")[0]).join("; ");
+    const cr = UrlFetchApp.fetch("https://query1.finance.yahoo.com/v1/test/getcrumb", {muteHttpExceptions:true, headers:{"User-Agent":"Mozilla/5.0", "Cookie":cookie}}), crumb = cr.getContentText();
+    const q = UrlFetchApp.fetch("https://query1.finance.yahoo.com/v10/finance/quoteSummary/NVDA?modules=calendarEvents,summaryDetail&crumb="+encodeURIComponent(crumb), {muteHttpExceptions:true, headers:{"User-Agent":"Mozilla/5.0", "Cookie":cookie}});
+    out.yahoo_calendar_NVDA = {crumbCode:cr.getResponseCode(), crumbLen:crumb.length, code:q.getResponseCode(), body:q.getContentText().slice(0,900)};
+  } catch(e){ out.yahoo_calendar_NVDA = {err:String(e).slice(0,200)}; }
+  const ss = SpreadsheetApp.getActive(), sh = ss.getSheetByName("db_settings"); if (!sh) return out;
+  const n = sh.getLastRow(), ids = n>1 ? sh.getRange(2,1,n-1,1).getValues().map(r=>String(r[0])) : [];
+  const i = ids.indexOf("divCalProbe2"), at = i>=0 ? i+2 : n+1, now = new Date().toISOString();
+  sh.getRange(at,1).setNumberFormat("@");
+  sh.getRange(at,1,1,3).setValues([["divCalProbe2", JSON.stringify(out).slice(0,45000), now]]);
+  return out;
+}
