@@ -619,7 +619,30 @@ a.oside{padding:6px 12px}
 .ldate{font-family:var(--font-num);font-size:.8rem;font-weight:600;color:var(--muted);margin:0 2px}
 .ldate.ld-live{display:inline-flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.15;text-align:center}
 #bListT .cchip{display:none}   /* 12/09 Tony：持股明細／今日損益標題的 TWD 拿掉 */
-#bListDate{margin-left:auto}   /* 12/10 Tony：即時／收盤日期靠最右，跟股息分開 */
+#bListDate{margin-left:auto}
+/* 12/10 大盤走勢（G 款） */
+:root{--acct:#587086}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--acct:#7fa6cc}}
+:root[data-theme="dark"]{--acct:#7fa6cc}
+.ixbox{padding:4px 2px 6px}
+.ixbox.collapsed>*{display:none}
+.ix-wait{font-size:.85rem;color:var(--muted);padding:18px 0;text-align:center}
+.ix-big{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.ix-big b{font-family:var(--font-hero,var(--font-num));font-size:1.9rem;font-weight:600}
+.ix-big span{font-weight:600}
+.ix-row{display:flex;align-items:center;gap:6px;margin-top:3px;white-space:nowrap}
+.ix-name{font:inherit;font-size:.9rem;font-weight:600;color:var(--fg);background:none;border:0;padding:4px 2px;margin:-4px -2px;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.ix-name i{font-style:normal;opacity:.45;font-weight:400;margin-left:2px}
+.ix-y{font-size:.72rem;color:var(--muted);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.ix-st{font-size:.72rem;color:var(--muted)}
+.ix-st b{color:var(--panel);background:var(--fg);border-radius:4px;padding:0 3px;font-weight:600}
+.ix-fig{margin-top:4px;touch-action:pan-y;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.ix-fig svg{width:100%;display:block;overflow:visible;color:var(--fg)}
+.ix-fig svg text{font-size:10px;fill:currentColor;opacity:.6}
+.ix-fig svg text.ix-tag{font-size:11px;font-weight:700;fill:#111;opacity:1}
+.ix-fig svg text.ix-tip{font-size:10.5px;font-weight:600;fill:var(--panel);opacity:1}
+.ix-foot{display:grid;grid-template-columns:1fr 1fr;gap:2px 12px;font-size:.8rem;margin-top:6px;padding-top:6px;border-top:1px solid var(--line)}
+.ix-foot .r{text-align:right}   /* 12/10 Tony：即時／收盤日期靠最右，跟股息分開 */
 .ldate .ld-blink{color:var(--fg);font-weight:700;text-shadow:0 0 6px rgba(255,255,255,.85),0 0 12px rgba(255,255,255,.5);animation:ldBlink 1.6s ease-in-out infinite}
 @media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .ldate .ld-blink{color:#fff}}
 :root[data-theme="dark"] .ldate .ld-blink{color:#fff}
@@ -1385,7 +1408,7 @@ body{-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
     </section>
     <section class="panel" id="bDistP" aria-labelledby="bDistT" hidden>
       <h3 class="sh" id="bDistT"><svg class="hic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.5h12M4 12h16M4 17.5h8"/></svg><span id="bDistName">市值分佈</span><span class="cchip" data-cur></span><button type="button" class="collapse" id="bDistTog" aria-expanded="true" aria-label="收合市值分佈"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 13.5l4-4 4 4"/></svg></button></h3>
-      <div class="dist" id="bDist"></div>
+      <div class="dist" id="bDist"></div><div class="ixbox" id="bIdx" hidden></div>
     </section>
     <section class="panel" id="bListP" aria-labelledby="bListT">
       <h3 class="sh" id="bListT"><svg class="hic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M8 9.5h8M8 12h8M8 14.5h5"/></svg><span class="bseg" id="bSeg" role="group" aria-label="持股明細、今日損益或股息"><button type="button" data-v="0" aria-pressed="true">持股明細</button><button type="button" data-v="1" aria-pressed="false">今日損益</button><button type="button" data-v="2" aria-pressed="false">股息</button></span><span id="bListDate" class="ldate" hidden></span><span class="cchip" data-cur></span></h3>
@@ -2530,11 +2553,11 @@ function renderBoardAccts(){
   ["bHeroP","bDistP","bListP"].forEach(id=>{
   const el=$(id); if(!el) return; let x0=null, y0=0, dir=0;
   el.addEventListener("touchstart",e=>{ const t=e.touches[0]; x0=t.clientX; y0=t.clientY; dir=0; setAll("none","",""); },{passive:true});
-  el.addEventListener("touchmove",e=>{ if (x0==null) return; const t=e.touches[0], dx=t.clientX-x0, dy=t.clientY-y0;
+  el.addEventListener("touchmove",e=>{ if (x0==null) return; if (idxHolding){ x0=null; setAll("transform .2s ease-out, opacity .2s","",""); return; } const t=e.touches[0], dx=t.clientX-x0, dy=t.clientY-y0;
     if (!dir){ if (Math.abs(dx)>8 && Math.abs(dx)>Math.abs(dy)*1.5) dir=1; else if (Math.abs(dy)>8) dir=-1; }
     if (dir===1 && !reduce) setAll("none", `translateX(${dx}px) rotate(${dx/60}deg)`, String(1-Math.min(Math.abs(dx)/600,.4)));
   },{passive:true});
-  el.addEventListener("touchend",e=>{ if(x0==null) return; const t=e.changedTouches[0], dx=t.clientX-x0, dy=t.clientY-y0; x0=null;
+  el.addEventListener("touchend",e=>{ if(x0==null) return; if (idxHolding || Date.now()-idxHeldAt<400){ x0=null; setAll("transform .2s ease-out, opacity .2s","",""); return; } const t=e.changedTouches[0], dx=t.clientX-x0, dy=t.clientY-y0; x0=null;
     const ids=[...$("bAccts").children].map(b=>b.dataset.id), i=ids.indexOf(bAcct);
     if (Math.abs(dx)<50 || Math.abs(dx)<Math.abs(dy)*1.5 || i<0 || ids.length<2){ setAll("transform .2s ease-out, opacity .2s","",""); return; }
     const j = dx<0 ? (i+1)%ids.length : (i-1+ids.length)%ids.length;
@@ -2637,6 +2660,7 @@ function renderBoard(){
   rows.sort((a,b)=>(b.mv??-1)-(a.mv??-1));
   document.querySelectorAll("[data-cur]").forEach(e=>e.textContent=usd?"USD":"TWD");
   renderDist(priced, totMV, rr, usd, unreal);
+  idxApply(usd);
   renderDivs(H, usd);
   hotSyms.clear();
   // 權重分母：台股照顧問 playbook 的帳戶合計（Tony 台股＝富邦＋4545 信託＋口袋證券的股票市值，不含現金；Tony 12/07），美股照本帳戶
@@ -2946,6 +2970,7 @@ function setBView(i){
   document.querySelectorAll("#bSeg button").forEach((b,j)=>b.setAttribute("aria-pressed", j===i));
   const ld=$("bListDate"); ld.hidden = i!==1 || !ld.textContent;
   if (i===2 && !$("pg-board").hidden) renderBoard();   // 股息圖要在看得到時才量得到寬度
+  if (typeof idxApply==="function" && !$("pg-board").hidden && i!==2) idxApply(curOf(bAcct)==="USD");   // 12/10 大盤走勢：今日損益才顯示
 }
 document.querySelectorAll("#bSeg button").forEach(b=>b.addEventListener("click", ()=>setBView(+b.dataset.v)));
 setBView(0);
@@ -3014,9 +3039,152 @@ function renderDist(priced, totMV, rr, usd, unreal){
   box.append(list, ds);
 }
 $("bDistTog").addEventListener("click", ()=>{
+  if (idxOn()){ const b=$("bIdx"), c=b.classList.toggle("collapsed"); $("bDistTog").setAttribute("aria-expanded", !c); try{ localStorage.setItem("idx-collapsed", c?"1":"0"); }catch(e){} return; }
   const box=$("bDist"), c=box.classList.toggle("collapsed"); $("bDistTog").setAttribute("aria-expanded", !c);
   try{ localStorage.setItem("dist-collapsed", c?"1":"0"); }catch(e){}
 });
+// ===== 大盤走勢（Tony 12/10 定案 G 款）=====
+// 股票頁切到「今日損益」時，圓環圖的位置換成大盤當天走勢；持股明細、股息照舊是圓環。
+// 台股：加權⇄櫃買；美股：S&P 500→費城半導體→道瓊→那斯達克（點指數名稱輪換，記住選擇）。
+// 藍色虛線＝這個帳戶今天的漲跌%（自己的比例尺，0% 對齊昨收虛線，線尾標 ±x.x%）。按住圖看那一刻的數字，放開消失。
+// 只顯示，不寫試算表。伺服器沒裝 Index.gs 時照舊顯示圓環。
+var IDX_LIST = {tw:[["TWII","加權指數"],["TWOII","櫃買指數"]], us:[["GSPC","S&P 500"],["SOX","費城半導體"],["DJI","道瓊"],["IXIC","那斯達克"]]};
+var idxData = {}, idxOff = 0, idxBusy = false, idxHolding = false, idxHoldX = null, idxHeldAt = 0, idxGeo = null;   // var：上面的滑動換帳戶也會讀
+function idxMkt(){ return curOf(bAcct)==="USD" ? "us" : "tw"; }
+function idxOn(){ return bView===1 && !!window.hqIdx && Date.now()>=idxOff; }
+function idxSel(m){ let v=null; try{ v=localStorage.getItem("idx-sel-"+m); }catch(e){} return IDX_LIST[m].some(x=>x[0]===v) ? v : IDX_LIST[m][0][0]; }
+function idxOpenNow(m){ return m==="us" ? mktOpen("America/New_York",570,960) : mktOpen("Asia/Taipei",540,810); }
+function idxHold(){ const H = holdings(allTrades.filter(t=>acctOf(t)===bAcct)); return Object.keys(H).filter(s=>H[s].shares>1e-9).map(s=>({s, q:H[s].shares})); }
+async function idxFetch(force){
+  if (!idxOn() || idxBusy || document.hidden || $("pg-board").hidden) return;
+  const m = idxMkt(), hs = idxHold().map(x=>x.s).filter(s=> m==="tw" ? /^\d/.test(s) : !/^\d/.test(s)).sort(), key = m+":"+hs.join(",");
+  const d = idxData[key], age = d ? Date.now()-d.at : 1e12;
+  if (!force && age < (idxOpenNow(m) ? 9e3 : 10*60e3)) return;
+  idxBusy = true;
+  try {
+    const j = await window.hqIdx(m, hs);
+    if (j && j.noIdx){ idxOff = Date.now()+30*60e3; renderBoard(); return; }
+    if (j && j.idx && Object.keys(j.idx).length){ idxData[key] = {j, at:Date.now()}; if (idxMkt()===m) idxRender(); }
+  } finally { idxBusy = false; }
+}
+setInterval(()=>idxFetch(false), 10e3);
+document.addEventListener("visibilitychange", ()=>{ if (!document.hidden) idxFetch(false); });
+// renderDist 之後呼叫：決定這一格顯示圓環還是大盤
+function idxApply(usd){
+  const on = idxOn(), P=$("bDistP"), chip=$("bDistT").querySelector(".cchip");
+  $("bDist").hidden = on; $("bIdx").hidden = !on; if (chip) chip.style.display = on ? "none" : "";
+  if (on){
+    P.hidden = false; $("bDistName").textContent = "大盤走勢";
+    let c=false; try{ c = localStorage.getItem("idx-collapsed")==="1"; }catch(e){}
+    $("bIdx").classList.toggle("collapsed", c); $("bDistTog").setAttribute("aria-expanded", !c);
+    idxRender(); idxFetch(false);
+  } else {
+    $("bDistName").textContent = (usd ? "美股" : "台股") + "市值分佈";
+    P.hidden = !$("bDist").childElementCount;
+    $("bDistTog").setAttribute("aria-expanded", !$("bDist").classList.contains("collapsed"));
+  }
+}
+function idxEnsure(){
+  const b = $("bIdx"); if (b.firstChild) return b;
+  b.innerHTML = '<div class="ix-head"></div><div class="ix-fig" id="ixFig"><svg viewBox="0 0 340 214" aria-hidden="true"></svg></div><div class="ix-foot"></div>';
+  // 點指數名稱：換下一個指數（無痕切換）
+  b.addEventListener("click", e=>{ const t=e.target.closest("[data-ixnext]"); if (!t) return; const m=idxMkt(), L=IDX_LIST[m], i=L.findIndex(x=>x[0]===idxSel(m));
+    try{ localStorage.setItem("idx-sel-"+m, L[(i+1)%L.length][0]); }catch(_){} haptic(); idxRender(); });
+  // 按住圖 0.35 秒：顯示那一刻的數字；放開消失。按住期間不捲頁、不換帳戶
+  const fig = b.querySelector(".ix-fig"); let timer=null, x0=0, y0=0;
+  const pick = ev=>{ if (!idxGeo) return; const r=fig.getBoundingClientRect(); idxHoldX = (ev.clientX - r.left) / r.width * 340; idxRender(true); };
+  const end = ()=>{ if (timer){ clearTimeout(timer); timer=null; } if (idxHolding){ idxHolding=false; idxHoldX=null; idxHeldAt=Date.now(); idxRender(true); } };
+  fig.addEventListener("pointerdown", e=>{ if (e.button) return; x0=e.clientX; y0=e.clientY; const pe=e;
+    timer=setTimeout(()=>{ timer=null; idxHolding=true; try{ fig.setPointerCapture(pe.pointerId); }catch(_){} haptic(); pick(pe); }, 350); });
+  fig.addEventListener("pointermove", e=>{ if (timer){ if (Math.hypot(e.clientX-x0, e.clientY-y0)>8){ clearTimeout(timer); timer=null; } return; } if (idxHolding) pick(e); });
+  fig.addEventListener("pointerup", end); fig.addEventListener("pointercancel", end); fig.addEventListener("lostpointercapture", end);
+  fig.addEventListener("touchmove", e=>{ if (idxHolding) e.preventDefault(); }, {passive:false});
+  fig.addEventListener("contextmenu", e=>e.preventDefault());
+  setTimeout(()=>{ if (idxHolding && !timer) {} }, 0);
+  return b;
+}
+function idxRender(onlyFig){
+  const b = idxEnsure(), m = idxMkt(), us = m==="us";
+  const hs = idxHold().filter(x=> us ? !/^\d/.test(x.s) : /^\d/.test(x.s)), key = m+":"+hs.map(x=>x.s).sort().join(",");
+  const d = idxData[key] || Object.entries(idxData).filter(([k])=>k.startsWith(m+":")).map(([,v])=>v).sort((a,c)=>c.at-a.at)[0];
+  const head=b.querySelector(".ix-head"), foot=b.querySelector(".ix-foot"), svg=b.querySelector("svg");
+  if (!d){ if (!onlyFig){ head.innerHTML='<div class="ix-wait">讀取大盤中…</div>'; foot.textContent=""; } svg.innerHTML=""; idxGeo=null; return; }
+  const J = d.j; let sel = idxSel(m); if (!J.idx[sel]) sel = IDX_LIST[m].map(x=>x[0]).find(k=>J.idx[k]) || sel;
+  const x = J.idx[sel]; if (!x || !x.t || !x.t.length){ head.innerHTML='<div class="ix-wait">這個指數暫時抓不到</div>'; svg.innerHTML=""; foot.textContent=""; idxGeo=null; return; }
+  const name = (IDX_LIST[m].find(z=>z[0]===sel)||[,x.n])[1];
+  const prev = x.prev || x.c[0], n = x.t.length, last = (idxOpenNow(m) && x.px) ? x.px : x.c[n-1], chg = last-prev, pc = chg/prev*100, up = chg>=0;
+  const f2 = v => v==null||!isFinite(v) ? "—" : v.toLocaleString("en-US",{minimumFractionDigits:2, maximumFractionDigits:2});
+  const pS = v => (v>0?"+":v<0?"−":"")+Math.abs(v).toFixed(1)+"%";
+  const tz = us ? "America/New_York" : "Asia/Taipei";
+  const hm = (t, z) => new Intl.DateTimeFormat("en-GB",{timeZone:z||tz, hour:"2-digit", minute:"2-digit", hourCycle:"h23"}).format(new Date(t*1000));
+  const md = t => { const p = new Intl.DateTimeFormat("en-US",{timeZone:tz, month:"2-digit", day:"2-digit"}).formatToParts(new Date(t*1000)); return p.find(q=>q.type==="month").value+"/"+p.find(q=>q.type==="day").value; };
+  const todayMd = md(Date.now()/1000), live = idxOpenNow(m) && md(x.t[n-1])===todayMd;
+  // 量的單位：台股成交金額（百萬→億）、美股成交股數（→億股）
+  const amtS = v => v==null||!(v>0) ? null : us ? (v/1e8).toFixed(1)+" 億股" : Math.round(v/100).toLocaleString()+" 億";
+  if (!onlyFig){
+    const cls = up ? "up" : "down";
+    head.innerHTML = `<div class="ix-big"><b class="${cls}">${f2(last)}</b><span class="${cls}">${up?"▲":"▼"} ${f2(Math.abs(chg))}　${pS(pc)}</span></div>`+
+      `<div class="ix-row"><button type="button" class="ix-name" data-ixnext aria-label="換下一個指數">${esc(name)}<i>⇆</i></button>`+
+      `<span class="ix-y">昨收 ${f2(prev)}${amtS(x.prevAmt)?" 昨量 "+amtS(x.prevAmt).replace(" ",""):""}</span>`+
+      `<span class="ix-st"><b>${live?"即時":"收盤"}</b> ${live ? hm(Date.now()/1000,"Asia/Taipei") : md(x.t[n-1])}</span></div>`;
+    const am = amtS(x.amt), ratio = x.amt>0 && x.prevAmt>0 ? (x.amt/x.prevAmt-1)*100 : null;
+    foot.innerHTML = `<span>最高 ${f2(x.hi ?? Math.max(...x.c))}</span><span class="r">最低 ${f2(x.lo ?? Math.min(...x.c))}</span>`+
+      (am ? `<span>${us?"今日量":"成交"} <b>${am}</b></span><span class="r">比昨日 ${ratio!=null?`<b class="${ratio>=0?"up":"down"}">${pS(ratio)}</b>`:"—"}</span>` : "");
+  }
+  // ---- 圖 ----
+  const W=340, H=214, pL=4, pR=46, pT=8, hasV = x.v && x.v.some(v=>v>0), pB = hasV ? 56 : 22, vb=H-20, vh=24, yB=H-pB;
+  // 時間軸：台股 09:00–13:30、美股 09:30–16:00（當地時間）
+  const t0 = x.t[0], hh = new Intl.DateTimeFormat("en-GB",{timeZone:tz, hour:"2-digit", minute:"2-digit", hourCycle:"h23"}).format(new Date(t0*1000)).split(":"), min0 = (+hh[0])*60 + (+hh[1]);
+  const sMin = us ? 570 : 540, eMin = us ? 960 : 810, tS = t0 - (min0 - sMin)*60, tE = tS + (eMin-sMin)*60;
+  const X = t => pL + (W-pL-pR) * Math.max(0, Math.min(1, (t-tS)/(tE-tS)));
+  const cs = x.c.slice(); if (live && x.px) cs[n-1] = x.px;
+  let mn = Math.min(prev, ...cs), mx = Math.max(prev, ...cs); const pd = (mx-mn)*0.08 || prev*0.002; mn -= pd; mx += pd;
+  const Y = v => pT + (yB-pT) * (1 - (v-mn)/(mx-mn)), y0 = Y(prev);
+  const line = cs.map((v,i)=>(i?"L":"M")+X(x.t[i]).toFixed(1)+" "+Y(v).toFixed(1)).join("");
+  const area = line + `L${X(x.t[n-1]).toFixed(1)} ${y0.toFixed(1)}L${X(x.t[0]).toFixed(1)} ${y0.toFixed(1)}Z`;
+  let g = `<defs><clipPath id="ixU"><rect x="0" y="0" width="${W}" height="${y0}"/></clipPath><clipPath id="ixD"><rect x="0" y="${y0}" width="${W}" height="${H}"/></clipPath></defs>`;
+  g += `<g clip-path="url(#ixU)"><path d="${area}" fill="var(--buy)" opacity=".13"/><path d="${line}" fill="none" stroke="var(--buy)" stroke-width="1.8" stroke-linejoin="round"/></g>`;
+  g += `<g clip-path="url(#ixD)"><path d="${area}" fill="var(--sell)" opacity=".13"/><path d="${line}" fill="none" stroke="var(--sell)" stroke-width="1.8" stroke-linejoin="round"/></g>`;
+  g += `<line x1="${pL}" x2="${W-pR}" y1="${y0}" y2="${y0}" stroke="currentColor" stroke-opacity=".45" stroke-dasharray="3 3"/><text x="${W-pR+4}" y="${y0+4}">昨收</text>`;
+  const hi = Math.max(...cs), lo = Math.min(...cs);
+  if (Math.abs(Y(hi)-y0) > 14) g += `<text x="${W-pR+4}" y="${Y(hi)+4}">${Math.round(hi).toLocaleString()}</text>`;
+  if (Math.abs(Y(lo)-y0) > 14) g += `<text x="${W-pR+4}" y="${Y(lo)+4}">${Math.round(lo).toLocaleString()}</text>`;
+  // 量：台股每分鐘 → 每 5 分鐘一根；美股本來就是 5 分鐘
+  if (hasV){
+    const bk = {}; x.t.forEach((t,i)=>{ const k = Math.floor((t-tS)/300); bk[k] = (bk[k]||0) + (x.v[i]||0); });
+    const vm = Math.max(...Object.values(bk)) || 1, bw = (W-pL-pR) / ((tE-tS)/300) * 0.62;
+    Object.entries(bk).forEach(([k,v])=>{ const hh2 = v/vm*vh, cx = X(tS + (+k)*300 + 150); g += `<rect x="${(cx-bw/2).toFixed(1)}" y="${(vb-hh2).toFixed(1)}" width="${bw.toFixed(1)}" height="${hh2.toFixed(1)}" fill="currentColor" opacity=".25"/>`; });
+    g += `<text x="${W-pR+4}" y="${vb-vh+8}">量</text>`;
+  }
+  (us ? [["09:30",570],["12:00",720],["14:00",840],["16:00",960]] : [["09:00",540],["11:00",660],["13:30",810]]).forEach(([s,mm],i,a)=>{
+    g += `<text x="${X(tS+(mm-sMin)*60)}" y="${H-4}" text-anchor="${i===0?"start":i===a.length-1?"end":"middle"}">${s}</text>`; });
+  // 我的帳戶（藍虛線）：每檔股數 × 當時價格 合計 ÷ 昨收合計 − 1
+  let ap = null;
+  { const S = J.stk || {}, parts = [];
+    hs.forEach(h=>{ const s = S[h.s]; const pv = (s && s.prev) || prevOf(lastClose(h.s)); if (!(pv>0)) return; parts.push({q:h.q, pv, t:s?s.t:[], c:s?s.c:[], i:0, cur:pv}); });
+    const base = parts.reduce((a,p)=>a+p.q*p.pv, 0);
+    if (parts.length && base>0 && parts.some(p=>p.t.length)){
+      ap = x.t.map(t=>{ let v=0; parts.forEach(p=>{ while (p.i < p.t.length && p.t[p.i] <= t + 30) { p.cur = p.c[p.i]; p.i++; } v += p.q*p.cur; }); return (v/base-1)*100; });
+    } }
+  if (ap){
+    const aMx = Math.max(...ap, 0), aMn = Math.min(...ap, 0), yT2 = pT+4, yB2 = yB-4;
+    const k = Math.min(aMx>0 ? (y0-yT2)/aMx : 1e9, aMn<0 ? (yB2-y0)/(-aMn) : 1e9, 1e6);
+    const AY = v => y0 - v*k, aEnd = ap[ap.length-1], acc = "var(--acct)";
+    g += `<path d="${ap.map((v,i)=>(i?"L":"M")+X(x.t[i]).toFixed(1)+" "+AY(v).toFixed(1)).join("")}" fill="none" stroke="${acc}" stroke-width="1.8" stroke-dasharray="5 3" stroke-linejoin="round"/>`;
+    const ly = AY(aEnd), lx = X(x.t[n-1]), ty0 = aEnd>=0 ? ly-14 : ly+14, ty = (ty0 < pT+10 || ty0 > yB-10) ? (aEnd>=0 ? ly+14 : ly-14) : ty0;
+    g += `<circle cx="${lx}" cy="${ly}" r="3.2" fill="${acc}"/><rect x="${lx-48}" y="${ty-9}" width="44" height="18" rx="4" fill="${acc}"/><text class="ix-tag" x="${lx-26}" y="${ty+4}" text-anchor="middle">${pS(aEnd)}</text>`;
+  }
+  g += `<circle cx="${X(x.t[n-1])}" cy="${Y(cs[n-1])}" r="3.2" fill="${up?"var(--buy)":"var(--sell)"}"/>`;
+  // 按住：那一刻的指數、漲跌、我的帳戶、量
+  if (idxHolding && idxHoldX!=null){
+    let bi = 0, bd = 1e9; x.t.forEach((t,i)=>{ const dd = Math.abs(X(t)-idxHoldX); if (dd<bd){ bd=dd; bi=i; } });
+    const hx = X(x.t[bi]), v = cs[bi], vp = (v/prev-1)*100;
+    const txt = `${hm(x.t[bi])}　${f2(v)} ${pS(vp)}${ap ? "　我的 "+pS(ap[bi]) : ""}`, tw = Math.min(W-8, txt.length*6.2+16), bx = Math.max(2, Math.min(W-tw-2, hx-tw/2));
+    g += `<line x1="${hx}" x2="${hx}" y1="${pT}" y2="${hasV?vb:yB}" stroke="currentColor" stroke-opacity=".7" stroke-dasharray="2 2"/><circle cx="${hx}" cy="${Y(v)}" r="4.5" fill="${vp>=0?"var(--buy)":"var(--sell)"}" stroke="var(--panel)" stroke-width="2"/>`;
+    g += `<rect x="${bx}" y="0" width="${tw}" height="18" rx="5" fill="var(--fg)"/><text class="ix-tip" x="${bx+tw/2}" y="13" text-anchor="middle">${txt}</text>`;
+  }
+  svg.innerHTML = g; idxGeo = {tS, tE};
+}
 function boardCard(r, totMV, usd){
   const tw = twOf(r.s);
   if (tw) return twCard(r, totMV, usd, tw);

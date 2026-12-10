@@ -169,6 +169,17 @@
     } catch(e){ return null; }
   };
 
+  // 12/10 大盤走勢：?idx=tw|us&syms=帳戶持股（Index.gs）。伺服器還沒裝時回整包資料 → noIdx
+  window.hqIdx = async (mkt, syms) => {
+    if (!KEY || !API) return null;
+    try {
+      const r = await fetch(API + "?key=" + encodeURIComponent(KEY) + "&idx=" + encodeURIComponent(mkt) + "&syms=" + encodeURIComponent((syms||[]).join(",")) + "&t=" + Date.now(), {cache:"no-store"});
+      const j = await r.json();
+      if (j && j.ok && !j.idx) return {noIdx:true};
+      return j && j.ok && j.idx ? j : null;
+    } catch(e){ return null; }
+  };
+
   window.claude = {
     async use(name){
       if (name === "db") return db;
