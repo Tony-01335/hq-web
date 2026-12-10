@@ -3959,8 +3959,9 @@ function idxRender(onlyFig){
     Object.entries(bk).forEach(([k,v])=>{ const hh2 = v/vm*vh, cx = X(tS + (+k)*300 + 150); g += `<rect x="${(cx-bw/2).toFixed(1)}" y="${(vb-hh2).toFixed(1)}" width="${bw.toFixed(1)}" height="${hh2.toFixed(1)}" fill="currentColor" opacity=".25"/>`; });
     g += `<text x="${W-pR+4}" y="${vb-vh+8}">量</text>`;
   }
-  (us ? [["09:30",570],["12:00",720],["14:00",840],["16:00",960]] : [["09:00",540],["11:00",660],["13:30",810]]).forEach(([s,mm],i,a)=>{
-    g += `<text x="${X(tS+(mm-sMin)*60)}" y="${H-4}" text-anchor="${i===0?"start":i===a.length-1?"end":"middle"}">${s}</text>`; });
+  // 12/10 Tony：時間軸一律台北時間（美股冬令 22:30–05:00、夏令 21:30–04:00，自動換），跟右上「即時 HH:MM」一致
+  (us ? [570,720,840,960] : [540,660,810]).forEach((mm,i,a)=>{ const tt = tS+(mm-sMin)*60;
+    g += `<text x="${X(tt)}" y="${H-4}" text-anchor="${i===0?"start":i===a.length-1?"end":"middle"}">${hm(tt,"Asia/Taipei")}</text>`; });
   // 我的帳戶（藍虛線）：每檔股數 × 當時價格 合計 ÷ 昨收合計 − 1
   let ap = null;
   { const S = J.stk || {}, parts = [];
@@ -3976,15 +3977,15 @@ function idxRender(onlyFig){
     const k = Math.min(aMx>0 ? (y0-yT2)/aMx : 1e9, aMn<0 ? (yB2-y0)/(-aMn) : 1e9, 1e6);
     const AY = v => y0 - v*k, aEnd = ap[ap.length-1], acc = "var(--acct)";
     g += `<path d="${ap.map((v,i)=>(i?"L":"M")+X(x.t[i]).toFixed(1)+" "+AY(v).toFixed(1)).join("")}" fill="none" stroke="${acc}" stroke-width="1.8" stroke-dasharray="5 3" stroke-linejoin="round"/>`;
-    const ly = AY(aEnd), lx = X(x.t[n-1]), ty0 = aEnd>=0 ? ly-14 : ly+14, ty = (ty0 < pT+10 || ty0 > yB-10) ? (aEnd>=0 ? ly+14 : ly-14) : ty0;
-    g += `<circle cx="${lx}" cy="${ly}" r="3.2" fill="${acc}"/><rect x="${lx-48}" y="${ty-9}" width="44" height="18" rx="4" fill="${acc}"/><text class="ix-tag" x="${lx-26}" y="${ty+4}" text-anchor="middle">${pS(aEnd)}</text>`;
+    const ly = AY(aEnd), lx = X(x.t[n-1]), tx = lx-48 < 2 ? lx+6 : lx-48,   /* 開盤初期線尾貼左邊：標籤改放右邊，不被切掉（12/10） */ ty0 = aEnd>=0 ? ly-14 : ly+14, ty = (ty0 < pT+10 || ty0 > yB-10) ? (aEnd>=0 ? ly+14 : ly-14) : ty0;
+    g += `<circle cx="${lx}" cy="${ly}" r="3.2" fill="${acc}"/><rect x="${tx}" y="${ty-9}" width="44" height="18" rx="4" fill="${acc}"/><text class="ix-tag" x="${tx+22}" y="${ty+4}" text-anchor="middle">${pS(aEnd)}</text>`;
   }
   g += `<circle cx="${X(x.t[n-1])}" cy="${Y(cs[n-1])}" r="3.2" fill="${up?"var(--buy)":"var(--sell)"}"/>`;
   // 按住：那一刻的指數、漲跌、我的帳戶、量
   if (idxHolding && idxHoldX!=null){
     let bi = 0, bd = 1e9; x.t.forEach((t,i)=>{ const dd = Math.abs(X(t)-idxHoldX); if (dd<bd){ bd=dd; bi=i; } });
     const hx = X(x.t[bi]), v = cs[bi], vp = (v/prev-1)*100;
-    const txt = `${hm(x.t[bi])}　${f2(v)} ${pS(vp)}${ap ? "　我的 "+pS(ap[bi]) : ""}`, tw = Math.min(W-8, txt.length*6.2+16), bx = Math.max(2, Math.min(W-tw-2, hx-tw/2));
+    const txt = `${hm(x.t[bi],"Asia/Taipei")}　${f2(v)} ${pS(vp)}${ap ? "　我的 "+pS(ap[bi]) : ""}`, tw = Math.min(W-8, txt.length*6.2+16), bx = Math.max(2, Math.min(W-tw-2, hx-tw/2));
     g += `<line x1="${hx}" x2="${hx}" y1="${pT}" y2="${hasV?vb:yB}" stroke="currentColor" stroke-opacity=".7" stroke-dasharray="2 2"/><circle cx="${hx}" cy="${Y(v)}" r="4.5" fill="${vp>=0?"var(--buy)":"var(--sell)"}" stroke="var(--panel)" stroke-width="2"/>`;
     g += `<rect x="${bx}" y="0" width="${tw}" height="18" rx="5" fill="var(--fg)"/><text class="ix-tip" x="${bx+tw/2}" y="13" text-anchor="middle">${txt}</text>`;
   }
