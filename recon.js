@@ -56,10 +56,11 @@ function flows(from){
   return out;
 }
 // 規則：手續費折讓（月初、小額入帳）、國泰定存息、活存半年息
+const dayNear = (d, t) => { const x = (d - t + 31) % 31; return x <= 5 || x >= 29; };   // 前 2 天到後 5 天（跨月也算）
 function rule(u, rem, segTo, bal){
   if (Math.abs(rem) <= u.tol) return rem ? "四捨五入" : "";
   const day = +segTo.slice(8);
-  for (const f of FIXED) if (u.ids.includes(f.acct) && rem >= f.min && rem <= f.max && day >= f.day-2 && day <= f.day+5) return f.label;
+  for (const f of FIXED) if (u.ids.includes(f.acct) && rem >= f.min && rem <= f.max && dayNear(day, f.day)) return f.label;
   if (rem <= 0) return null;
   if (u.cur==="TWD" && u.ids.some(id=>REBATE.has(id)) && rem <= 1500 && day <= 10) return "手續費折讓";
   if (u.accts.some(a=>a.type==="td") && rem <= Math.max(2000, bal*0.02/12*1.5)) return "定存息";
