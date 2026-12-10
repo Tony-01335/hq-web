@@ -4185,31 +4185,8 @@ function homeToday(o){
     else if (ev.pay) dRowsX.push(row("🗓️", `${ev.sym} ${md(ev.pay)} 發放${tag}`, `${md(ev.ex)} 已${lab}`+(sub?"・"+sub:""), null));
     else dRowsX.push(row("🗓️", `${ev.sym} ${md(ev.ex)} 已${lab}`, sub, null));
   });
-  // 4.6) 股息待確認（Tony 12/09 同意）：這檔以前固定配息，照節奏該來了卻沒有公告留言也沒有紀錄 → 提醒確認。只提醒，不算件，可按「知道了」
-  //      判斷只靠現有資料（交易頁股息紀錄的節奏＋顧問留言），沒有外部日曆；至少 3 次股息、現在還持有、超過預期日 14 天才提示，誤報的代價是多一行字
-  const pendDiv = [];
-  { const md = d => d.slice(5).replace("-","/"), shiftD = (ds, n) => { const d = new Date(ds+"T12:00:00"); d.setDate(d.getDate()+n); return tdYmd(d); };
-    let okSet = []; try { okSet = JSON.parse(localStorage.getItem("div-ok")||"[]"); } catch(e){}
-    const byK = {}; allTrades.forEach(x=>{ if (x.type!=="div") return; const a = acctOf(x); if (acctById(a)?.owner!==o) return; (byK[a+"|"+x.symbol] ||= []).push(x.date); });
-    const evs = hDivs();
-    Object.keys(byK).forEach(k=>{
-      const [a, sym] = k.split("|"); let ds = [...new Set(byK[k])].sort();
-      ds = ds.filter((d,i)=>i===0 || (Date.parse(d)-Date.parse(ds[i-1]))/864e5 >= 15);   // 15 天內當成同一次
-      if (ds.length<3) return;
-      const gaps = ds.slice(1).map((d,i)=>(Date.parse(d)-Date.parse(ds[i]))/864e5).slice(-4).sort((x,y)=>x-y), gap = gaps[Math.floor(gaps.length/2)];
-      if (!(gap>=20 && gap<=400)) return;
-      const last = ds[ds.length-1]; if (t <= shiftD(last, Math.round(gap)+14)) return;
-      if (!((holdings(allTrades.filter(x=>acctOf(x)===a))[sym]||{}).shares>0)) return;
-      if (evs.some(e=>e.owner===o && e.sym===sym && (!e.acct || e.acct===a) && (e.pay||e.ex) > last)) return;   // 顧問已經寄過下一次
-      const key = a+"|"+sym+"|"+last; if (okSet.includes(key)) return;
-      const btn = hEl("button", "td-go", "知道了"); btn.type = "button";
-      const r = row("❔", `${sym} 股息待確認`, `上次 ${md(last)} 入帳，通常約每 ${Math.max(1, Math.round(gap/30.4))} 個月一次\n目前沒看到公告留言或紀錄，請確認`, btn, "wn");
-      btn.addEventListener("click", ()=>{ try { const l = JSON.parse(localStorage.getItem("div-ok")||"[]"); l.push(key); localStorage.setItem("div-ok", JSON.stringify(l.slice(-200))); } catch(e){} r.remove(); });
-      r.classList.add("td-wrap"); pendDiv.push(r);
-    });
-  }
   dTodo.concat(dRowsX).forEach(r=>r.classList.add("td-wrap"));   // 除權息行不截斷、可換行
-  sec("除權息・發放了記得記帳", dTodo, true); sec("股息待確認", pendDiv, true); items.push(...dOpen); sec("即將除權息／發放", dRowsX, true);   // 已登錄的不算件（Tony 12/10 截圖：已登錄卻顯示 1 件）
+  sec("除權息・發放了記得記帳", dTodo, true); items.push(...dOpen); sec("即將除權息／發放", dRowsX, true);   // 已登錄的不算件（Tony 12/10 截圖：已登錄卻顯示 1 件）
   // 5) 留言板（Tony 2026-12-04）：各顧問對話與財務總部之間的留言（試算表 db_messages）。等你決定的排前面，再來還沒處理的；點一下展開內容
   if (o==="tony"){
     const MN = {hq:"財務總部","tony-us":"Tony美股","tony-tw":"Tony台股","c-tw":"小C","vault-tw":"小金庫","tony-retirement":"退休金計劃"}, nm = k => MN[k]||k;
