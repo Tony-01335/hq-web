@@ -3488,19 +3488,19 @@ function stDiff(m0, m1, usd){
 }
 function stCheck(m){
   const e = [], b = m.buy, s = m.sell, pos = v => v!=null && v>0, asc = l => l.every((x,i)=>!i || x>l[i-1]);
-  if (b.type==="dca"){ if (!b.days.length) e.push("定期定額至少選一天"); if (!pos(b.amount)) e.push("每期金額要大於 0"); }
-  if (b.type==="dailyDrop"){ if (!pos(b.dropPct)) e.push("跌幅要大於 0"); if (!pos(b.qty)) e.push("每次買的數量要大於 0"); }
-  if (b.type==="ladder"){ if (!b.drops.length || !asc(b.drops)) e.push("回檔階梯要由小到大"); if (!(b.N>=1)) e.push("每階股數至少 1"); }
-  if (b.type==="priceTiers"){ if (!b.tiers.length) e.push("至少一個價位"); if (b.tiers.some(x=>!pos(x.price)||!pos(x.amount))) e.push("價位和金額都要大於 0"); if (!b.tiers.every((x,i)=>!i||x.price<b.tiers[i-1].price)) e.push("價位要由高到低"); }
-  if (s.type==="tpA"||s.type==="stageLadder"){ const t = s.stages.map(x=>x.t); if (!t.length || t.some(x=>!pos(x)) || !asc(t)) e.push("停利階梯要由小到大"); if (s.stages.some(x=>x.r!=null && x.r>=x.t)) e.push("回上一階的 % 要小於該階門檻"); }
-  if (s.type==="tpA" && !(s.n>=1)) e.push("每次賣出至少 1 股");
-  if (s.type==="stageLadder" && !(s.frac>0 && s.frac<=100)) e.push("每階賣出比例要在 1%～100%");
-  if (s.type==="targetPrice"){ if (!pos(s.price)) e.push("目標價要大於 0"); if (!(s.frac>0 && s.frac<=100)) e.push("賣出比例要在 1%～100%"); }
-  if (s.type==="quarterlyRebalance" && !(s.trigger>s.target)) e.push("觸發佔比要大於賣回的佔比");
-  if (s.proceeds && s.proceeds.length && Math.abs(s.proceeds.reduce((x,y)=>x+(+y.pct||0),0)-100)>0.01) e.push("賣出的錢分配合計要等於 100%");
+  if (b.type==="dca"){ if (!b.days.length) e.push("買入：定期定額至少選一天"); if (!pos(b.amount)) e.push("買入：每期金額要大於 0"); }
+  if (b.type==="dailyDrop"){ if (!pos(b.dropPct)) e.push("買入：跌幅要大於 0"); if (!pos(b.qty)) e.push("買入：每次買的數量要大於 0"); }
+  if (b.type==="ladder"){ if (!b.drops.length || !asc(b.drops)) e.push("買入：回檔階梯要由小到大"); if (!(b.N>=1)) e.push("買入：每階股數至少 1"); }
+  if (b.type==="priceTiers"){ if (!b.tiers.length) e.push("買入：至少一個價位"); if (b.tiers.some(x=>!pos(x.price)||!pos(x.amount))) e.push("買入：價位和金額都要大於 0"); if (!b.tiers.every((x,i)=>!i||x.price<b.tiers[i-1].price)) e.push("買入：價位要由高到低"); }
+  if (s.type==="tpA"||s.type==="stageLadder"){ const t = s.stages.map(x=>x.t); if (!t.length || t.some(x=>!pos(x)) || !asc(t)) e.push("賣出：停利階梯要由小到大"); if (s.stages.some(x=>x.r!=null && x.r>=x.t)) e.push("賣出：回上一階的 % 要小於該階門檻"); }
+  if (s.type==="tpA" && !(s.n>=1)) e.push("賣出：每次賣出至少 1 股");
+  if (s.type==="stageLadder" && !(s.frac>0 && s.frac<=100)) e.push("賣出：每階賣出比例要在 1%～100%");
+  if (s.type==="targetPrice"){ if (!pos(s.price)) e.push("賣出：目標價要大於 0"); if (!(s.frac>0 && s.frac<=100)) e.push("賣出：賣出比例要在 1%～100%"); }
+  if (s.type==="quarterlyRebalance" && !(s.trigger>s.target)) e.push("賣出：觸發佔比要大於賣回的佔比");
+  if (s.proceeds && s.proceeds.length && Math.abs(s.proceeds.reduce((x,y)=>x+(+y.pct||0),0)-100)>0.01) e.push("賣出：賣出的錢分配合計要等於 100%");
   const stopB = b.stopBuyWeightPct ?? null, stopS = s.type==="tpA" ? s.minWeightPct : s.type==="targetPrice" ? (s.stopSellBelowWeightPct ?? null) : null;
   if (stopB!=null && stopS!=null && stopB<=stopS) e.push("停買佔比要高於停賣佔比");
-  if (m.div && m.div.mode==="split" && m.div.split.length){ if (Math.abs(m.div.split.reduce((x,y)=>x+(+y.pct||0),0)-100)>0.01) e.push("股息分配合計要等於 100%"); if (m.div.split.some(x=>!x.to)) e.push("股息去處有一列沒填代號"); }
+  if (m.div && m.div.mode==="split" && m.div.split.length){ if (Math.abs(m.div.split.reduce((x,y)=>x+(+y.pct||0),0)-100)>0.01) e.push("股息：股息分配合計要等於 100%"); if (m.div.split.some(x=>!x.to)) e.push("股息：股息去處有一列沒填代號"); }
   return e;
 }
 // ---- 狀態（只顯示）：P、目前階段、佔比 ----
@@ -3611,7 +3611,9 @@ function stDraw(){
     card.append(mk("div","st-cap", isBuy ? "選一種買入方式" : "選一種賣出方式"));
     L.forEach(([k,t,d])=>{ const r = mk("button","st-opt"); r.type="button"; r.setAttribute("aria-pressed", cur.type===k);
       const tx = mk("div"); tx.append(mk("div","st-ot",t)); if (d) tx.append(mk("div","st-od",d)); r.append(tx, mk("i","st-radio"));
-      r.addEventListener("click", ()=>{ if (cur.type===k) return; if (isBuy) m.buy = stDefault(k, m.buy, E); else m.sell = stDefault(k, m.sell, E); stDraw(); });
+      r.addEventListener("click", ()=>{ if (cur.type===k) return;   // 12/10：換類型再換回來，要回到原本（或剛剛填過）的數字，不要變空白
+        const side = isBuy ? "buy" : "sell", C = (E.cache ||= {buy:{}, sell:{}})[side], orig = E.m0[side];
+        C[cur.type] = stClone(cur); m[side] = C[k] ? stClone(C[k]) : orig.type===k ? stClone(orig) : stDefault(k, cur, E); stDraw(); });
       card.append(r);
       if (cur.type===k){ const pw = stParams(isBuy ? m.buy : m.sell, E, mk);
         if (!isBuy && (k==="tpA"||k==="stageLadder")) pw.append(stStep("目前在第幾階", ()=>m.stage, v=>{ m.stage=v; }, {min:1, max:(m.sell.stages||[]).length||9, optional:true, start:1}),
