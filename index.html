@@ -1925,10 +1925,14 @@ function reconOf(a){
   const list = allTrades.filter(t=>acctOf(t)===a); if (!list.length) return [];
   // 剛在 APP 存的交易會馬上重算彙總表；90 秒內不判斷，避免存檔瞬間誤亮
   const lastT = list.map(t=>t.updatedAt||"").sort().pop(); if (lastT && Date.now()-Date.parse(lastT) < 90e3) return [];
-  const H = holdings(list), calc = {}; Object.keys(H).forEach(k=>{ if (H[k].shares>1e-9) calc[k]=H[k].shares; });
-  const doc = hdb[a], dbm = {}; (doc?.holdings||[]).forEach(x=>{ if (x.shares>1e-9) dbm[x.symbol]=x.shares; });
+  const doc = hdb[a];
+  // 只比到彙總表的 asOf（且至少到昨天）：asOf 當天之後的交易（例如今天買的）彙總表本來就還沒算，不算不符；asOf 太舊則昨天以前的交易漏算會被抓到
+  const yd = (()=>{ const d=new Date(); d.setDate(d.getDate()-1); return new Date(d.getTime()-d.getTimezoneOffset()*6e4).toISOString().slice(0,10); })();
+  const cut = (doc && /^\d{4}-\d\d-\d\d$/.test(doc.asOf||"")) ? (doc.asOf>yd ? doc.asOf : yd) : null;
+  const H = holdings(cut ? list.filter(t=>(t.date||"")<=cut) : list), calc = {}; Object.keys(H).forEach(k=>{ if (H[k].shares>1e-9) calc[k]=H[k].shares; });
+  const dbm = {}; (doc?.holdings||[]).forEach(x=>{ if (x.shares>1e-9) dbm[x.symbol]=x.shares; });
   if (!doc && !Object.keys(calc).length) return [];
-  const out = []; new Set([...Object.keys(calc), ...Object.keys(dbm)]).forEach(k=>{ const c=calc[k]||0, d=dbm[k]||0; if (Math.abs(c-d)>1e-4) out.push({s:k, db:d, calc:c}); });
+  const out = []; new Set([...Object.keys(calc), ...Object.keys(dbm)]).forEach(k=>{ const c=calc[k]||0, d=dbm[k]||0; if (Math.abs(c-d)>1e-4) out.push({s:k, db:d, calc:c, cut}); });
   if (!doc && out.length) out.missing = true;
   return out;
 }
@@ -2648,7 +2652,7 @@ function renderBoard(){
   { const rc = reconOf(bAcct), box = $("bRecon"); box.textContent = ""; box.hidden = !rc.length;
     if (rc.length){
       const p1=document.createElement("div"); const w=document.createElement("b"); w.textContent="⚠ 顧問讀的持股彙總表跟交易紀錄對不上"; p1.append(w);
-      const ul=document.createElement("ul"); rc.forEach(x=>{ const li=document.createElement("li"); li.textContent=`${symLabel(x.s)}：彙總表 ${fmtSh(x.db)} 股，交易紀錄 ${fmtSh(x.calc)} 股`; ul.append(li); });
+      const ul=document.createElement("ul"); rc.forEach(x=>{ const li=document.createElement("li"); li.textContent=`${symLabel(x.s)}：彙總表 ${fmtSh(x.db)} 股，交易紀錄${x.cut?`（算到 ${x.cut.slice(5).replace('-','/')}）`:""} ${fmtSh(x.calc)} 股`; ul.append(li); });
       const bt2=document.createElement("button"); bt2.type="button"; bt2.textContent="更新彙總表";
       bt2.addEventListener("click", async ()=>{ bt2.disabled=true; bt2.textContent="更新中…"; const a=bAcct; await syncHoldings(a); renderBoard(); });
       const p2=document.createElement("div"); p2.className="hint"; p2.style.margin="6px 0 0"; p2.textContent="通常是顧問直接寫進交易紀錄、或彙總表被別的程式蓋掉。按下去會照交易紀錄重算，顧問下次就讀到對的股數。";
