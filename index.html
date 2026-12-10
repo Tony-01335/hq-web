@@ -7,6 +7,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon.png">
 <script src="data.js"></script>
+<script src="recon.js" defer></script>
 <style id="pwa-top">
 /* 主畫面全螢幕：狀態列（時間、電量）底下蓋一條實色，捲動時內容不會跑到時間後面變模糊 */
 body::before{content:"";position:fixed;left:0;right:0;top:0;height:env(safe-area-inset-top,0px);background:#0f6b5c;z-index:40;pointer-events:none}
@@ -712,6 +713,32 @@ section:has(> #hold){display:none!important}
 .bkd{flex:none;font-size:.78rem;font-weight:600;white-space:nowrap}
 .bkd:empty{display:none}
 .bkd.bkup{color:var(--sell)} .bkd.bkdn{color:var(--buy)}
+/* 資金勾稽（12/10）：銀行頁對帳圓點、提示條、明細 */
+.rcdot{flex:none;display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;font-size:.66rem;font-weight:800;line-height:1;cursor:pointer;box-sizing:border-box}
+.rc-ok{background:var(--accent-soft);color:var(--sell)}
+.rc-ask{background:var(--warn-bg);color:var(--warn);border:1px solid var(--warn)}
+.rc-wait{background:color-mix(in srgb,var(--div) 18%,transparent);color:var(--div);font-size:.6rem}
+.rcban{display:flex;justify-content:space-between;align-items:center;width:100%;padding:9px 12px;border-radius:12px;background:var(--warn-bg);border:1px solid var(--warn);color:var(--warn);font:inherit;font-size:.92rem;text-align:left}
+.rcban b{color:var(--fg)}
+.rcov{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:40;display:flex;align-items:flex-end;justify-content:center}
+.rcbox{background:var(--panel);color:var(--fg);width:100%;max-width:520px;max-height:86vh;overflow:auto;border-radius:16px 16px 0 0;padding:14px 16px calc(18px + env(safe-area-inset-bottom));box-sizing:border-box;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
+.rchd{display:flex;justify-content:space-between;align-items:center;font-size:1.08rem}
+.rcx{background:none;border:0;color:var(--muted);font-size:1.1rem;padding:4px 6px}
+.rcsub{color:var(--muted);font-size:.8rem;margin:2px 0 10px}
+.rceq{display:grid;grid-template-columns:1fr auto;gap:4px 10px;font-size:.92rem}
+.rceq>span:nth-child(odd){color:var(--muted)} .rceq .rctot{color:var(--fg);font-weight:700;border-top:1px solid var(--line);padding-top:6px}
+.rcup{color:var(--sell)} .rcdn{color:var(--buy)}
+.rclbl{font-size:.75rem;color:var(--muted);margin:12px 0 2px}
+.rcit{display:grid;grid-template-columns:22px 1fr auto;gap:8px;align-items:start;padding:8px 0;border-top:1px solid var(--line);font-size:.9rem}
+.rcit .num{font-weight:600;text-align:right}
+.rcd{color:var(--muted);font-size:.76rem}
+.rcask{margin-top:6px;padding:10px;border-radius:12px;background:var(--warn-bg);border:1px solid var(--warn)}
+.rcask p{margin:0 0 8px;font-size:.9rem}
+.rcbtns{display:flex;flex-wrap:wrap;gap:6px}
+.rcbtns button{font:inherit;font-size:.84rem;border:1px solid var(--line);background:var(--bg);color:var(--fg);border-radius:99px;padding:6px 11px}
+.rcbtns button.rcpri{border-color:var(--accent);color:var(--accent)}
+.rcfoot{color:var(--muted);font-size:.72rem;margin-top:12px}
+body.rcopen{overflow:hidden}
 .bkrow .bklab{min-width:0}
 .bkwhen{font-size:.72rem;color:var(--buy)}
 .bkwhen:empty{display:none}
@@ -2134,6 +2161,8 @@ function renderAcctPage(){
     box.innerHTML = `<div class="panel empty">${db ? "還沒有銀行帳戶，從下方表單新增。" : "正在讀取銀行帳戶…"}</div>`;
     return;
   }
+  // 資金勾稽（12/10）：有待確認才出現的黃色提示條
+  if (typeof reconBanner==="function"){ try{ const rb=reconBanner(); if (rb) box.appendChild(rb); }catch(e){} }
   const rate = usdRate();
   ["tony","c","vault"].concat([...new Set(banks.map(a=>a.owner))].filter(o=>!OWNER[o])).forEach(o=>{
     const rows = banks.filter(a=>a.owner===o).sort((a,b)=>(a.order||0)-(b.order||0));
@@ -2186,6 +2215,8 @@ function renderAcctPage(){
         { const base = baseBal(a.id); if (b && base && b.date===today()) setDiff(dsp, b.amount-base.amount, dp); }
         inp.addEventListener("input",()=>{ const base=baseBal(a.id), v=parseFloat(String(inp.value).replace(/,/g,"")); if (base && inp.value.trim()!=="" && isFinite(v)) setDiff(dsp, v-base.amount, dp); else setDiff(dsp, NaN, dp); });
         wrap.append(dsp, inp);
+        // 資金勾稽（12/10）：對帳圓點放在差異小字左邊（recon.js）
+        if (typeof reconDot==="function"){ try{ const rd=reconDot(a); if (rd) wrap.prepend(rd); }catch(e){} }
         const right = document.createElement("div"); right.className="bkr"; right.append(wrap);
         right.appendChild(note);
         r.append(l, right); g.appendChild(r);
