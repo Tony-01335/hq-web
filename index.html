@@ -2173,9 +2173,12 @@ function reconOf(a){
   // 剛在 APP 存的交易會馬上重算彙總表；90 秒內不判斷，避免存檔瞬間誤亮
   const lastT = list.map(t=>t.updatedAt||"").sort().pop(); if (lastT && Date.now()-Date.parse(lastT) < 90e3) return [];
   const doc = hdb[a];
-  // 只比到彙總表的 asOf（且至少到昨天）：asOf 當天之後的交易（例如今天買的）彙總表本來就還沒算，不算不符；asOf 太舊則昨天以前的交易漏算會被抓到
-  const yd = (()=>{ const d=new Date(); d.setDate(d.getDate()-1); return new Date(d.getTime()-d.getTimezoneOffset()*6e4).toISOString().slice(0,10); })();
-  const cut = (doc && /^\d{4}-\d\d-\d\d$/.test(doc.asOf||"")) ? (doc.asOf>yd ? doc.asOf : yd) : null;
+  // 只比到彙總表的 asOf：asOf 之後的交易彙總表本來就還沒算，不算不符。
+  // 12/10 根治：以前是「至少比到昨天」，但每天 06:30 才自動重算到昨天，所以半夜 00:00–06:30 顧問昨天寫的交易（例如股利）都會誤亮。
+  //   改成台北時間 08:00 以後，asOf 還停在前天以前（代表 06:30 自動重算沒跑），才比到昨天、抓漏算。
+  const tp = new Date(Date.now() + 8*3600e3), tpH = tp.getUTCHours(), yd = new Date(tp.getTime() - 864e5).toISOString().slice(0,10);
+  const asOf = (doc && /^\d{4}-\d\d-\d\d$/.test(doc.asOf||"")) ? doc.asOf : null;
+  const cut = asOf ? ((asOf < yd && tpH >= 8) ? yd : asOf) : null;
   const H = holdings(cut ? list.filter(t=>(t.date||"")<=cut) : list), calc = {}; Object.keys(H).forEach(k=>{ if (H[k].shares>1e-9) calc[k]=H[k].shares; });
   const dbm = {}; (doc?.holdings||[]).forEach(x=>{ if (x.shares>1e-9) dbm[x.symbol]=x.shares; });
   if (!doc && !Object.keys(calc).length) return [];
