@@ -3165,10 +3165,12 @@ function idxRender(onlyFig){
   // 我的帳戶（藍虛線）：每檔股數 × 當時價格 合計 ÷ 昨收合計 − 1
   let ap = null;
   { const S = J.stk || {}, parts = [];
-    hs.forEach(h=>{ const s = S[h.s]; const pv = (s && s.prev) || prevOf(lastClose(h.s)); if (!(pv>0)) return; parts.push({q:h.q, pv, t:s?s.t:[], c:s?s.c:[], i:0, cur:pv}); });
+    // 昨收用跟下面今日損益同一個來源（prevOf），線尾用畫面上的即時價，藍線標籤才會跟「漲跌幅」一致（12/10）
+    hs.forEach(h=>{ const s = S[h.s], lc = lastClose(h.s); const pv = prevOf(lc) || (s && s.prev); if (!(pv>0)) return; parts.push({q:h.q, pv, now: lc && lc.close, t:s?s.t:[], c:s?s.c:[], i:0, cur:pv}); });
     const base = parts.reduce((a,p)=>a+p.q*p.pv, 0);
     if (parts.length && base>0 && parts.some(p=>p.t.length)){
       ap = x.t.map(t=>{ let v=0; parts.forEach(p=>{ while (p.i < p.t.length && p.t[p.i] <= t + 30) { p.cur = p.c[p.i]; p.i++; } v += p.q*p.cur; }); return (v/base-1)*100; });
+      if (live && parts.every(p=>p.now>0)) ap[ap.length-1] = (parts.reduce((a,p)=>a+p.q*p.now, 0)/base-1)*100;
     } }
   if (ap){
     const aMx = Math.max(...ap, 0), aMn = Math.min(...ap, 0), yT2 = pT+4, yB2 = yB-4;
