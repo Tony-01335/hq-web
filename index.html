@@ -76,7 +76,7 @@ html.st-lock,html.st-lock body{overflow:hidden}
 .st-apar .st-step > span{flex:1;min-width:0;line-height:1.4}
 .st-quick{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 6px}
 .st-quick .st-add[aria-pressed="true"]{border-style:solid;border-color:var(--fg);background:var(--accent-soft);font-weight:700}
-.st-sheet .st-dsel{width:auto;flex:0 1 auto;max-width:38%;padding:6px 6px;font-size:16px}
+.st-sheet .st-dsel{width:auto;flex:1 1 auto;max-width:none;padding:6px 6px;font-size:16px}
 .st-prow .st-to{min-width:72px}
 .st-prow .st-ctl button{width:28px;height:28px}
 .st-prow .st-ctl em{min-width:42px}
@@ -3331,22 +3331,22 @@ function stProceeds(sell){
   while ((m = re.exec(t))) out.push({to: m[2] || "pool", pct:+m[1]});
   return out;
 }
-// 股息去處（Tony 12/10 23:05）：symbols.X.dividend = {split:[{to, pct}], note}；to = 代號／pool 資金池／cash 留在現金／hdLowest 高股息年總領息最低一檔。
+// 股息去處（Tony 12/10 23:05）：symbols.X.dividend = {split:[{to, pct}], note}；to = 代號／pool 資金池（cash 舊值視同資金池）／hdLowest 高股息年總領息最低一檔。
 // 還沒有 dividend 欄位的，從顧問的文字規則讀出來。
 const stIsDivRule = r => /股息|股利|配息|除息/.test(r) && !/目標價|EPS/.test(r);
 function stDivParse(book, sym, s){
   s = s || {};
-  if (s.dividend && Array.isArray(s.dividend.split)) return {mode: s.dividend.split.length ? "split" : "none", split: s.dividend.split.map(x=>({to:x.to, pct:x.pct}))};
+  if (s.dividend && Array.isArray(s.dividend.split)) return {mode: s.dividend.split.length ? "split" : "none", split: s.dividend.split.map(x=>({to: x.to==="cash" ? "pool" : x.to, pct:x.pct}))};
   const rs = (s.rules||[]).filter(stIsDivRule);
   if ((s.rules||[]).some(r=>/不配息/.test(r))) return {mode:"none", split:[]};
   if (sym && (book.highDividendRule?.set||[]).includes(sym)) return {mode:"split", split:[{to:"hdLowest", pct:100}]};
   for (const r of rs){ const m = r.match(/零股買入\s*([0-9A-Z]{2,8})/); if (m) return {mode:"split", split:[{to:m[1], pct:100}]}; if (/資金池/.test(r)) return {mode:"split", split:[{to:"pool", pct:100}]}; }
   return {mode:"split", split:[], unset:true};
 }
-function stDivTo(to, book){ if (to==="pool") return "進資金池"; if (to==="cash") return "留在帳戶現金"; if (to==="hdLowest") return `以現價零股買入高股息（${(book?.highDividendRule?.set||[]).join("／")||"三檔"}）中年總領息最低的一檔`; return `以現價零股買入 ${to}`; }
+function stDivTo(to, book){ if (to==="pool") return "進資金池"; if (to==="cash") return "進資金池"; if (to==="hdLowest") return `以現價零股買入高股息（${(book?.highDividendRule?.set||[]).join("／")||"三檔"}）中年總領息最低的一檔`; return `以現價零股買入 ${to}`; }
 function stDivText(d, book){
   if (d.mode==="none") return "不配息";
-  if (!d.split.length) return "（未設，留在帳戶現金）";
+  if (!d.split.length) return "（未設，進資金池）";
   return d.split.length===1 ? stDivTo(d.split[0].to, book) : d.split.map(x=>`${stPct(x.pct)} ${stDivTo(x.to, book)}`).join("、");
 }
 function stModel(book, s, sym){
@@ -3497,10 +3497,11 @@ function stCheck(m){
   if (s.type==="stageLadder" && !(s.frac>0 && s.frac<=100)) e.push("賣出：每階賣出比例要在 1%～100%");
   if (s.type==="targetPrice"){ if (!pos(s.price)) e.push("賣出：目標價要大於 0"); if (!(s.frac>0 && s.frac<=100)) e.push("賣出：賣出比例要在 1%～100%"); }
   if (s.type==="quarterlyRebalance" && !(s.trigger>s.target)) e.push("賣出：觸發佔比要大於賣回的佔比");
+  if (s.proceeds && new Set(s.proceeds.map(x=>x.to==="cash"?"pool":x.to)).size<s.proceeds.length) e.push("賣出：賣出的錢同一個去處選了兩次");
   if (s.proceeds && s.proceeds.length && Math.abs(s.proceeds.reduce((x,y)=>x+(+y.pct||0),0)-100)>0.01) e.push("賣出：賣出的錢分配合計要等於 100%");
   const stopB = b.stopBuyWeightPct ?? null, stopS = s.type==="tpA" ? s.minWeightPct : s.type==="targetPrice" ? (s.stopSellBelowWeightPct ?? null) : null;
   if (stopB!=null && stopS!=null && stopB<=stopS) e.push("停買佔比要高於停賣佔比");
-  if (m.div && m.div.mode==="split" && m.div.split.length){ if (Math.abs(m.div.split.reduce((x,y)=>x+(+y.pct||0),0)-100)>0.01) e.push("股息：股息分配合計要等於 100%"); if (m.div.split.some(x=>!x.to)) e.push("股息：股息去處有一列沒填代號"); }
+  if (m.div && m.div.mode==="split" && m.div.split.length){ if (Math.abs(m.div.split.reduce((x,y)=>x+(+y.pct||0),0)-100)>0.01) e.push("股息：股息分配合計要等於 100%"); if (m.div.split.some(x=>!x.to)) e.push("股息：股息去處有一列沒填代號"); if (new Set(m.div.split.map(x=>x.to==="cash"?"pool":x.to)).size<m.div.split.length) e.push("股息：同一個去處選了兩次"); }
   return e;
 }
 // ---- 狀態（只顯示）：P、目前階段、佔比 ----
@@ -3668,15 +3669,29 @@ function stStages(sx, mk, withReset){
   d.addEventListener("click",()=>{ if (sx.stages.length>1){ sx.stages.pop(); stDraw(); } });
   ad.append(a, d); w.append(ad); return w;
 }
+// 去處列（股息、賣出的錢共用；Tony 12/10 23:59：只留「資金池」，其餘直接列這個帳戶的各檔讓他選，再選比例）
+function stSymOpts(book){
+  const set = new Set(Object.keys(book.symbols||{}));
+  (book.accounts||[]).forEach(a=>{ const h = holdings(allTrades.filter(t=>acctOf(t)===a)); Object.keys(h).forEach(x=>{ if (h[x].shares>1e-9) set.add(x); }); });
+  return [...set].sort();
+}
+function stDestRows(list, book, mk, hd, w){
+  const syms = stSymOpts(book), nm = x => { const n = (book.symbols||{})[x]?.name; return n ? `${x} ${n}` : x; };
+  const opts = [["pool","資金池"], ...(hd?[["hdLowest","高股息年領息最低一檔"]]:[]), ...syms.map(x=>[x, nm(x)])];
+  list.forEach((p,i)=>{ if (p.to==="cash") p.to = "pool";
+    const r = mk("div","st-prow"), sel = document.createElement("select"); sel.className="st-sel st-dsel";
+    const all = opts.some(o=>o[0]===p.to) ? opts : [...opts, [p.to, nm(p.to)]];
+    all.forEach(([v,t])=>{ const o=document.createElement("option"); o.value=v; o.textContent=t; sel.append(o); }); sel.value = p.to;
+    sel.addEventListener("change",()=>{ p.to = sel.value; });
+    r.append(sel, stStep("", ()=>p.pct, v=>p.pct=v, {unit:"%", step:5, min:0, max:100}).lastChild);
+    const x = mk("button","st-x","×"); x.type="button"; x.addEventListener("click",()=>{ list.splice(i,1); stDraw(); }); r.append(x); w.append(r); });
+  const a = mk("button","st-add","＋ 加一個去處"); a.type="button"; a.addEventListener("click",()=>{ list.push({to:"pool", pct: list.length ? 0 : 100}); stDraw(); }); w.append(a);
+}
 function stProcEd(sx, mk){
-  const w = mk("div","st-proc"); w.append(mk("div","st-cap","賣出的錢怎麼用（合計 100%）"));
-  sx.proceeds.forEach((p,i)=>{ const r = mk("div","st-prow");
-    const to = document.createElement("input"); to.className="st-in st-to"; to.value = p.to==="pool" ? "資金池" : p.to; to.placeholder="代號或資金池";
-    to.addEventListener("input",()=>{ const v=to.value.trim().toUpperCase(); p.to = /資金池|POOL/.test(v) ? "pool" : v; });
-    r.append(to, stStep("", ()=>p.pct, v=>p.pct=v, {unit:"%", step:5, min:0, max:100}).lastChild);
-    const x = mk("button","st-x","×"); x.type="button"; x.addEventListener("click",()=>{ sx.proceeds.splice(i,1); stDraw(); }); r.append(x); w.append(r); });
-  const a = mk("button","st-add","＋ 加一個去處"); a.type="button"; a.addEventListener("click",()=>{ sx.proceeds.push({to:"pool", pct:0}); stDraw(); }); w.append(a);
-  if (!sx.proceeds.length) w.append(mk("div","st-note","不設＝賣出的錢留在帳戶現金。"));
+  const w = mk("div","st-proc"), book = stEd.bookId==="tony-us" ? {id:"tony-us", ...usBook} : books.find(b=>b.id===stEd.bookId);
+  w.append(mk("div","st-cap","賣出的錢怎麼用（合計 100%）"));
+  stDestRows(sx.proceeds, book, mk, false, w);
+  if (!sx.proceeds.length) w.append(mk("div","st-note","不設＝賣出的錢進資金池。"));
   return w;
 }
 function stParams(x, E, mk){
@@ -3733,24 +3748,12 @@ function stParams(x, E, mk){
 function stDrawDiv(card, book, mk){
   const E = stEd, d = E.m.div, hdSet = book.highDividendRule?.set || [], w = mk("div","st-par");
   const sg = mk("div","st-seg st-seg2"); [["split","有配息"],["none","不配息"]].forEach(([k,t])=>{ const b=mk("button",null,t); b.type="button"; b.setAttribute("aria-pressed", d.mode===k);
-    b.addEventListener("click",()=>{ d.mode=k; if (k==="split" && !d.split.length) d.split=[{to:E.sym, pct:100}]; stDraw(); }); sg.append(b); });
+    b.addEventListener("click",()=>{ d.mode=k; if (k==="split" && !d.split.length) d.split=[{to:"pool", pct:100}]; stDraw(); }); sg.append(b); });
   w.append(mk("div","st-cap","股息入帳後下一個交易日怎麼用"), sg);
   if (d.mode==="split"){
-    // 快速選一個去處（100%）
-    const quick = [[E.sym,"買回本檔"],["pool","進資金池"],["cash","留在現金"]]; if (hdSet.length) quick.push(["hdLowest","買年領息最低的高股息"]);
-    const q = mk("div","st-quick"); quick.forEach(([to,t])=>{ const b=mk("button","st-add",t); b.type="button"; b.setAttribute("aria-pressed", d.split.length===1 && d.split[0].to===to);
-      b.addEventListener("click",()=>{ d.split=[{to, pct:100}]; stDraw(); }); q.append(b); });
-    w.append(q, mk("div","st-cap","或分幾個去處（合計 100%）"));
-    const opts = [["pool","資金池"],["cash","留在現金"],...(hdSet.length?[["hdLowest","高股息年領息最低"]]:[]),["code","買指定代號"]];
-    d.split.forEach((p,i)=>{ const r = mk("div","st-prow");
-      const sel = document.createElement("select"); sel.className="st-sel st-dsel"; opts.forEach(([v,t])=>{ const o=document.createElement("option"); o.value=v; o.textContent=t; sel.append(o); });
-      const isCode = !["pool","cash","hdLowest"].includes(p.to); sel.value = isCode ? "code" : p.to; r.append(sel);
-      if (isCode){ const inp = document.createElement("input"); inp.className="st-in st-to"; inp.value=p.to||""; inp.placeholder="代號"; inp.addEventListener("input",()=>{ p.to = inp.value.trim().toUpperCase(); }); r.append(inp); }
-      sel.addEventListener("change",()=>{ p.to = sel.value==="code" ? E.sym : sel.value; stDraw(); });
-      r.append(stStep("", ()=>p.pct, v=>p.pct=v, {unit:"%", step:5, min:0, max:100}).lastChild);
-      const x = mk("button","st-x","×"); x.type="button"; x.addEventListener("click",()=>{ d.split.splice(i,1); stDraw(); }); r.append(x); w.append(r); });
-    const a = mk("button","st-add","＋ 加一個去處"); a.type="button"; a.addEventListener("click",()=>{ d.split.push({to:"pool", pct:0}); stDraw(); }); w.append(a);
-    if (!d.split.length) w.append(mk("div","st-note","沒設＝股息留在帳戶現金。"));
+    w.append(mk("div","st-cap","去處（可分幾個，合計 100%）"));
+    stDestRows(d.split, book, mk, hdSet.length>0, w);
+    if (!d.split.length) w.append(mk("div","st-note","沒設＝股息進資金池。"));
     if (d.split.some(x=>x.to==="hdLowest") && book.highDividendRule) w.append(mk("div","st-note", `高股息規則：${book.highDividendRule.reinvest||""}${book.highDividendRule.continueUntil?"；"+book.highDividendRule.continueUntil:""}`));
   }
   if (d.unset) w.append(mk("div","st-note","顧問規則裡原本沒寫這檔的股息去處。"));
