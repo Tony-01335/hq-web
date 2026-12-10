@@ -104,7 +104,9 @@
     flushing = true;
     const batch = queue.slice(0, 200);
     try {
-      const r = await fetch(API, { method:"POST", headers:{"Content-Type":"text/plain;charset=utf-8"}, body: JSON.stringify({key:KEY, ops:batch.map(o=>{ const c = Object.assign({}, o); delete c._t; return c; })}) });
+      const ac = typeof AbortController!=="undefined" ? new AbortController() : null, to = ac ? setTimeout(() => ac.abort(), 60000) : 0;   // 12/10：伺服器沒回應最多等 60 秒，不讓上傳卡死
+      const r = await fetch(API, { signal: ac ? ac.signal : undefined, method:"POST", headers:{"Content-Type":"text/plain;charset=utf-8"}, body: JSON.stringify({key:KEY, ops:batch.map(o=>{ const c = Object.assign({}, o); delete c._t; return c; })}) });
+      clearTimeout(to);
       const j = await r.json();
       if (!j.ok) throw new Error(j.error || "write_failed");
       queue = queue.slice(batch.length); ls.set(LS_QUEUE, JSON.stringify(queue));
@@ -202,15 +204,18 @@
   // ---- 狀態小標籤 ----
   let badgeEl = null, baseText = "", baseTap = false;
   function badge(text, tap){ baseText = text || ""; baseTap = !!tap; renderBadge(); }
-  // 有還沒上傳的紀錄就一直顯示（寫入後 8 秒還沒送出、或已經失敗過才顯示，免得一般存檔時閃一下）；點一下看是哪幾筆
-  function pendingShown(){ return queue.length > 0 && (wFails > 0 || !KEY || Date.now() - (queue[0]._t || 0) > 8000); }
+  // 有還沒上傳的紀錄才提示；點一下看是哪幾筆
+  // 12/10 根治假警報：收盤後 APP 一次寫 20 多檔收盤價，伺服器要 20 秒以上，以前 8 秒就跳「還沒存到雲端」。
+  //   改成：真的連續失敗 3 次（約 20 秒），或最舊那筆放了 60 秒還沒送出，才提示。
+  function pendingShown(){ return queue.length > 0 && (wFails >= 3 || !KEY || Date.now() - (queue[0]._t || 0) > 60000); }
   function renderBadge(){
     if (!badgeEl){
       badgeEl = document.createElement("div");
-      badgeEl.style.cssText = "position:fixed;left:50%;transform:translateX(-50%);top:calc(6px + env(safe-area-inset-top,0px));z-index:50;font:600 12px -apple-system,sans-serif;background:var(--warn,#b7791f);color:var(--panel,#fff);padding:4px 10px;border-radius:999px;pointer-events:none";
+      // 12/10 Tony：提示不要蓋住上面的分頁列 → 改放畫面下方中間（在中間圓形按鈕上面，不擋它）
+      badgeEl.style.cssText = "position:fixed;left:50%;transform:translateX(-50%);bottom:calc(74px + env(safe-area-inset-bottom,0px));max-width:calc(100vw - 32px);white-space:nowrap;text-align:center;box-shadow:0 4px 14px rgba(0,0,0,.35);z-index:50;font:600 13px -apple-system,sans-serif;background:var(--warn,#b7791f);color:var(--panel,#fff);padding:7px 14px;border-radius:999px;pointer-events:none";
       if (document.body) document.body.appendChild(badgeEl); else return;
     }
-    if (pendingShown()){ badgeEl.textContent = "有 " + queue.length + " 筆還沒存到雲端・點這裡查看"; badgeEl.hidden = false; badgeEl.style.pointerEvents = "auto"; badgeEl.onclick = openPending; return; }
+    if (pendingShown()){ badgeEl.textContent = "有 " + queue.length + " 筆還沒存到雲端・點我看"; badgeEl.hidden = false; badgeEl.style.pointerEvents = "auto"; badgeEl.onclick = openPending; return; }
     badgeEl.textContent = baseText; badgeEl.hidden = !baseText;
     badgeEl.style.pointerEvents = baseTap ? "auto" : "none"; badgeEl.onclick = baseTap ? () => askKey("貼上新的設定碼") : null;
   }
