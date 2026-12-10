@@ -3171,7 +3171,8 @@ $("bDvg").addEventListener("click", e=>{ const r=e.target.closest("[data-y]"); i
 // ===== 全部股票合計（Tony 12/10 選 A，先只算 Tony 自己 4 個帳戶：富邦、4545 信託、口袋、美股；美股照最新匯率換台幣）=====
 const ALL_ACCTS = ["fubon-sec","ctbc-4545","ctbc-pocket","cathay-us"];
 function renderAllSum(){
-  const P=$("bAllP"); if (!ALL_ACCTS.includes(bAcct)){ P.hidden = true; return; }
+  const P=$("bAllP"); P.hidden = true; return;   // Tony 12/10 18:16：全部股票合計整張卡拿掉（程式留著，要恢復把這行換回 ALL_ACCTS 判斷）
+  if (!ALL_ACCTS.includes(bAcct)){ P.hidden = true; return; }
   const fx = usdRate(); let un=0, re=0, dv=0, cost=0, miss=false, net=0;
   ALL_ACCTS.forEach(a=>{ const usd = curOf(a)==="USD", k = usd ? fx : 1; if (usd && !(fx>0)) { miss=true; return; }
     const L = allTrades.filter(t=>acctOf(t)===a), H = holdings(L);
