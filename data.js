@@ -169,6 +169,17 @@
     } catch(e){ return null; }
   };
 
+  // 12/10 除息日曆（DivCal.gs）：整張「除息日曆」一檔一列；伺服器還沒裝時回整包資料 → noCal，畫面照舊
+  window.hqDivCal = async () => {
+    if (!KEY || !API) return null;
+    try {
+      const r = await fetch(API + "?key=" + encodeURIComponent(KEY) + "&divcal=1&t=" + Date.now(), {cache:"no-store"});
+      const j = await r.json();
+      if (j && j.ok && !j.cal) return {noCal:true};
+      return j && j.ok && j.cal ? j : null;
+    } catch(e){ return null; }
+  };
+
   // 12/10 大盤走勢：?idx=tw|us&syms=帳戶持股（Index.gs）。伺服器還沒裝時回整包資料 → noIdx
   window.hqIdx = async (mkt, syms) => {
     if (!KEY || !API) return null;

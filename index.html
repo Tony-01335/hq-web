@@ -4043,6 +4043,27 @@ function tdName(bk, sym){ const n = bk.symbols?.[sym]?.name; return n && n!==sym
 // 除權息留言解析（Tony 2026-12-05）：subject「除權息／拆股：代號 名稱」，text 裡「帳戶：」「除息日：」「發放日：」「每股…：」「稅後約…／估算…」
 const hIsDiv = x => x.to==="hq" && /^除權息\s*[／\/]\s*拆股/.test(x.subject||"");
 const nm0 = k => ({"tony-us":"Tony美股","tony-tw":"Tony台股","c-tw":"小C","vault-tw":"小金庫"})[k]||k;
+// ---------- 除息日曆（12/10，Tony 同意）：只當比對用，不覆蓋顧問留言；日曆沒載入或沒資料時畫面完全照舊 ----------
+window.divCal = null; let divCalSig = "", divCalAt = 0;
+async function divCalLoad(){
+  if (!window.hqDivCal || Date.now()-divCalAt < 30*60e3) return;   // 伺服器還沒裝日曆時回整包資料，所以一律 30 分鐘才問一次
+  divCalAt = Date.now();
+  try { const j = await window.hqDivCal(); if (!j){ divCalAt = Date.now()-25*60e3; return; }   // 連不上（還沒設定碼等）：5 分鐘後再試
+    if (j.cal){ const sg = JSON.stringify(j.cal); if (sg!==divCalSig){ divCalSig = sg; window.divCal = j.cal; homeSoon(); } } }
+  catch(e){}
+}
+setTimeout(divCalLoad, 5000); setInterval(divCalLoad, 60e3);
+const dcDays = (a,b) => Math.round((Date.parse(a+"T12:00:00")-Date.parse(b+"T12:00:00"))/864e5);
+const dcNum = s => { const m = String(s||"").match(/(\d+(?:\.\d+)?)/); return m ? parseFloat(m[1]) : null; };
+// 顧問的一筆除息 vs 日曆：ok＝日期差 0 天且每股金額差 3% 內；diff＝對得上同一次但日期或金額不同；null＝日曆沒有可比的資料（不當成不一致）
+function dcCompare(ev){
+  const cal = window.divCal, c = cal && cal[ev.sym]; if (!c || !c.events || ev.kind==="split" || ev.vote) return null;
+  const hit = c.events.filter(e=>e.kind===(ev.kind==="stock"?"stock":"cash") && Math.abs(dcDays(e.ex, ev.ex))<=5).sort((x,y)=>Math.abs(dcDays(x.ex,ev.ex))-Math.abs(dcDays(y.ex,ev.ex)))[0];
+  if (!hit) return null;
+  const pa = dcNum(ev.per), dd = dcDays(hit.ex, ev.ex), amtBad = ev.kind==="cash" && pa!=null && hit.amt>0 && Math.abs(pa-hit.amt)/hit.amt>0.03;
+  const md = d => d.slice(5).replace("-","/");
+  return (dd===0 && !amtBad) ? {st:"ok"} : {st:"diff", text:`日曆：${md(hit.ex)}${hit.amt>0?"・每股 "+hit.amt:""}　顧問：${md(ev.ex)}${ev.per?"・每股 "+ev.per:""}`};
+}
 function hDivs(){
   const out = [], D = "(\\d{4})[-\\/](\\d{1,2})[-\\/](\\d{1,2})", iso = (y,m,d) => `${y}-${String(m).padStart(2,"0")}-${String(d).padStart(2,"0")}`;
   const TENT = /預估|暫估|推估|試算|尚未正式|未正式公告|待.{0,6}公告/;
@@ -4177,6 +4198,9 @@ function homeToday(o){
     }
     const lab = ev.kind==="split" ? "分割生效" : ev.kind==="stock" ? "除權" : "除息";
     const day = d => d===t ? "今天" : md(d);
+    const cc = dcCompare(ev); let ccWn = false;
+    if (cc && cc.st==="ok") sub = sub ? sub+"・日曆✓" : "日曆✓";
+    else if (cc){ sub = [sub, "⚠ "+cc.text].filter(Boolean).join("\n"); ccWn = true; }   // 兩邊對不上：照顧問顯示，日曆只提醒
     if (ev.vote) dRowsX.push(row("🗳️", `${ev.sym} ${day(ev.ex)} 受益人會議表決分割`, sub, null, "wn"));
     else if (ev.pay && ev.pay<=t){
       const got = allTrades.some(x=>x.symbol===ev.sym && (x.type==="div"||x.type==="sdiv") && x.date>=ev.ex && (!ev.acct || acctOf(x)===ev.acct));   // 要比對帳戶：Tony 和小C 都持有 00878，不能互相算成已登錄
@@ -4184,12 +4208,51 @@ function homeToday(o){
         // 12/10 Tony：帳戶、代號帶好，日期＝發放日，股數預填參與股數，他只填實際入帳金額（股票股利不預填）
         if (ev.kind!=="stock"){ const set = (id, v) => { const el = $(id); if (!el) return; el.value = v; el.dispatchEvent(new Event("input", {bubbles:true})); el.dispatchEvent(new Event("change", {bubbles:true})); };
           if (ev.pay && ev.pay<=t) set("f-date", ev.pay); if (shN>0) set("f-shares", String(shN)); } }); return b; })(goBtn("記帳", ev.acct, ev.sym)) : null), got?"":"wn"); dTodo.push(rr); if (!got) dOpen.push(rr); }
-    } else if (ev.ex>=t) dRowsX.push(row("🗓️", `${ev.sym} ${day(ev.ex)} ${lab}${tag}`+(ev.pay?`・${md(ev.pay)} 發放`:""), sub, null, ev.tent?"wn":""));
-    else if (ev.pay) dRowsX.push(row("🗓️", `${ev.sym} ${md(ev.pay)} 發放${tag}`, `${md(ev.ex)} 已${lab}`+(sub?"・"+sub:""), null));
-    else dRowsX.push(row("🗓️", `${ev.sym} ${md(ev.ex)} 已${lab}`, sub, null));
+    } else if (ev.ex>=t) dRowsX.push(row("🗓️", `${ev.sym} ${day(ev.ex)} ${lab}${tag}`+(ev.pay?`・${md(ev.pay)} 發放`:""), sub, null, (ev.tent||ccWn)?"wn":""));
+    else if (ev.pay) dRowsX.push(row("🗓️", `${ev.sym} ${md(ev.pay)} 發放${tag}`, `${md(ev.ex)} 已${lab}`+(sub?"・"+sub:""), null, ccWn?"wn":""));
+    else dRowsX.push(row("🗓️", `${ev.sym} ${md(ev.ex)} 已${lab}`, sub, null, ccWn?"wn":""));
   });
+  // 4.6) 日曆補漏（Tony 12/10）：日曆有、顧問沒寄的除息（帳戶有持股才算），列在「即將」；已除息、該入帳了、交易頁沒紀錄的列「股息待確認」。日曆只補不蓋
+  const dcPend = []; let dcFoot = "";
+  { const cal = window.divCal; if (cal){
+    const md = d => d.slice(5).replace("-","/"), shift = (ds, n) => { const d = new Date(ds+"T12:00:00"); d.setDate(d.getDate()+n); return tdYmd(d); };
+    const FLOOR = "2026-11-30";   // Tony 12/10：舊的股息紀錄就地合法，不拿舊事件報錯
+    let okSet = []; try { okSet = JSON.parse(localStorage.getItem("div-ok")||"[]"); } catch(e){}
+    const evs = hDivs();
+    tradeAccts().filter(a=>a.owner===o).forEach(ac=>{
+      const mineAll = allTrades.filter(x=>acctOf(x)===ac.id), usdA = ac.currency==="USD";
+      const syms = new Set(mineAll.map(x=>x.symbol));
+      syms.forEach(sym=>{ const c = cal[sym]; if (!c || !c.events) return;
+        c.events.forEach(e=>{
+          if (e.kind==="split" && e.ex<t) return;
+          if (e.ex < shift(t,-45) || e.ex > shift(t,120)) return;
+          const mine = mineAll.filter(x=>x.symbol===sym), shN = Math.round((holdings(mine.filter(x=>x.date<e.ex))[sym]?.shares||0)*1e5)/1e5;
+          if (!(shN>0)) return;
+          if (evs.some(v=>v.owner===o && v.sym===sym && (!v.acct||v.acct===ac.id) && !v.vote && Math.abs(dcDays(v.ex,e.ex))<=5)) return;   // 顧問已經報了（比對在顧問那一列上做）
+          const recd = mine.some(x=>(x.type==="div"||x.type==="sdiv") && x.date>=e.ex && x.date<=shift(e.ex,60)); if (recd) return;
+          const kindLab = e.kind==="split" ? "分割生效" : e.kind==="stock" ? "除權" : "除息";
+          const shTx = (e.ex>t ? "持 " : "參與 ")+fmt(shN, shN%1 ? 5 : 0)+" 股";
+          const estTx = e.kind==="cash" && e.amt>0 ? (usdA ? "約 US$ "+fmt(shN*e.amt,2)+"（稅前）" : "約 "+fmt(shN*e.amt,0)+" 元") : "";
+          const sub = [[e.kind==="cash" && e.amt>0 ? "每股 "+e.amt : "", shTx].filter(Boolean).join("・"), estTx].filter(Boolean).join("\n");
+          const upcoming = e.ex>=t || (e.pay && e.pay>=t);
+          if (upcoming){
+            const r = row("🗓️", `${sym} ${e.ex===t?"今天":md(e.ex)} ${kindLab}（日曆）`+(e.pay?`・${md(e.pay)} 發放`:""), sub, null, "wn"); r.classList.add("td-wrap"); dRowsX.push(r);
+          } else if (e.kind==="cash" && e.ex>=FLOOR && (e.pay ? e.pay<=t : shift(e.ex,14)<=t)){
+            const key = "cal|"+ac.id+"|"+sym+"|"+e.ex; if (okSet.includes(key)) return;
+            const btn = hEl("button", "td-go", "知道了"); btn.type = "button";
+            const r = row("❔", `${sym} 股息待確認`, `日曆：${md(e.ex)} 已除息${e.amt>0?"，每股 "+e.amt:""}${e.pay?"，"+md(e.pay)+" 發放":""}\n${shTx.replace("參與","參與")}・交易頁沒有紀錄，顧問也沒回報`, btn, "wn");
+            btn.addEventListener("click", ()=>{ try { const l = JSON.parse(localStorage.getItem("div-ok")||"[]"); l.push(key); localStorage.setItem("div-ok", JSON.stringify(l.slice(-200))); } catch(x){} r.remove(); });
+            r.classList.add("td-wrap"); dcPend.push(r);
+          }
+        }); }); });
+    const fa = Object.values(cal).map(c=>c&&c.fetchedAt||"").sort().pop(), bad = Object.keys(cal).filter(k=>cal[k] && (cal[k].status==="stale" || cal[k].status==="fail"));
+    const nd = Object.keys(cal).filter(k=>cal[k] && cal[k].status==="nodata");
+    if (fa){ const age = (Date.now()-Date.parse(fa))/36e5, ft = new Date(Date.parse(fa)+8*36e5).toISOString().slice(5,16).replace("T"," ").replace("-","/");
+      dcFoot = age>36 ? `日曆沒更新（上次 ${ft}），只靠顧問留言` : `日曆更新 ${ft}`; if (bad.length) dcFoot += `・${bad.length} 檔沿用舊資料`; if (nd.length) dcFoot += `・查無資料：${nd.join("、")}`; }
+  } }
   dTodo.concat(dRowsX).forEach(r=>r.classList.add("td-wrap"));   // 除權息行不截斷、可換行
-  sec("除權息・發放了記得記帳", dTodo, true); items.push(...dOpen); sec("即將除權息／發放", dRowsX, true);   // 已登錄的不算件（Tony 12/10 截圖：已登錄卻顯示 1 件）
+  sec("除權息・發放了記得記帳", dTodo, true); sec("股息待確認", dcPend, true); items.push(...dOpen); sec("即將除權息／發放", dRowsX, true);
+  if (dcFoot && box.children.length){ const f = hEl("div", "hint", dcFoot); f.style.cssText = "margin:6px 0 0;font-size:.68rem;opacity:.7"; box.append(f); }   // 已登錄的不算件（Tony 12/10 截圖：已登錄卻顯示 1 件）
   // 5) 留言板（Tony 2026-12-04）：各顧問對話與財務總部之間的留言（試算表 db_messages）。等你決定的排前面，再來還沒處理的；點一下展開內容
   if (o==="tony"){
     const MN = {hq:"財務總部","tony-us":"Tony美股","tony-tw":"Tony台股","c-tw":"小C","vault-tw":"小金庫","tony-retirement":"退休金計劃"}, nm = k => MN[k]||k;
