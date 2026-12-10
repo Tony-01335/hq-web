@@ -4234,10 +4234,10 @@ function homeToday(o){
           const shTx = (e.ex>t ? "持 " : "參與 ")+fmt(shN, shN%1 ? 5 : 0)+" 股";
           const estTx = e.kind==="cash" && e.amt>0 ? (usdA ? "約 US$ "+fmt(shN*e.amt,2)+"（稅前）" : "約 "+fmt(shN*e.amt,0)+" 元") : "";
           const sub = [[e.kind==="cash" && e.amt>0 ? "每股 "+e.amt : "", shTx].filter(Boolean).join("・"), estTx].filter(Boolean).join("\n");
-          const upcoming = e.ex>=t || (e.pay && e.pay>=t);
+          const LAG = usdA ? 25 : 35; const upcoming = e.ex>=t || (e.pay ? e.pay>=t : e.ex>=shift(t,-LAG));   // 沒有發放日（台股、沒金鑰的美股）：除息後 LAG 天內都當「等發放」（美股約 3 週、台股約 3～5 週）
           if (upcoming){
-            const r = row("🗓️", `${sym} ${e.ex===t?"今天":md(e.ex)} ${kindLab}（日曆）`+(e.pay?`・${md(e.pay)} 發放`:""), sub, null, "wn"); r.classList.add("td-wrap"); dRowsX.push(r);
-          } else if (e.kind==="cash" && e.ex>=FLOOR && (e.pay ? e.pay<=t : shift(e.ex,14)<=t)){
+            const r = row("🗓️", `${sym} ${e.ex===t?"今天":md(e.ex)}${e.ex<t?" 已":" "}${kindLab}（日曆）`+(e.pay?`・${md(e.pay)} 發放`:e.ex<t?"・等發放":""), sub, null, e.ex<t?"":"wn"); r.classList.add("td-wrap"); dRowsX.push(r);
+          } else if (e.kind==="cash" && e.ex>=FLOOR && (e.pay ? shift(e.pay,3)<=t : shift(e.ex,LAG)<=t)){
             const key = "cal|"+ac.id+"|"+sym+"|"+e.ex; if (okSet.includes(key)) return;
             const btn = hEl("button", "td-go", "知道了"); btn.type = "button";
             const r = row("❔", `${sym} 股息待確認`, `日曆：${md(e.ex)} 已除息${e.amt>0?"，每股 "+e.amt:""}${e.pay?"，"+md(e.pay)+" 發放":""}\n${shTx.replace("參與","參與")}・交易頁沒有紀錄，顧問也沒回報`, btn, "wn");
