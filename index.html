@@ -3150,7 +3150,7 @@ $("backToday").addEventListener("click", ()=>{
   if (editingId) resetForm();
   if (tradeFrom==="home"){   // 從總覽「今日」進來 → 回總覽同一個人、同一個捲動位置（等總覽重畫完再捲回去）
     const y = tradeFromY; tradeFrom = "board"; showPage("home");
-    setTimeout(()=>{ document.body.scrollTo({top:y}); window.scrollTo({top:y}); }, 160);
+    setTimeout(()=>{ document.body.scrollTo({top:y}); }, 160);   // 12/11：只捲 body（html 是 overflow:hidden，body 才是捲動容器）；以前連 window.scrollTo(y) 一起呼叫，iPhone 上會讓整個畫面位移、點擊對不到按鈕（Tony 12/11 回報：返回總覽後分頁和頭像點不動、捲動和走勢圖正常）
     return;
   }
   bAcct = acct; try{ localStorage.setItem("board-acct", acct); }catch(e){}
@@ -5947,6 +5947,29 @@ if (page==="home") homeSoon();
     d.collection("balances").onSnapshot(()=>soon(), ()=>{});
   })();
   if (page==="ret") soon();
+})();
+</script>
+
+<script>
+// 12/11 自動診斷（Tony 同意）：APP 出錯、卡住超過 1.5 秒、或「點了分頁／頭像沒反應」時，把當下狀態寫進試算表 db_settings 的 diag，Claude 直接讀，不用截圖。不改任何畫面；一次開啟最多寫 12 次。
+(function(){
+  const buf = []; let n = 0, timer = null, dn = null;
+  const flush = ()=>{ clearTimeout(timer); timer = setTimeout(async()=>{ if (n>=12) return; n++; try{ const d = await window.claude?.use?.("db"); if (!d) return; await d.collection("settings").doc("diag").set({events:buf.slice(-20), updatedAt:new Date().toISOString(), ua:navigator.userAgent.slice(0,90)}); }catch(e){} }, 2500); };
+  const push = (k, m, x)=>{ buf.push(Object.assign({t:new Date().toISOString(), k, m:String(m).slice(0,220), page:window.page||""}, x||{})); if (buf.length>30) buf.shift(); flush(); };
+  window.addEventListener("error", e=>push("error", (e.message||"")+" @"+String(e.filename||"").split("/").pop()+":"+e.lineno));
+  window.addEventListener("unhandledrejection", e=>push("reject", (e.reason&&e.reason.message)||e.reason));
+  try{ new PerformanceObserver(l=>l.getEntries().forEach(x=>{ if (x.duration>1500) push("longtask", Math.round(x.duration)+"ms"); })).observe({entryTypes:["longtask"]}); }catch(e){}
+  // 點了上方分頁／總覽頭像卻沒有 click：記下捲動位移、可視範圍、手指下面實際是誰
+  document.addEventListener("pointerdown", e=>{
+    const b = e.target.closest && e.target.closest(".tabs button, .hm-nav button"); if (!b) return;
+    const t0 = Date.now(), x = e.clientX, y = e.clientY; let up = false, clicked = false;
+    const u = ()=>{ up = true; }, c = ()=>{ clicked = true; };
+    document.addEventListener("pointerup", u, {once:true, capture:true}); document.addEventListener("click", c, {once:true, capture:true});
+    setTimeout(()=>{ document.removeEventListener("click", c, true); document.removeEventListener("pointerup", u, true);
+      if (up && !clicked){ const el = document.elementFromPoint(x, y), vv = window.visualViewport || {};
+        push("deadtap", (b.textContent||"").trim().slice(0,8)+" → "+(el ? (el.id||el.className||el.tagName)+"/"+(el.closest("[id]")?.id||"") : "none"),
+          {scrollY:Math.round(window.scrollY), bodyTop:Math.round(document.body.scrollTop), vvTop:Math.round(vv.offsetTop||0), vvPageTop:Math.round(vv.pageTop||0), vvH:Math.round(vv.height||0), innerH:window.innerHeight, x:Math.round(x), y:Math.round(y), lock:document.documentElement.className}); } }, 700);
+  }, true);
 })();
 </script>
 </body></html>
