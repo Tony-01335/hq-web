@@ -5234,9 +5234,9 @@ function homeToday(o){
     if (done) box.append(hEl("div", "td-done", `留言板今天已處理 ${done} 封`));
   }
   const wd = "日一二三四五六"[now.getDay()], head = hEl("div", "td-h");
-  head.append("今日", hEl("small", "", `${t.slice(5).replace("-","/")}（${wd}）`)); if (items.length) head.append(hEl("b", "", items.length+" 件"));
+  head.append("今日", hEl("small", "", `${t.slice(5).replace("-","/")}（${wd}）`)); const nOpen = items.filter(r=>!(r.querySelector && r.querySelector(".td-ok"))).length; if (nOpen) head.append(hEl("b", "", nOpen+" 件"));   // 12/11 Tony：已登錄／已成交的不算「件」，件＝還要你動手的
   box.prepend(head);
-  if (!items.length) box.querySelector(".td-h").after(hEl("div", "td-none", "今天沒有要你做的事。"));
+  if (!nOpen) box.querySelector(".td-h").after(hEl("div", "td-none", "今天沒有要你做的事。"));
   return box;
 }
 function renderHome(){
