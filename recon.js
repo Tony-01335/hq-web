@@ -18,7 +18,7 @@ const BUILTIN = [
   {id:"semi",   label:"活存利息",   desc:"6 月、12 月 19～26 號的小額入帳"}];
 const bOn = id => !(RULES.off||[]).includes(id);
 const WINDOW = 30, SHOW = 14, ASK_BIZ = 2;   // 算 30 天、明細顯示 14 天、等 2 個營業日才問
-let rcEntries = [], rcAns = [], rcOv = [], rcLog = [], rcDb = null, rcReady = false, ruleStats = {};   // 記帳讀到前不顯示，避免薪資等先閃「?」
+let usedAll = new Set(), rcEntries = [], rcAns = [], rcOv = [], rcLog = [], rcDb = null, rcReady = false, ruleStats = {};   // 記帳讀到前不顯示，避免薪資等先閃「?」
 
 const addD = (s, n) => { const d = new Date(s+"T00:00:00Z"); d.setUTCDate(d.getUTCDate()+n); return d.toISOString().slice(0,10); };
 const dow = s => new Date(s+"T00:00:00Z").getUTCDay();
@@ -82,7 +82,7 @@ function bestSubset(cand, res, u, segFrom, segTo, bal, rDate){
   rDate = rDate || segTo;   // 規則看「第一次看到差額」那天的日期，避免拖到後面剛好落在卡費日被吸收
   // 1) 完全對上：交易任意組合＋最多一筆記帳（記帳不知道哪個帳戶，多筆湊數容易巧合）。
   //    先選不用記帳的，再選「早該發生」的多的，再選筆數少的
-  const tr = cand.filter(f=>f.acct!=="*tony").slice(0, 12), en = cand.filter(f=>f.acct==="*tony"), n = tr.length;
+  const tr = cand.filter(f=>f.acct!=="*tony").slice(0, 12), en = cand.filter(f=>f.acct==="*tony" && f.lo <= (rDate||segTo)), n = tr.length;   // 記帳要在差額第一次出現那天的前後 3 天內
   let best = null;
   for (let mask = 0; mask < (1<<n); mask++){
     let s = 0, k = 0, due = 0;
@@ -106,7 +106,7 @@ function key(u, seen, amt){ return u.id+"|"+seen+"|"+Math.round(amt); }
 function answerFor(u, seen, amt){ return rcAns.find(a=>a.unit===u.id && a.seen===seen && Math.abs(a.amt-amt) <= Math.max(1, Math.abs(amt)*0.001)); }
 
 function compute(){
-  const td = today(), from = addD(td, -WINDOW), fl = flows(from), used = new Set(), out = {}; ruleStats = {};
+  const td = today(), from = addD(td, -WINDOW), fl = flows(from), used = new Set(rcAns.filter(a=>a.entry).map(a=>"e:"+a.entry)), out = {}; ruleStats = {}; usedAll = used;   // Tony 選過「是這筆」的記帳不再拿去配別的
   units().forEach(u=>{
     const S = series(u, from), r = {u, segs:[], asks:[], waits:[], missing:[], S};
     out[u.id] = r; if (S.length < 2) return;
@@ -154,7 +154,7 @@ function compute(){
 }
 let cache = null, cacheSig = "";
 function result(){
-  const sig = [balances.length, allTrades.length, rcEntries.length, rcAns.length, rcOv.length, JSON.stringify(RULES), accounts.length, today(), balances.reduce((s,b)=>s+(b.updatedAt||"").length+b.amount,0)].join("|");
+  const sig = [balances.length, allTrades.length, rcEntries.length, rcAns.length, rcAns.filter(a=>a.entry).length, rcOv.length, JSON.stringify(RULES), accounts.length, today(), balances.reduce((s,b)=>s+(b.updatedAt||"").length+b.amount,0)].join("|");
   if (sig !== cacheSig){ try { cache = compute(); } catch(e){ console.error("recon", e); cache = {}; } cacheSig = sig; }
   return cache;
 }
@@ -200,6 +200,14 @@ function guess(u, q){
   }
   if (u.owner==="tony" && u.cur==="TWD" && day>=14 && day<=22) return "信用卡費";
   return "其他支出";
+}
+// 第 6 條（Tony 12/11）：金額相同、日期差 4～7 天的記帳不自動配，直接在 ? 裡問；同金額多筆全部列出讓 Tony 選
+function nearEntries(u, q){
+  if (u.owner!=="tony" || u.cur!=="TWD") return [];
+  return rcEntries.filter(e=>{ if (!(e.amount>=1000) || !e.date || usedAll.has("e:"+e.id) || rcOv.some(o=>o.unit===u.id && o.flow==="e:"+e.id)) return false;
+    const amt = e.kind==="income" ? e.amount : -e.amount; if (Math.abs(amt - q.amt) > 1) return false;
+    const dd = Math.abs(Date.parse(e.date) - Date.parse(q.seen))/864e5; return dd <= 7; })
+    .sort((a,b)=>Math.abs(Date.parse(a.date)-Date.parse(q.seen))-Math.abs(Date.parse(b.date)-Date.parse(q.seen)));
 }
 const POS = ["股息","利息","折讓","轉帳進來","其他收入"], NEG = ["信用卡費","房貸","轉帳出去","其他支出"];
 const NO_RULE = new Set(["股息","餘額記錯","晚點再說"]);   // 這些只回答這次，不變成規則
@@ -269,6 +277,7 @@ function openDetail(uid){
     open.forEach((q,i)=>{
       const g = guess(u, q);
       h.push(`<div class="rcask" data-qi="${i}"><p><b>${md(q.seen)} 前後${q.amt>0?"多了":"少了"} ${sgn(q.amt,dp)}</b>，帳上找不到來源。${q.hint?`<br><small>${esc(q.hint)}</small>`:""}${snoozed(q)?"<br><small>已說晚點再說</small>":""}</p>`
+        + (()=>{ const ne = nearEntries(u, q); return ne.length ? `<p class="rcguess">記帳裡有${ne.length>1?` ${ne.length} 筆`:""}同金額的：</p><div class="rcbtns">${ne.map(e=>`<button class="rcpri" data-q="${i}" data-e="${esc(e.id)}" data-l="${esc((e.note||e.category||"記帳")+"（記帳 "+md(e.date)+"）")}">是這筆：${md(e.date)}「${esc(e.note||e.category||"記帳")}」</button>`).join("")}</div>` : ""; })()
         + `<p class="rcguess">我猜是：<b>${esc(g)}</b></p><div class="rcbtns"><button class="rcpri" data-q="${i}" data-l="${esc(g)}">對</button><button data-more="${i}">不對，是…</button><button data-q="${i}" data-l="晚點再說">晚點再說</button></div>`
         + `<div class="rcbtns rcmore" hidden>${choices(u,q).filter(c=>c!==g).map(c=>`<button data-q="${i}" data-l="${esc(c)}">${c==="股息"?"股息（記一筆）":esc(c)}</button>`).join("")}</div></div>`);
     });
@@ -303,6 +312,7 @@ function openDetail(uid){
   box.querySelectorAll("button[data-q]").forEach(btn=>btn.addEventListener("click", async ()=>{
     const card = btn.closest(".rcask"), q = open[+btn.dataset.q], l = btn.dataset.l;
     if (l==="股息"){ close(); openDiv(u, q); return; }
+    if (btn.dataset.e){ await saveAnswer(u, q, l, btn.dataset.e); reopen(); return; }   // 配到記帳那筆：只這次，不變規則
     await saveAnswer(u, q, l);
     if (NO_RULE.has(l)){ reopen(); return; }
     // 回答後多問一句：要不要記成規則
@@ -342,9 +352,10 @@ function openDiv(u, q){
 // ---------- 寫入（只寫 db recon 與 db_settings reconRules）＋紀錄＋復原 ----------
 async function log(rec){ if (!rcDb) return; const id = "log-" + Date.now().toString(36) + Math.random().toString(36).slice(2,5);
   const d = {kind:"log", at:nowIso(), updatedAt:nowIso(), ...rec}; rcLog.unshift({id, ...d}); try { await rcDb.collection("recon").doc(id).set(d); } catch(e){} }
-async function saveAnswer(u, q, label){
+async function saveAnswer(u, q, label, entry){
   if (!rcDb) return;
   const id = key(u, q.seen, q.amt).replace(/[|]/g,"_"), rec = {unit:u.id, seen:q.seen, amt:q.amt, label, at:nowIso(), updatedAt:nowIso()};
+  if (entry) rec.entry = entry;
   if (label==="晚點再說") rec.until = addD(today(), 3);
   rcAns = rcAns.filter(a=>a.id!==id).concat([{id, ...rec}]);
   try { await rcDb.collection("recon").doc(id).set(rec); } catch(e){}
