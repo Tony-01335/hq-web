@@ -5093,7 +5093,7 @@ function homeToday(o){
   { const grp = {};
     allTrades.forEach(y=>{ if (y.date!==t || (y.type!=="buy" && y.type!=="sell")) return; const a = acctOf(y), ac = acctById(a); if (!ac || ac.owner!==o || ac.currency==="USD") return;
       const side = y.type==="buy" ? "買" : "賣"; if (shown.has(a+"|"+y.symbol+"|"+side)) return;
-      if (bks.some(b=>(b.accounts||[]).includes(a) && b.symbols?.[y.symbol]?.dca)) return;   // 定期定額另外一段
+      if (bks.some(b=>(b.accounts||[]).includes(a) && (d=>d && Array.isArray(d.days) && d.days.some(day=>{ const e = tdEff(now.getFullYear(), now.getMonth(), day); return e===t; }))(b.symbols?.[y.symbol]?.dca))) return;   // 定期定額扣款日當天另外一段；不是扣款日的買進（例如股息再投入）照列（12/11 Tony：0056 再投入不見了）
       const g = grp[a+"|"+y.symbol+"|"+side] ||= {a, sym:y.symbol, side, sh:0, amt:0}; g.sh += y.shares||0; g.amt += y.amount||0; });
     Object.values(grp).forEach(g=>{ const bk = bks.find(b=>(b.accounts||[]).includes(g.a)), f = document.createDocumentFragment();
       f.append(hEl("span", g.side==="買"?"up":"down", g.side), ` ${g.sym} `, hEl("small", "td-nm", bk?.symbols?.[g.sym]?.name || ""));
