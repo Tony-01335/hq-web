@@ -22,8 +22,11 @@ let usedAll = new Set(), rcEntries = [], rcAns = [], rcOv = [], rcLog = [], rcDb
 
 const addD = (s, n) => { const d = new Date(s+"T00:00:00Z"); d.setUTCDate(d.getUTCDate()+n); return d.toISOString().slice(0,10); };
 const dow = s => new Date(s+"T00:00:00Z").getUTCDay();
-function addBiz(s, n){ let d = s; while (n>0){ d = addD(d,1); if (dow(d)%6) n--; } return d; }
-function bizBetween(a, b){ let n = 0, d = a; while (d < b){ d = addD(d,1); if (dow(d)%6) n++; } return n; }
+// 營業日＝週一到五且不是台股休市日；休市日讀計算核心寫的 db_settings engineState.holidays.TW（和總覽、定期定額同一份，12/11 自查第 15 項），讀不到只跳週末
+const hol = () => { const H = window.engineSt?.holidays?.TW; return Array.isArray(H) ? H : []; };
+const isBiz = d => dow(d)%6 && !hol().includes(d);
+function addBiz(s, n){ let d = s; while (n>0){ d = addD(d,1); if (isBiz(d)) n--; } return d; }
+function bizBetween(a, b){ let n = 0, d = a; while (d < b){ d = addD(d,1); if (isBiz(d)) n++; } return n; }
 const md = s => s.slice(5).replace("-","/");
 
 // 同銀行、同幣別的現金＋定存算一個對帳單位（國泰現金/定存互轉不算進出）
@@ -154,7 +157,7 @@ function compute(){
 }
 let cache = null, cacheSig = "";
 function result(){
-  const sig = [balances.length, allTrades.length, rcEntries.length, rcAns.length, rcAns.filter(a=>a.entry).length, rcOv.length, JSON.stringify(RULES), accounts.length, today(), balances.reduce((s,b)=>s+(b.updatedAt||"").length+b.amount,0)].join("|");
+  const sig = [balances.length, allTrades.length, rcEntries.length, rcAns.length, rcAns.filter(a=>a.entry).length, rcOv.length, JSON.stringify(RULES), accounts.length, today(), hol().length, balances.reduce((s,b)=>s+(b.updatedAt||"").length+b.amount,0)].join("|");
   if (sig !== cacheSig){ try { cache = compute(); } catch(e){ console.error("recon", e); cache = {}; } cacheSig = sig; }
   return cache;
 }
