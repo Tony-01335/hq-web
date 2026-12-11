@@ -5229,7 +5229,7 @@ function homeToday(o){
     };
     const by = (a,b) => String(a.createdAt||"").localeCompare(String(b.createdAt||""));
     const wait = hMsgs.filter(x=>x.status==="等Tony").sort(by), pend = hMsgs.filter(x=>x.status==="待處理" && !hIsDiv(x)).sort(by);   // 除權息留言已顯示在上面，不重複
-    sec("留言板・等你決定", wait.map(x=>mrow(x, true)));
+    sec("留言板・等你決定", wait.map(x=>mrow(x, true)), true);   // 12/11 Tony：件＝今天的交易要你動手（下單／記帳／登錄），留言提醒只列出、不算件
     sec("留言板・對話之間還沒處理", pend.map(x=>mrow(x, false)), true);   // 不算進「件」：那是顧問的事，不是 Tony 的
     const done = hMsgs.filter(x=>x.status==="已完成" && String(x.doneAt||"").slice(0,10)===t).length;
     if (done) box.append(hEl("div", "td-done", `留言板今天已處理 ${done} 封`));
