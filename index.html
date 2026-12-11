@@ -2752,7 +2752,17 @@ function lastClose(sym){
   let best=null; prices.forEach(p=>{ if (p.symbol===sym && (!best || p.date>best.date)) best=p; }); return best;
 }
 // 基準 P = 過去 60 個常規交易日最高收盤價：取該代號最近 60 筆收盤（有記錄的交易日），再併入種子 P0（若在 90 天內）
+// 12/11 計算核心接管：P 以 db_settings/engineState 為準（計算核心每次算完寫入），讀不到或太舊（asOf 超過 10 天）才退回舊算法
+const ENGINE_BOOK = {"cathay-us":"tony-us","fubon-sec":"tony-tw","ctbc-4545":"tony-tw","ctbc-pocket":"tony-tw","c-sec":"c-tw","vault-sec":"vault-tw"};
+function engineOf(sym){
+  const es = window.engineSt; if (!es || typeof es !== "object") return null;
+  const bk = es[ENGINE_BOOK[bAcct]]; if (!bk || !bk.symbols) return null;
+  const e = bk.symbols[sym], asOf = String(bk.asOf||"").slice(0,10);
+  if (!e || !(+e.P > 0) || !/^\d{4}-\d\d-\d\d$/.test(asOf) || (Date.parse(today()) - Date.parse(asOf))/864e5 > 10) return null;
+  return {P:+e.P, Pdate:e.Pdate||"", tier:e.tier, stage:e.stage, asOf};
+}
 function baseP(sym){
+  const en = engineOf(sym); if (en) return {P:en.P, from:(en.Pdate||en.asOf)+"（計算核心）", tier:en.tier};
   const sn = usOf(sym) && usSnap(), fixed = sn?.basePriceP?.[sym];
   if (fixed>0){
     let P=fixed, from=sn.d+"（E策略定稿）";
@@ -3325,7 +3335,7 @@ function stBookOf(acct){
   if (usBook && (usBook.accounts||[]).includes(acct)) return {id:"tony-us", ...usBook};
   const b = books.find(b=>(b.accounts||[]).includes(acct)); return b || null;
 }
-const ST_WHO = {"tony-us":"美股顧問","tony-tw":"台股顧問","c-tw":"小C 顧問","vault-tw":"小金庫顧問"};
+const ST_WHO = {"tony-us":"Tony 美股","tony-tw":"Tony 台股","c-tw":"小C","vault-tw":"小金庫"};   // 12/11 不再用顧問，改標帳戶
 // ---- 讀：顧問的兩種寫法（美股 ladder/N/takeProfit；台股 dca/buy/sell）→ 統一的編輯模型 ----
 function stProceeds(sell){
   if (!sell) return [];
@@ -3775,7 +3785,7 @@ function stDrawConfirm(card, book, mk){
   if (E.m.buy.type!==E.m0.buy.type || E.m.sell.type!==E.m0.sell.type) imp.push("換了策略類型，顧問會照新類型重新算買賣點。");
   const who = ST_WHO[E.bookId]||E.bookId;
   const f = mk("div","rs-f st-imp");
-  [["改了會怎樣", imp.join(" ") || "下一次出單起照新規則算。"], ["什麼時候生效", `${who}下一次「今買賣」開始用；今天已出的單不變，到價推播照舊。`], ["誰會知道", `會自動留言給${who}，請照新規則算。`]]
+  [["改了會怎樣", imp.join(" ") || "下一次出單起照新規則算。"], ["什麼時候生效", "計算核心下一次算「今買賣」開始用；今天已出的單不變，到價推播照舊。"], ["紀錄", "這次修改會留在改動紀錄，可以一鍵還原。"]]
     .forEach(([k,v])=>{ f.append(mk("b",null,k), mk("div",null,v)); });
   card.append(f);
   const rl = mk("label","st-f st-reason"); rl.append(mk("span",null,"原因（選填）")); const ri = document.createElement("input"); ri.className="st-in st-rin"; ri.placeholder="例：想多留一點空間"; ri.value=E.reason; ri.addEventListener("input",()=>E.reason=ri.value); rl.append(ri); card.append(rl);
@@ -3817,7 +3827,7 @@ function stAcctDraw(card){
   const tb = mk("div","st-diff"); d.forEach(([k,x,y])=>{ const r=mk("div","st-drow"); const v=mk("span"); v.append(mk("s","q",x)); v.append(document.createTextNode(" → ")); v.append(mk("b",null,y)); r.append(mk("span","q",k), v); tb.append(r); });
   if (!d.length) tb.append(mk("div","st-note","跟現在的設定一樣，不用改。")); card.append(tb);
   const who = ST_WHO[E.bookId]||E.bookId, f = mk("div","rs-f st-imp");
-  [["改了會怎樣", "這個帳戶所有個股都套用；今買賣列出距離改大，列出的單和到價推播都會變多。"], ["什麼時候生效", `${who}下一次「今買賣」開始用；今天已出的單不變。`], ["誰會知道", `會自動留言給${who}，請照新規則算。`]].forEach(([k,v])=>f.append(mk("b",null,k), mk("div",null,v)));
+  [["改了會怎樣", "這個帳戶所有個股都套用；今買賣列出距離改大，列出的單和到價推播都會變多。"], ["什麼時候生效", "計算核心下一次算「今買賣」開始用；今天已出的單不變。"], ["紀錄", "這次修改會留在改動紀錄，可以一鍵還原。"]].forEach(([k,v])=>f.append(mk("b",null,k), mk("div",null,v)));
   card.append(f);
   if (E.err.length){ const er = mk("div","st-err"); E.err.forEach(x=>er.append(mk("div",null,"・"+x))); card.append(er); }
   const bs = mk("div","st-btns"), c = mk("button","st-b1", E.restore ? "取消" : "返回修改"), ok = mk("button","st-b2", stBusy ? "儲存中…" : E.restore ? "確認還原" : "確認儲存"); c.type=ok.type="button"; ok.disabled = stBusy || !d.length;
@@ -3846,10 +3856,8 @@ async function stAcctSave(d){
     const summary = d.map(([k,x,y])=>`${k} ${x} → ${y}`).join("；");
     await db.collection("playbooks").doc(E.bookId).update({...up, updatedAt: iso, lastEdit:{by:"Tony", via:"APP", symbol:"帳戶規則", at:iso}});
     await db.collection("strategylog").add({at:iso, by:"Tony", via:"APP", book:E.bookId, account:bAcct, symbol:"帳戶規則", before:cur, after, summary, reason:E.reason||"", restoreOf: E.restore ? E.restore.id||E.restore.at : null});
-    const mid = `m-${iso.slice(0,10).replace(/-/g,"")}-${iso.slice(11,16).replace(":","")}-tony-${E.bookId}-acct`;
-    await db.collection("messages").doc(mid).set({from:"tony", to:E.bookId, via:"APP", createdAt:iso, status:"待處理", subject:`策略${E.restore?"還原":"修改"}：帳戶規則`,
-      text:`Tony 在財務總部 APP ${E.restore?"還原":"修改"}了帳戶規則，db_playbooks ${E.bookId} 已更新（${Object.keys(up).join("、")}；updatedAt ${iso}）。變更：${summary}。請從下一次今買賣起照新規則算；風險線請依新的 % 重算。處理完標已完成。`, reply:"", doneAt:""});
-    stBusy = false; stClose(); renderStrat(); alertSoft(`已儲存帳戶規則，也已通知${ST_WHO[E.bookId]||"顧問"}。`);
+    // 12/11 Tony：完全不用顧問 → 不再寄留言給顧問；改動紀錄留在 strategylog，計算核心直接讀 playbooks
+    stBusy = false; stClose(); renderStrat(); alertSoft(`已儲存帳戶規則，下一次計算就會照新規則。`);
   }catch(e){ stBusy = false; E.err = ["儲存失敗："+(e && e.message || e)]; stDraw(); }
 }
 async function stSave(){
@@ -3862,7 +3870,7 @@ async function stSave(){
     const snap = await db.collection("playbooks").doc(E.bookId).get(), fresh = snap && (snap.exists===false ? null : (typeof snap.data==="function" ? snap.data() : null));
     if (!fresh){ throw new Error("讀不到顧問規則（playbooks/"+E.bookId+"）"); }
     const cur = (fresh.symbols||{})[E.sym] ?? null;
-    if (JSON.stringify(cur)!==E.origJ){ stBusy=false; stClose(); renderStrat(); alertSoft(`${E.sym} 的策略剛剛被顧問改過，已重新載入，請再改一次。`); return; }
+    if (JSON.stringify(cur)!==E.origJ){ stBusy=false; stClose(); renderStrat(); alertSoft(`${E.sym} 的策略剛剛在別處被改過，已重新載入，請再改一次。`); return; }
     const book = E.bookId==="tony-us" ? {id:"tony-us", ...fresh} : {id:E.bookId, ...fresh};
     const target = E.restore ? stClone(E.restore.before ?? null) : stApply(book, cur, E.m, E.sym);
     const symbols = {...(fresh.symbols||{})}; if (target==null) delete symbols[E.sym]; else symbols[E.sym] = target;
@@ -3870,12 +3878,8 @@ async function stSave(){
     const summary = diff.map(([k,a,b])=>`${k} ${a} → ${b}`).join("；");
     await db.collection("playbooks").doc(E.bookId).update({symbols, updatedAt: iso, lastEdit:{by:"Tony", via:"APP", symbol:E.sym, at:iso}});
     await db.collection("strategylog").add({at:iso, by:"Tony", via:"APP", book:E.bookId, account:bAcct, symbol:E.sym, before:cur, after:target, summary, reason:E.reason||"", restoreOf: E.restore ? E.restore.id||E.restore.at : null});
-    const ymd = iso.slice(0,10).replace(/-/g,""), hm = iso.slice(11,16).replace(":","");
-    let mid = `m-${ymd}-${hm}-tony-${E.bookId}`; if (typeof hMsgs!=="undefined" && Array.isArray(hMsgs) && hMsgs.some(x=>x.id===mid)) mid += "-"+E.sym;
-    await db.collection("messages").doc(mid).set({from:"tony", to:E.bookId, via:"APP", createdAt:iso, status:"待處理",
-      subject:`策略${E.restore?"還原":"修改"}：${E.sym}`,
-      text:`Tony 在財務總部 APP ${E.restore?"還原":"修改"}了 ${E.sym} 的策略，db_playbooks ${E.bookId} 的 symbols.${E.sym} 已更新（updatedAt ${iso}，lastEdit 記在同一列）。變更：${summary}。${E.reason?"原因："+E.reason+"。":""}請從下一次今買賣起照新規則算；新的 note 欄是程式依參數產生的說明。之後你「上傳」前請先重讀 B 欄，保留 Tony 的這次修改。若有看不懂或跟其他規則衝突，留言標「等Tony」問他。`});
-    stBusy = false; stClose(); renderStrat(); alertSoft(`已儲存 ${E.sym}，也已通知${ST_WHO[E.bookId]||"顧問"}。`);
+    // 12/11 Tony：完全不用顧問 → 不再寄留言給顧問；改動紀錄留在 strategylog
+    stBusy = false; stClose(); renderStrat(); alertSoft(`已儲存 ${E.sym}，下一次計算就會照新策略。`);
   }catch(e){ stBusy = false; E.err = ["儲存失敗："+(e && e.message || e)]; stDraw(); }
 }
 function alertSoft(t){
@@ -4179,11 +4183,11 @@ function boardCard(r, totMV, usd){
   }
   // 買入階梯
   if (st.buy && (st.ladder||LADDER[st.buy])){
-    const {P, from} = baseP(r.s);
+    const {P, from, tier} = baseP(r.s);
     if (P>0){
       const lv2 = st.ladder || LADDER[st.buy]; const levels = lv2.map((d,i)=>({i, d, px:P*(1-d/100)*(1-FEE_B), n:i===lv2.length-1?2*(st.N||1):(st.N||1)}));
       // E策略快照記錄已成交到第幾階；P 在快照日之後創新高則重置回第 1 階
-      const sn = us && usSnap(), startTier = (sn && !/^\d{4}-\d{2}-\d{2}$/.test(from)) ? (sn.nextOrders?.[r.s]?.stage||1) : 1;
+      const sn = us && usSnap(), startTier = (+tier>=1) ? Math.min(+tier, lv2.length) : (sn && !/^\d{4}-\d{2}-\d{2}$/.test(from)) ? (sn.nextOrders?.[r.s]?.stage||1) : 1;   // 計算核心有給階數就用它
       if (us) levels.forEach(l=>{ l.px = Math.floor(l.px*100+1e-6)/100; });
       const next = levels.slice(startTier-1).find(l=>l.px<close);
       line(`基準 P（${st.buy} 階梯）`, `${fmtPx(r.s, P)}・${from}`);
@@ -4337,6 +4341,7 @@ $("pxGo").addEventListener("click", async()=>{
   d.collection("strategy").onSnapshot(s=>{ strategy={}; s.docs.forEach(x=>strategy[x.id]=x.data()); renderBoard(); }, ()=>{});
   d.collection("orders").onSnapshot(s=>{ orders = s.docs.map(x=>({id:x.id, ...x.data()})); renderBoard(); }, ()=>{});
   d.collection("holdings").onSnapshot(s=>{ hdb = {}; s.docs.forEach(x=>{ hdb[x.id] = x.data(); }); hdbReady = true; renderBoard(); }, ()=>{});
+  d.collection("settings").doc("engineState").onSnapshot?.(x=>{ const n = x?.data?.() || null, o = JSON.stringify(window.engineSt||null), m = JSON.stringify(n); window.engineSt = n; if (o!==m && !$("pg-board").hidden && typeof renderBoard==="function") renderBoard(); }, ()=>{});   // 12/11 計算核心的 P／階數
   d.collection("settings").doc("closeSignal").onSnapshot?.(x=>{ const n = x?.data?.() || null; const o = JSON.stringify(window.closeSig||null), m = JSON.stringify(n); window.closeSig = n; if (o!==m) homeSoon(); }, ()=>{});   // 顧問收到收盤暗號後寫的「已結算下單日」（Tony 12/09）
   d.collection("settings").doc("xirr").onSnapshot?.(x=>{ xirrDoc = x?.data?.() || null; xirrDocReady = true; setTimeout(saveXirr, 1500); }, ()=>{ xirrDocReady = true; });
   setTimeout(()=>{ xirrDocReady = true; saveXirr(); }, 8000); setInterval(saveXirr, 5*60e3);
