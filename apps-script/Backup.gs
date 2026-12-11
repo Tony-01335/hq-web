@@ -7,7 +7,7 @@
 // 要還原：到雲端硬碟「財務總部備份」資料夾，打開想要的那一份，把需要的分頁內容複製貼回正本。
 // （不要直接改用複本當正本：網頁和自動存淨值都綁在正本上。）
 
-const BK_SOURCE_ID = "1--rgebkJEp4ezAO1rv9c8rIdFMiHGRbQtMsAlX0h9oM";  // 正本（財務總部報價）
+const BK_SOURCE_ID = SpreadsheetApp.getActive().getId();   // 公開 repo 不放試算表 ID（12/11）；線上版以部署資料夾為準  // 正本（財務總部報價）
 const BK_FOLDER = "財務總部備份";   // 雲端硬碟裡的資料夾名稱（我的雲端硬碟最上層）
 const BK_KEEP = 8;                 // 保留幾份（每週一份 → 約兩個月）
 const BK_DAY = ScriptApp.WeekDay.SUNDAY;   // 星期幾跑

@@ -2025,6 +2025,13 @@ $("form").addEventListener("submit", async e=>{
     if (type==="merge" && rec.ratioTo>=rec.ratioFrom){ say("合併後股數要比原本少（例：10 → 1）。分割請選「分割」。", true); return; }
     if (!(have>0)){ say(`${rec.symbol} 目前沒有持股，無法${TYPE_NAME[type]}。`, true); return; }
   }
+  // 自查 #25（12/11）：日期在今天之後、或 2 分鐘內剛存過同帳戶同代號同類型同股數的一筆 → 先提醒，再按一次儲存才存
+  { const warn = [];
+    if (rec.date > today()) warn.push(`日期 ${rec.date} 在今天之後`);
+    if (!editingId){ const nowT = Date.now(); if (trades.some(t=>acctOf(t)===rec.account && t.symbol===rec.symbol && t.type===rec.type && Math.abs((t.shares||0)-(rec.shares||0))<1e-9 && nowT-Date.parse(t.updatedAt||0)<120000)) warn.push(`2 分鐘內剛存過一樣的 ${rec.symbol} ${TYPE_NAME[rec.type]} ${fmtSh(rec.shares||0)} 股`); }
+    const wk = JSON.stringify([rec.account, rec.date, rec.symbol, rec.type, rec.shares, rec.amount, editingId||""]);
+    if (warn.length && window.__trOk!==wk){ window.__trOk = wk; say(warn.join("；")+"。確定要存請再按一次儲存。", true); return; }
+    window.__trOk = null; }
   $("submitBtn").disabled = true;
   try{
     if (editingId){ const old = trades.find(t=>t.id===editingId); rec.src = old?.src || rec.src; if (old?.xirrDate && !rec.xirrDate) rec.xirrDate = old.xirrDate; await db.collection("trades").doc(editingId).set(rec); say(`已更新 ${rec.symbol} ${TYPE_NAME[rec.type]}。`); }
@@ -2124,7 +2131,7 @@ function fillRetSheet(){
   card.append(f);
   const o = mk("div","rs-o"); o.append(mk("b","","其他報酬率"));
   Object.keys(RET_K).filter(k=>k!==retOpen).forEach(k=>o.append(mk("div","",`・${RET_K[k]} ${vals[k]}`)));
-  o.append(mk("div","","・顧問報告的「資產報酬率」另外把帳戶裡的現金算進去，所以數字不同。")); card.append(o);
+  card.append(o);
   const x = mk("button","rs-x","關閉"); x.type = "button"; x.addEventListener("click", closeRetSheet); card.append(x);
 }
 // 帳戶今天的股票市值（缺價回 null），XIRR 用
@@ -2935,11 +2942,11 @@ function renderBoard(){
   hero.append(hl); heroBox.append(hero, tiles); fillRetSheet();
   { const rc = reconOf(bAcct), box = $("bRecon"); box.textContent = ""; box.hidden = !rc.length;
     if (rc.length){
-      const p1=document.createElement("div"); const w=document.createElement("b"); w.textContent="⚠ 顧問讀的持股彙總表跟交易紀錄對不上"; p1.append(w);
+      const p1=document.createElement("div"); const w=document.createElement("b"); w.textContent="⚠ 持股彙總表跟交易紀錄對不上"; p1.append(w);
       const ul=document.createElement("ul"); rc.forEach(x=>{ const li=document.createElement("li"); li.textContent=`${symLabel(x.s)}：彙總表 ${fmtSh(x.db)} 股，交易紀錄${x.cut?`（算到 ${x.cut.slice(5).replace('-','/')}）`:""} ${fmtSh(x.calc)} 股`; ul.append(li); });
       const bt2=document.createElement("button"); bt2.type="button"; bt2.textContent="更新彙總表";
       bt2.addEventListener("click", async ()=>{ bt2.disabled=true; bt2.textContent="更新中…"; const a=bAcct; await syncHoldings(a); renderBoard(); });
-      const p2=document.createElement("div"); p2.className="hint"; p2.style.margin="6px 0 0"; p2.textContent="通常是顧問直接寫進交易紀錄、或彙總表被別的程式蓋掉。按下去會照交易紀錄重算，顧問下次就讀到對的股數。";
+      const p2=document.createElement("div"); p2.className="hint"; p2.style.margin="6px 0 0"; p2.textContent="通常是交易紀錄被直接寫進試算表、或彙總表被別的程式蓋掉。按下去會照交易紀錄重算，計算核心和收盤報告下次就讀到對的股數。";
       box.append(p1, ul, bt2, p2);
     } }
   cell("累積總損益", ok?ms(unreal+realized+divs):"—", sg(unreal+realized+divs));
@@ -3051,13 +3058,29 @@ let trMkOff = new Set(); try { trMkOff = new Set(JSON.parse(localStorage.getItem
 function trLegMark(){ $("trLeg")?.querySelectorAll("[data-k]").forEach(x=>{ const off = trMkOff.has(x.dataset.k); x.classList.toggle("off", off); x.setAttribute("aria-pressed", String(!off)); }); }
 setTimeout(()=>$("trLeg")?.addEventListener("click", ev=>{ const x = ev.target.closest("[data-k]"); if (!x) return; const k = x.dataset.k; trMkOff.has(k) ? trMkOff.delete(k) : trMkOff.add(k);
   try { localStorage.setItem("tr-mk-off", JSON.stringify([...trMkOff])); } catch(e){} trLegMark(); if (typeof trDraw==="function" && trS) trDraw(); }), 0);
+// 自查 #20（12/11）：定期定額判定共用一條（交易頁走勢圖、退休頁每月投入都用這個）。
+// 規則：4545 信託全部算定期定額；買進日落在某個扣款日（遇週末／休市順延）當天或之後 2 個營業日內、且金額 ≤ 每期 ×2 → 定期定額；
+// 其餘再看金額 ≤ 每期 ×1.05（舊規則，給沒寫扣款日的）。每期金額改過（例如 2,900→2,500）以前的扣款也認得出來。
+function isDcaBuy(t, cfg){
+  if (!t || t.type!=="buy") return false;
+  if (t.symbol==="4545") return true;
+  const per = +(cfg?.amount||0); if (!(per>0)) return false;
+  const amt = +(t.amount||0), days = Array.isArray(cfg?.days) ? cfg.days : [];
+  if (days.length && amt <= per*2 && /^\d{4}-\d\d-\d\d$/.test(t.date||"")){
+    const y = +t.date.slice(0,4), m = +t.date.slice(5,7)-1, H = window.engineSt?.holidays?.TW, hs = Array.isArray(H) ? H : [];
+    const biz = d => { const w = d.getDay(); return w!==0 && w!==6 && !hs.includes(tdYmd(d)); };
+    for (const mm of [m-1, m]) for (const day of days){ const b0 = new Date(y, mm, 1), e = tdEff(b0.getFullYear(), b0.getMonth(), day); if (!e) continue;
+      const d = new Date(e+"T00:00:00"); let n = 0; while (n<=2){ if (tdYmd(d)===t.date) return true; d.setDate(d.getDate()+1); if (biz(d)) n++; } }
+  }
+  return amt <= per*1.05;
+}
 const TR_K = {buy:["加碼","var(--buy)"],dca:["定期定額","var(--buy)"],sell:["賣出","var(--sell)"],div:["股息","var(--div)"],sdiv:["股利","var(--sdiv)"]};
 function trBuild(sym){
   const list = trades.filter(t=>t.symbol===sym && acctOf(t)===acct && !t.check).sort((a,b)=>a.date.localeCompare(b.date) || (a.id||"").localeCompare(b.id||""));
   if (!list.length) return null;
   const bk = bookFor(acct) || ((usBook && (usBook.accounts||[]).includes(acct)) ? usBook : null);
-  const per = sym==="4545" ? Infinity : (bk?.symbols?.[sym]?.dca?.amount || 0);
-  const ev = list.map(t=>({t, k: t.type==="buy" ? (per>0 && (t.amount||0)<=per*1.05 ? "dca" : "buy") : t.type}));
+  const dc = bk?.symbols?.[sym]?.dca;
+  const ev = list.map(t=>({t, k: t.type==="buy" ? (isDcaBuy(t, dc) ? "dca" : "buy") : t.type}));
   const start = ev[0].t.date, closes = {}, hh = trHist[sym] || {};
   Object.keys(hh).forEach(d=>{ if (d>=start && hh[d]>0) closes[d]=hh[d]; });
   prices.forEach(p=>{ if (p.symbol===sym && p.date>=start && p.close>0) closes[p.date]=p.close; });
@@ -3519,7 +3542,7 @@ function stLines(m, usd){
   if (b.type==="ladder"){ L.push(["階梯", (b.preset==="custom"?"自訂 ":b.preset+" ")+b.drops.join("／")+"%"]); L.push(["每階股數 N", String(b.N)]); L.push(["佔比超過停買", b.stopBuyWeightPct!=null ? stPct(b.stopBuyWeightPct) : "不設"]); }
   if (b.type==="priceTiers") L.push(["價位", b.tiers.map(x=>`${x.price} 買 ${stAmt(x.amount, usd)}`).join("、")]);
   if (m.div) L.push(["股息去處", stDivText(m.div)]);
-  if (m.stage!=null || (s && (s.type==="tpA"||s.type==="stageLadder"))) L.push(["目前停利階段", m.stage!=null ? `第 ${m.stage} 階` : "顧問自己算"]);
+  if (m.stage!=null || (s && (s.type==="tpA"||s.type==="stageLadder"))) L.push(["目前停利階段", m.stage!=null ? `第 ${m.stage} 階` : "計算核心自己算"]);
   L.push(["賣出方式", nm(ST_SELL,s.type)]);
   if (s.type==="tpA"||s.type==="stageLadder") L.push(["停利階梯", s.stages.map(x=>x.t+"%"+(x.r!=null?`(<${x.r}%回)`:"")).join("／")]);
   if (s.type==="tpA"){ L.push(["每次賣出", s.n+" 股"]); L.push(["佔比低於不賣", s.minWeightPct!=null ? stPct(s.minWeightPct) : "不設"]); }
@@ -3576,7 +3599,7 @@ function renderStrat(){
   box.textContent = "";
   const book = stBookOf(bAcct), usd = curOf(bAcct)==="USD";
   const mk = (t,c,x)=>{ const e=document.createElement(t); if(c) e.className=c; if(x!=null) e.textContent=x; return e; };
-  if (!book){ box.append(mk("div","st-empty","這個帳戶還沒有顧問策略（db_playbooks 找不到對應的帳戶）。")); return; }
+  if (!book){ box.append(mk("div","st-empty","這個帳戶還沒有策略（db_playbooks 找不到對應的帳戶）。")); return; }
   // 帳戶規則（只顯示；要改跟總部說）
   const pr = book.pricing || {}, head = mk("div","st-acct");
   const ver = String(book.promptVersion||"").match(/^\S+\s+v\d+/)?.[0] || "", upd = String(book.updatedAt||"").slice(5,16).replace("T"," ").replace("-","/");
@@ -3614,7 +3637,7 @@ function renderStrat(){
   // 改動紀錄
   const logs = stLogs.filter(x=>x.book===book.id).sort((a,b)=>String(b.at).localeCompare(String(a.at)));
   const lg = mk("div","st-log"); lg.append(mk("div","st-k", `改動紀錄（${logs.length} 筆）`));
-  if (!logs.length) lg.append(mk("div","st-note","還沒有從 APP 改過。顧問「上傳」的改動記在顧問對話裡。"));
+  if (!logs.length) lg.append(mk("div","st-note","還沒有從 APP 改過。"));
   logs.slice(0, stLogAll ? 50 : 5).forEach(x=>{
     const r = mk("div","st-lrow"), t = mk("div");
     t.append(mk("div",null, `${String(x.at).slice(5,16).replace("T"," ").replace("-","/")} ${x.symbol} ${x.restoreOf?"還原":""}`), mk("div","q", (x.summary||"").slice(0,80)));
@@ -3667,7 +3690,7 @@ function stDraw(){
       card.append(r);
       if (cur.type===k){ const pw = stParams(isBuy ? m.buy : m.sell, E, mk);
         if (!isBuy && (k==="tpA"||k==="stageLadder")) pw.append(stStep("目前在第幾階", ()=>m.stage, v=>{ m.stage=v; }, {min:1, max:(m.sell.stages||[]).length||9, optional:true, start:1}),
-          mk("div","st-note","一般由顧問照規則自己升降階；只有你確定要手動調時才改。按到「不設」＝交給顧問算。"));
+          mk("div","st-note","一般由計算核心照規則自己升降階；只有你確定要手動調時才改。按到「不設」＝交給計算核心算。"));
         card.append(pw); }
     });
   }
@@ -3805,7 +3828,7 @@ function stDrawDiv(card, book, mk){
     if (!d.split.length) w.append(mk("div","st-note","沒設＝股息進資金池。"));
     if (d.split.some(x=>x.to==="hdLowest") && book.highDividendRule) w.append(mk("div","st-note", `高股息規則：${book.highDividendRule.reinvest||""}${book.highDividendRule.continueUntil?"；"+book.highDividendRule.continueUntil:""}`));
   }
-  if (d.unset) w.append(mk("div","st-note","顧問規則裡原本沒寫這檔的股息去處。"));
+  if (d.unset) w.append(mk("div","st-note","規則裡原本沒寫這檔的股息去處。"));
   card.append(w);
 }
 function stDrawConfirm(card, book, mk){
@@ -3818,7 +3841,7 @@ function stDrawConfirm(card, book, mk){
   const wt = mv && den>0 ? mv/den*100 : null, lim = E.m.buy.stopBuyWeightPct ?? E.m.buy.stopWeightPct, lim0 = E.m0.buy.stopBuyWeightPct ?? E.m0.buy.stopWeightPct;
   const imp = [];
   if (wt!=null && lim!=null && lim!==lim0) imp.push(`${E.sym} 目前佔比 ${wt.toFixed(1)}%，改成 ${stPct(lim)} 後${wt>lim ? "仍然停買，不會出買單" : "低於停買線，會照新規則出買單"}。`);
-  if (E.m.buy.type!==E.m0.buy.type || E.m.sell.type!==E.m0.sell.type) imp.push("換了策略類型，顧問會照新類型重新算買賣點。");
+  if (E.m.buy.type!==E.m0.buy.type || E.m.sell.type!==E.m0.sell.type) imp.push("換了策略類型，計算核心下一次會照新類型重新算買賣點。");
   const who = ST_WHO[E.bookId]||E.bookId;
   const f = mk("div","rs-f st-imp");
   [["改了會怎樣", imp.join(" ") || "下一次出單起照新規則算。"], ["什麼時候生效", "計算核心下一次算「今買賣」開始用；今天已出的單不變，到價推播照舊。"], ["紀錄", "這次修改會留在改動紀錄，可以一鍵還原。"]]
@@ -3877,9 +3900,9 @@ async function stAcctSave(d){
     try{ if (mcpNS) await mcpNS.callTool(GS, "get_values", {spreadsheetId:GS_ID, range:GS_RANGE}, {cache:{staleTime:0, gcTime:36e5, refresh:true}}); }catch(e){}
     await new Promise(r=>setTimeout(r, 300));
     const snap = await db.collection("playbooks").doc(E.bookId).get(), fresh = snap && snap.exists!==false && typeof snap.data==="function" ? snap.data() : null;
-    if (!fresh) throw new Error("讀不到顧問規則（playbooks/"+E.bookId+"）");
+    if (!fresh) throw new Error("讀不到策略規則（playbooks/"+E.bookId+"）");
     const cur = stAcctPick(fresh);
-    if (JSON.stringify(cur)!==E.origJ){ stBusy=false; stClose(); renderStrat(); alertSoft("帳戶規則剛剛被顧問改過，已重新載入，請再改一次。"); return; }
+    if (JSON.stringify(cur)!==E.origJ){ stBusy=false; stClose(); renderStrat(); alertSoft("帳戶規則剛剛在別處被改過，已重新載入，請再改一次。"); return; }
     const now = new Date(), iso = new Date(now.getTime()+8*36e5).toISOString().slice(0,19)+"+08:00", a = E.a, a0 = E.a0, up = {};
     let after;
     if (E.restore){ after = stClone(E.restore.before||{}); Object.keys(after).forEach(k=>{ if (JSON.stringify(after[k])!==JSON.stringify(cur[k])) up[k] = after[k]; }); }
@@ -3904,7 +3927,7 @@ async function stSave(){
     try{ if (mcpNS) await mcpNS.callTool(GS, "get_values", {spreadsheetId:GS_ID, range:GS_RANGE}, {cache:{staleTime:0, gcTime:36e5, refresh:true}}); }catch(e){}
     await new Promise(r=>setTimeout(r, 300));
     const snap = await db.collection("playbooks").doc(E.bookId).get(), fresh = snap && (snap.exists===false ? null : (typeof snap.data==="function" ? snap.data() : null));
-    if (!fresh){ throw new Error("讀不到顧問規則（playbooks/"+E.bookId+"）"); }
+    if (!fresh){ throw new Error("讀不到策略規則（playbooks/"+E.bookId+"）"); }
     const cur = (fresh.symbols||{})[E.sym] ?? null;
     if (JSON.stringify(cur)!==E.origJ){ stBusy=false; stClose(); renderStrat(); alertSoft(`${E.sym} 的策略剛剛在別處被改過，已重新載入，請再改一次。`); return; }
     const book = E.bookId==="tony-us" ? {id:"tony-us", ...fresh} : {id:E.bookId, ...fresh};
@@ -4388,7 +4411,7 @@ $("pxGo").addEventListener("click", async()=>{
 })();
 
 // ---------- 即時報價（Google 試算表「財務總部報價」的 GOOGLEFINANCE） ----------
-const GS = "Google Sheets", GS_ID = "1--rgebkJEp4ezAO1rv9c8rIdFMiHGRbQtMsAlX0h9oM", GS_RANGE = "工作表1!A2:F200";
+const GS = "Google Sheets", GS_ID = "__HQ_SID__", GS_RANGE = "工作表1!A2:F200";
 const GS_URL = `https://docs.google.com/spreadsheets/d/${GS_ID}/edit`;
 let mcpNS = null, liveBusy = false;
 function gsNum(v){ const n = parseFloat(String(v??"").replace(/[,%\s]/g,"")); return isFinite(n) ? n : null; }
@@ -5820,12 +5843,11 @@ if (page==="home") homeSoon();
     const tonyAccts = new Set((typeof acctList==="function"?acctList():[]).filter(a=>a.owner==="tony").map(a=>a.id));
     const days = (pb, sym) => pb?.symbols?.[sym]?.dca?.days || [];
     // Tony 2026-12-03：除了定期定額之外，當月另外買進的就是加碼。
-    // 定期定額＝有定投設定的標的、單筆金額不超過一期金額 5%（4545 信託只有定投，全部算定期定額）；其餘買進都算加碼。
+    // 定期定額判定見 isDcaBuy（扣款日起 2 個營業日內且 ≤ 每期×2，或 ≤ 每期×1.05；4545 信託全部算定期定額）；其餘買進都算加碼。
     // 範圍：當天里程碑口徑的股票帳戶（2026 不含口袋證券）；美股金額以匯率換台幣。
     const stockIds = new Set((scopeIds(sd, today())?.stock) || [...tonyAccts]);
-    const dcaPer = sym => sym==="4545" ? Infinity : (tw?.symbols?.[sym]?.dca?.amount || us?.symbols?.[sym]?.dca?.amount || 0);
     const monthBuys = (typeof allTrades!=="undefined"?allTrades:[]).filter(t=>t.type==="buy" && (t.date||"").startsWith(ym) && stockIds.has(acctOf(t)));
-    const isDca = t => { const per = dcaPer(t.symbol); return per>0 && (t.amount||0) <= per*1.05; };
+    const isDca = t => isDcaBuy(t, tw?.symbols?.[t.symbol]?.dca || us?.symbols?.[t.symbol]?.dca);   // 自查 #20：跟走勢圖同一條判定
     const buys = sym => monthBuys.filter(t=>t.symbol===sym && isDca(t)).length;
     const usdAcct = id => (typeof acctById==="function" ? acctById(id)?.currency : null)==="USD";
     const extraList = monthBuys.filter(t=>!isDca(t)).map(t=>({sym:t.symbol, v:(t.amount||0)*(usdAcct(acctOf(t)) ? (rate||0) : 1)}));

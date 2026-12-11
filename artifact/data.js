@@ -2,7 +2,7 @@
 // artifact 頁面不能直接連 Apps Script，改用檢視者自己的 Google 試算表連接器讀寫同一份試算表。
 // 介面和網頁版 data.js 一樣（db 集合、報價），index.html 不用分兩套。不需要存取碼。
 (function(){
-  const SID = "1--rgebkJEp4ezAO1rv9c8rIdFMiHGRbQtMsAlX0h9oM", SERVER = "Google Sheets";
+  const SID = "__HQ_SID__", SERVER = "Google Sheets";
   const COLS = ["trades","accounts","prices","strategy","settings","playbooks","orders","balances","networth","entries","messages","holdings"];
   const QUOTES = "工作表1!A2:F200";
   const LS_CACHE = "hq-cache", LS_QUEUE = "hq-queue-art";
