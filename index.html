@@ -1371,6 +1371,7 @@ body{-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
 #pg-board #bList .hrow,#pg-board .hrow.hhead:has(#mvTog){grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) minmax(0,1.05fr)}
 #pg-board #bList .hrow>span:first-child small,#pg-board .hrow.hhead:has(#mvTog)>span{white-space:nowrap}
 #pg-board #bList .hrow>span:first-child small{white-space:pre}
+#pg-board #bList .hrow>span:first-child small.wsum{color:var(--warn);font-size:.72rem}
 </style>
 <style id="trade-trend">
 /* 交易頁「紀錄／走勢」（Tony 12/07）：單一個股的市值、成本、報酬率走勢，標出加碼／定期定額／賣出／股息 */
@@ -1607,7 +1608,7 @@ body{-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
       <h3 class="sh" id="bListT"><svg class="hic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M8 9.5h8M8 12h8M8 14.5h5"/></svg><span class="bseg" id="bSeg" role="group" aria-label="持股明細、今日損益、策略或股息"><button type="button" data-v="0" aria-pressed="true">持股明細</button><button type="button" data-v="1" aria-pressed="false">今日損益</button><button type="button" data-v="3" aria-pressed="false">策略</button><button type="button" data-v="2" aria-pressed="false">股息</button></span><span id="bListDate" class="ldate" hidden></span><span class="cchip" data-cur></span></h3>
       <div class="pager" id="bPager">
         <div class="pane" data-v="0" aria-label="持股明細">
-          <div class="hrow hhead"><span><button type="button" class="nmtog" id="nmTog" aria-label="切換代號或名稱"><span id="nmLab">代號</span> <i aria-hidden="true">⇆</i></button> 股數 / 權重</span><span><button type="button" class="nmtog" id="mvTog" aria-label="切換市值或成本"><span id="mvLab">市值 / 成本</span> <i aria-hidden="true">⇆</i></button></span><span><button type="button" class="nmtog" id="plTog" aria-label="切換未實現或總報酬"><span id="plLab">未實現 / 率</span> <i aria-hidden="true">⇆</i></button></span></div>
+          <div class="hrow hhead"><span><button type="button" class="nmtog" id="nmTog" aria-label="切換代號或名稱"><span id="nmLab">代號</span> <i aria-hidden="true">⇆</i></button> <span id="wLab">股數 / 權重</span></span><span><button type="button" class="nmtog" id="mvTog" aria-label="切換市值或成本"><span id="mvLab">市值 / 成本</span> <i aria-hidden="true">⇆</i></button></span><span><button type="button" class="nmtog" id="plTog" aria-label="切換未實現或總報酬"><span id="plLab">未實現 / 率</span> <i aria-hidden="true">⇆</i></button></span></div>
           <div id="bList"></div>
         </div>
         <div class="pane" data-v="1" aria-label="今日損益">
@@ -2048,7 +2049,7 @@ function xirr(cf){
   for (let i=0;i<200;i++){ const m=(lo+hi)/2, fm=f(m); if (Math.abs(fm)<1e-9 || hi-lo<1e-9) return m; if (flo*fm<0) hi=m; else { lo=m; flo=fm; } }
   return (lo+hi)/2;
 }
-// 「期初部位」（例如 4545 信託 11 月以前多年累積的合計、公提 0 成本股）不是那天才付出的錢：改用當天市值當投入，算的是「開始記帳以後」的報酬（Tony 12/08）
+// 「期初部位」（例如富邦 4545 期初部位；4545 信託 12/11 起改照實際自提金額，公提算賺到）不是那天才付出的錢：改用當天市值當投入，算的是「開始記帳以後」的報酬（Tony 12/08）
 const histCache = {};
 function closeOn(sym, d){ const h = histCache[sym]; if (!h) return null; let best=null; for (const k in h){ if (k<=d && (!best || k>best)) best=k; } return best ? h[best] : null; }
 function isOpening(t){ return (t.type==="buy"||t.type==="sdiv") && /期初/.test(t.note||""); }
@@ -2164,7 +2165,7 @@ async function saveXirr(){
     const t = ownerXirr("tony");
     const doc = {asOf:today(), updatedAt:new Date().toISOString(), src:"app",
       defs:"unrealizedPct 未實現報酬率＝未實現損益÷持股成本（FIFO）；totalReturnPct 總報酬率＝totalPL÷netInvested；totalPL 累積總損益＝未實現＋已實現＋股息；netInvested 自己投入＝買進−賣出−股息（≤0 時 totalReturnPct 為 null＝已全數回收）；xirrPct 年化報酬率＝XIRR。Tony 2026-12-10 定案",
-      method:"XIRR：買進＝付出（負）、賣出與股息＝入帳（正）、今天持股市值＝期末入帳；「期初部位」（如 4545 信託 11 月以前合計）用當天市值當投入；未滿 1 年不年化。Tony 合計＝富邦＋4545 信託＋口袋＋美股（美股照當天 USDTWD 換台幣）",
+      method:"XIRR：買進＝付出（負）、賣出與股息＝入帳（正）、今天持股市值＝期末入帳；「期初部位」（如富邦 4545 期初部位）用當天市值當投入；未滿 1 年不年化。Tony 合計＝富邦＋4545 信託＋口袋＋美股（美股照當天 USDTWD 換台幣）",
       accounts, tonyStock:{xirrPct:r1(t.r), note:t.why||"", firstTrade:t.first||null, marketValueTWD:t.mv??null, accounts:tradeAccts().filter(a=>a.owner==="tony").map(a=>a.id)}};
     const old = xirrDoc, same = old && old.asOf===doc.asOf && Math.abs((old.tonyStock?.xirrPct??0)-(doc.tonyStock.xirrPct??0))<0.1 && Object.keys(accounts).every(k=>Math.abs((old.accounts?.[k]?.xirrPct??0)-(accounts[k].xirrPct??0))<0.1 && Math.abs((old.accounts?.[k]?.totalReturnPct??-999)-(accounts[k].totalReturnPct??-999))<0.1);
     if (!same){ await db.collection("settings").doc("xirr").set(doc); xirrDoc = doc; }
@@ -2958,12 +2959,16 @@ function renderBoard(){
   if (bView===3){ stModeApply(); renderStrat(); }
   hotSyms.clear();
   // 權重分母：台股照顧問 playbook 的帳戶合計（Tony 台股＝富邦＋4545 信託＋口袋證券的股票市值，不含現金；Tony 12/07），美股照本帳戶
-  const wBook = usd ? null : bookFor(bAcct), wDen = wBook && (wBook.accounts||[]).length>1 ? twTotalMV() : totMV;
+  const wBook = usd ? null : bookFor(bAcct), wMulti = !!(wBook && (wBook.accounts||[]).length>1), wDen = wMulti ? twTotalMV() : totMV;
+  // 自查 #10（12/11）：Tony 台股三帳戶的權重分母是三帳戶合計 → 欄名寫「佔台股」；同一檔在別的帳戶也有，多一行小字寫三帳戶合計
+  { const wl=$("wLab"); if (wl) wl.textContent = wMulti ? "股數 / 佔台股" : "股數 / 權重"; }
+  const wSym = {}; if (wMulti) (wBook.accounts||[]).forEach(a=>{ const Hx=holdings(allTrades.filter(x=>acctOf(x)===a)); Object.keys(Hx).forEach(k=>{ const lc=lastClose(k); if (Hx[k].shares>1e-9 && lc){ const o=wSym[k] ||= {mv:0,n:0}; o.mv+=Hx[k].shares*lc.close; o.n++; } }); });
   rows.forEach(r=>{
     const card = boardCard(r, totMV, usd), wt = r.mv!=null && wDen>0 ? r.mv/wDen : null;
     const row=document.createElement("button"); row.type="button"; row.className="hrow"; row.setAttribute("aria-expanded", openRows.has(r.s));
     const c1=document.createElement("span"); const sb=document.createElement("b"); sb.className="sym"+(showNames?" nm":""); sb.textContent=symLabel(r.s);
-    const sw=document.createElement("small"); sw.textContent = r.h ? fmtSh(r.h.shares)+" 股  "+(wt!=null?(wt*100).toFixed(1)+"%":"缺價") : "未建倉"; c1.append(sb,sw);   // 小字＝股數＋權重，跟標題「股數 / 權重」同順序（Tony 12/07）
+    const sw=document.createElement("small"); sw.textContent = r.h ? fmtSh(r.h.shares)+" 股  "+(wt!=null?(wt*100).toFixed(1)+"%":"缺價") : "未建倉"; c1.append(sb,sw);
+    if (wMulti && r.h && wSym[r.s]?.n>1 && wDen>0){ const sw2=document.createElement("small"); sw2.className="wsum"; sw2.textContent=`${wSym[r.s].n} 帳戶合計 ${(wSym[r.s].mv/wDen*100).toFixed(1)}%`; c1.append(sw2); }   // 小字＝股數＋權重，跟標題「股數 / 權重」同順序（Tony 12/07）
     // 黃字只代表「要動作」：距買點／賣點在門檻內（已排除停買、停賣、防倒掛）或該做再平衡。停買／停賣閥門只在卡片上標示，不亮黃字。
     // 黃字 = 顧問對話「今買賣」當天列出的買單／賣單（orders 集合）
     const od = orderFor(r.s);
@@ -3171,10 +3176,23 @@ function renderToday(rows, usd){
   const box=$("bToday"), sumB=$("bTodaySum"); box.textContent=""; sumB.textContent="";
   const sg=v=>v>0?"up":v<0?"down":"";
   let tot=0, base=0, any=false, day="";
-  const list = rows.filter(r=>r.lc).map(r=>{ const pv=prevOf(r.lc), d = pv!=null ? r.lc.close-pv : null, pl = d!=null ? d*r.h.shares : null;
-    if (pl!=null){ tot+=pl; base+=pv*r.h.shares; any=true; } if (r.lc.date>day) day=r.lc.date; return {r,pv,d,pl}; });
+  // 自查 #2（12/11）：今天買的股數昨天還沒有 → 用 (收盤−實付均價)；今天賣的 → 用 (實收均價−昨收)；昨天就有、今天還在的才用 (收盤−昨收)。
+  // 報價日之後才記的交易（例如開盤前先記）不算進這一天。分母＝昨收×留著的股數＋今天買進實付＋昨收×今天賣出股數。
+  const tdT = allTrades.filter(t=>acctOf(t)===bAcct && (t.type==="buy"||t.type==="sell") && t.shares>0);
+  const sold0 = [...new Set(tdT.filter(t=>t.type==="sell").map(t=>t.symbol))].filter(s=>!rows.some(r=>r.s===s)).map(s=>({s, h:{shares:0}, lc:lastClose(s), mv:0})).filter(r=>r.lc && tdT.some(t=>t.symbol===r.s && t.type==="sell" && t.date===r.lc.date));
+  const list = rows.concat(sold0).filter(r=>r.lc).map(r=>{ const pv=prevOf(r.lc), d = pv!=null ? r.lc.close-pv : null, D=r.lc.date;
+    let held=r.h.shares, pl=null, bs=null;
+    if (d!=null){ let bq=0,bc=0,sq=0,sv=0;
+      tdT.forEach(t=>{ if (t.symbol!==r.s || t.date<D) return; const amt = t.amount>0 ? t.amount : t.shares*(t.price||0);
+        if (t.date>D){ held += t.type==="buy" ? -t.shares : t.shares; return; }
+        if (t.type==="buy"){ bq+=t.shares; bc+=amt; } else { sq+=t.shares; sv+=amt; } });
+      const keep = Math.max(0, held - bq);   // 昨天就有、收盤還在的股數
+      pl = d*keep + (r.lc.close*bq - bc) + (sv - pv*sq); bs = pv*keep + bc + pv*sq;
+      if (bq>0 || sq>0) r.tdNote = (bq>0?"今買 "+fmtSh(bq):"")+(bq>0&&sq>0?" 股・":"")+(sq>0?"今賣 "+fmtSh(sq):"");
+      tot+=pl; base+=bs; any=true; }
+    if (D>day) day=D; return {r,pv,d,pl}; });
   list.sort((a,b)=>(b.r.mv??-1)-(a.r.mv??-1));
-  const shTot=list.reduce((x,o)=>x+o.r.h.shares,0);
+  const lh=list.filter(o=>o.r.h.shares>0), nUp=lh.filter(o=>o.d>0).length, nDn=lh.filter(o=>o.d<0).length, nEq=lh.length-nUp-nDn;   // 只數收盤還持有的（今天賣光的那列照列出損益，但不算檔數）
   const g=document.createElement("div"); g.className="tdg";
   const k1=document.createElement("div"); k1.className="tdc1";
   const ld=$("bListDate"); const mOpen = usd ? mktOpen("America/New_York", 9*60+30, 16*60) : mktOpen("Asia/Taipei", 9*60, 13*60+30);   // 12/09：收盤後一律寫「MM/DD 收盤」
@@ -3183,8 +3201,8 @@ function renderToday(rows, usd){
   else if (day && (day<today() || !mOpen)){ ld.classList.add("ld-live"); const a=document.createElement("b"); a.className="ld-cl"; a.textContent="收盤"; const b=document.createElement("span"); b.textContent=day.slice(5).replace("-","/"); ld.append(a,b); }   // 12/09 Tony：收盤後兩行「收盤／12/09」
   else if (day) ld.textContent=day.slice(5).replace("-","/");
   ld.style.whiteSpace="nowrap"; ld.hidden = !day || bView!==1;
-  const kd=document.createElement("b"); kd.textContent="持有 "+list.length+" 檔";
-  const ks=document.createElement("small"); ks.textContent="共 "+fmtSh(shTot)+" 股"; k1.append(kd,ks);
+  const kd=document.createElement("b"); kd.textContent="持有 "+lh.length+" 檔";
+  const ks=document.createElement("small"); ks.textContent=`漲 ${nUp}・跌 ${nDn}`+(nEq?`・平 ${nEq}`:""); k1.append(kd,ks);   // 自查 #8：不同股票的股數加總沒意義，改成幾檔漲幾檔跌
   const k2=document.createElement("div"); k2.className="tdc2";
   const kp=document.createElement("small"); kp.textContent="漲跌幅"; const kv=document.createElement("b");
   kv.textContent= any&&base>0 ? pctS(tot/base,1) : "—"; kv.className=sg(tot); k2.append(kp,kv);
@@ -3199,6 +3217,7 @@ function renderToday(rows, usd){
     row.addEventListener("click",()=>{ if (!od.length) return; const o=det.hidden; det.hidden=!o; row.setAttribute("aria-expanded",o); o?openRows.add(r.s):openRows.delete(r.s); });
     const c1=document.createElement("span"); const a=document.createElement("b"); a.className="sym"+(showNames?" nm":"")+(hotSyms.has(r.s)?" "+hotSyms.get(r.s):""); a.textContent=symLabel(r.s); if (hotSyms.has(r.s)) a.title = hotSyms.get(r.s)==="hit" ? "今買賣有單，價格已到" : hotSyms.get(r.s)==="dca" ? "今天定期定額" : "今買賣有單";
     const a2=document.createElement("small"); a2.textContent=fmtSh(r.h.shares)+" 股"; c1.append(a,a2);
+    if (r.tdNote){ const a3=document.createElement("small"); a3.style.color="var(--warn)"; a3.style.whiteSpace="nowrap"; a3.textContent=r.tdNote+" 股"; c1.append(a3); }   // 今天有買賣：這幾股照成交價算
     const c2=document.createElement("span"); const b=document.createElement("b"); b.className=sg(d??0);
     b.textContent=(d>0?"▲ ":d<0?"▼ ":"")+fmtPx(r.s, r.lc.close);
     const b2=document.createElement("small"); b2.className=sg(d??0);
@@ -3577,6 +3596,7 @@ function renderStrat(){
     if (!strat){ r.append(mk("div","st-l q","沒有策略（擺著不動）・點一下可設定")); }
     else {
       const sm = stSummary(book, strat, usd, s), st = stStatus(book, s, strat, den>0 && mv>0 ? mv/den : null);
+      if (none && stModel(book, strat, s).buy.type==="none") sm.bt = "規則未訂";   // 自查 #9：還沒建倉、買入也沒定 → 不是「不再買」
       r.append(mk("div","st-l1","買　"+sm.bt), mk("div","st-l1","賣　"+sm.tt), mk("div","st-l1","息　"+sm.dt.replace(/^以現價零股買入 /,"買 ").replace(/^以現價零股買入高股息.*$/,"買高股息年領息最低一檔")));
       const l2 = mk("div","st-l"); l2.append(mk("span","q",sm.valve||" "), mk("span", st.stop?"st-warn":"", (st.stop?"停買中・":"")+st.txt)); r.append(l2);
     }
