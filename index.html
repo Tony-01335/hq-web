@@ -5172,7 +5172,7 @@ function homeToday(o){
     if (ev.kind==="split"){ const sp = String(ev.per||"").match(/(\d+)\s*拆\s*(\d+)/);
       const accts = ev.acct ? [ev.acct] : allTrades.filter(x=>x.symbol===ev.sym && acctById(acctOf(x))?.owner===o).map(x=>acctOf(x));
       const sh0 = Math.round((holdings(allTrades.filter(x=>x.symbol===ev.sym && accts.includes(acctOf(x)) && x.date<=t))[ev.sym]?.shares||0)*1e5)/1e5;
-      if (sp && sh0>0) sub = [perTx, (/暫估/.test(ev.per) ? "暫估" : "")+"分割後約 "+fmt(sh0*sp[2]/sp[1], 0)+" 股"].filter(Boolean).join("・"); }
+      if (sp && sh0>0) sub = [perTx, "分割後約 "+fmt(sh0*sp[2]/sp[1], 0)+" 股"].filter(Boolean).join("・"); }
     const lab = ev.kind==="split" ? "分割生效" : ev.kind==="stock" ? "除權" : "除息";
     const day = d => d===t ? "今天" : md(d);
     const cc = dcCompare(ev); let ccWn = false;
