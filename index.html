@@ -1809,7 +1809,7 @@ const BOARD_TABS = [
   {id:"ctbc-pocket", icon:"👛", img:"icons/ctbc.png", label:"口袋", title:"Tony台股-口袋證券"},
   {id:"fubon-sec", icon:"👨", label:"富邦", title:"Tony台股-富邦證券"},
   {id:"c-sec", icon:"🧒", label:"小C", title:"小C台股-國泰證券"},
-  {id:"vault-sec", icon:"💰", label:"小金庫", title:"小金庫台股-新光證券"}];
+  {id:"vault-sec", icon:"🔐", label:"小金庫", title:"小金庫台股-新光證券"}];
 let tabOrder = null;
 try { tabOrder = JSON.parse(localStorage.getItem("board-tab-order")||"null"); } catch(e){}
 function orderedTabs(){
@@ -4939,7 +4939,7 @@ const hLastSaved = {}, hSavedAt = {};   // hSavedAt：即時報價開著時，�
 // Tony 2026-12-03：台股＋美股複委託＋信託 = 股票；台幣＋美金 = 現金
 const H_COLS = {stock:"#587086", cash:"#c18c5c", pension:"#879a78"};   // 和走勢線同色（Tony 12/04：方塊顏色要對上線條）
 const H_LAB = {stock:"股票總和", cash:"現金總和", pension:"勞退新制"};
-const H_OWNERS = [{o:"tony", n:"Tony", icon:"👤"}, {o:"c", n:"小C", icon:"🧒"}, {o:"vault", n:"小金庫", icon:"💰"}];
+const H_OWNERS = [{o:"tony", n:"Tony", icon:"👤"}, {o:"c", n:"小C", icon:"🧒"}, {o:"vault", n:"小金庫", icon:"🔐"}];
 // Tony 2026-12-03：總覽跟股票頁一樣，上方三個 icon 切換 Tony／小C／小金庫
 let hSel = "tony";
 // Tony 2026-12-04：每次重開一律先看 Tony，不記上次選誰
