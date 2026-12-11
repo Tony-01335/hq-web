@@ -5062,7 +5062,7 @@ function homeToday(o){
   const sec = (label, rows, noCount) => { if (!rows.length) return; box.append(hEl("div", "td-s", label)); rows.forEach(r=>box.append(r)); if (!noCount) items.push(...rows); };
   const bks = tdBooks(o);
   // 1) 今買賣的單
-  const oRows = [], oCount = [], dcaSyms = new Set(); let oDate = null;
+  const oRows = [], oCount = [], dcaSyms = new Set(), shown = new Set(); let oDate = null;
   orders.forEach(od=>{
     if (od.date && od.date > t) return;   // 12/11 Tony：還沒到日期的單（例如週五收盤後顧問先寫好的下週一單）今天不出現，日期到了才顯示；今買賣預告在顧問對話，不在今日（買單、賣單、所有帳戶一樣）
     const bk = bks.find(b=>b.id===od.id); const a0 = (od.accounts||[])[0];
@@ -5085,10 +5085,20 @@ function homeToday(o){
       if (!isDca && a && !doneS && !closed){ const w = hEl("div", "td-btns"); if (btn) w.append(btn); w.append(goBtn("記帳", a, x.symbol)); btn = w; }   // 策略單：下單旁邊當天就有記帳按鈕，不用等 16:00（Tony 12/07）
       const r0 = row(acctById(a)?.currency==="USD"?"🇺🇸":"📈", f, sub, btn);
       if (!isDca && !doneS && closed) r0.classList.add("td-dim");
-      oRows.push(r0); if (!isDca && !doneS && !closed) oCount.push(r0);
+      oRows.push(r0); shown.add(a+"|"+x.symbol+"|"+side); if (!isDca && !doneS && !closed) oCount.push(r0);
       if (od.date && (!oDate || od.date>oDate)) oDate = od.date;
     }));
   });
+  // 12/11 Tony：單子被計算核心換成下一個交易日之後，今天已經下單、成交、記帳的交易還是要看得到 → 用今天的交易紀錄補列「✓ 已成交」（台股；定期定額和已列出的不重複；美股的單本來就留到下一張單寫入）
+  { const grp = {};
+    allTrades.forEach(y=>{ if (y.date!==t || (y.type!=="buy" && y.type!=="sell")) return; const a = acctOf(y), ac = acctById(a); if (!ac || ac.owner!==o || ac.currency==="USD") return;
+      const side = y.type==="buy" ? "買" : "賣"; if (shown.has(a+"|"+y.symbol+"|"+side)) return;
+      if (bks.some(b=>(b.accounts||[]).includes(a) && b.symbols?.[y.symbol]?.dca)) return;   // 定期定額另外一段
+      const g = grp[a+"|"+y.symbol+"|"+side] ||= {a, sym:y.symbol, side, sh:0, amt:0}; g.sh += y.shares||0; g.amt += y.amount||0; });
+    Object.values(grp).forEach(g=>{ const bk = bks.find(b=>(b.accounts||[]).includes(g.a)), f = document.createDocumentFragment();
+      f.append(hEl("span", g.side==="買"?"up":"down", g.side), ` ${g.sym} `, hEl("small", "td-nm", bk?.symbols?.[g.sym]?.name || ""));
+      const sub = document.createDocumentFragment(); sub.append(hEl("i", "td-pre", "已記帳"), hEl("b", "td-qp", `${fmt(g.sh, g.sh%1?5:0)}股 @ ${fmtPx(g.sym, g.sh>0 ? g.amt/g.sh : 0)}`));
+      oRows.push(row("📈", f, sub, hEl("span", "td-ok", "✓ 已成交"))); }); }
   sec(oDate && oDate!==t ? `買賣單（${oDate.slice(5).replace("-","/")} 今買賣）` : "今天的買賣單", oRows, true); items.push(...oCount);
   // 2) 今天的定期定額　3) 扣款日過了還沒登錄
   const dRows = [], mRows = [];
