@@ -5167,6 +5167,7 @@ function homeToday(o){
     if (ev.vote) dRowsX.push(row("🗳️", `${ev.sym} ${day(ev.ex)} 受益人會議表決分割`, sub, null, "wn"));
     else if (ev.pay && ev.pay<=t){
       const got = allTrades.some(x=>x.symbol===ev.sym && (x.type==="div"||x.type==="sdiv") && x.date>=ev.ex && (!ev.acct || acctOf(x)===ev.acct));   // 要比對帳戶：Tony 和小C 都持有 00878，不能互相算成已登錄
+      if (got && ev.pay<t) return;   // 12/11 Tony：發放日已過又記好帳的，隔天就不要再出現（今日只放今天的事）；沒記帳的照留著提醒
       { const rr = row("💰", `${ev.sym} ${day(ev.pay)} 發放`, [sub, got?"":"入帳後記一筆"].filter(Boolean).join("・"), got ? hEl("span", "td-ok", "✓ 已登錄") : (ev.acct ? (b=>{ b.addEventListener("click", ()=>{ setType(ev.kind==="stock"?"sdiv":"div");
         // 12/10 Tony：帳戶、代號帶好，日期＝發放日，股數預填參與股數，他只填實際入帳金額（股票股利不預填）
         if (ev.kind!=="stock"){ const set = (id, v) => { const el = $(id); if (!el) return; el.value = v; el.dispatchEvent(new Event("input", {bubbles:true})); el.dispatchEvent(new Event("change", {bubbles:true})); };
