@@ -2735,7 +2735,8 @@ let twBook = null, usBook = null, orders = [];
 const tpeToday = () => new Date(Date.now()+8*36e5).toISOString().slice(0,10);
 function orderFor(sym){
   const out = [];   // 一傳進來就生效，直到下一次今買賣覆蓋
-  orders.forEach(o=>{ if ((o.accounts||[]).includes(bAcct)){
+  orders.forEach(o=>{ if (o.date && o.date > tpeToday()) return;   // 12/11：未來日期的單，股票頁燈號和今日損益也不顯示（Tony：日期到了才出現）
+    if ((o.accounts||[]).includes(bAcct)){
     (o.buys||[]).forEach(x=>{ if (String(x.symbol).toUpperCase()===sym) out.push({side:"買", ...x}); });
     (o.sells||[]).forEach(x=>{ if (String(x.symbol).toUpperCase()===sym) out.push({side:"賣", ...x}); });
   }});
@@ -5063,6 +5064,7 @@ function homeToday(o){
   // 1) 今買賣的單
   const oRows = [], oCount = [], dcaSyms = new Set(); let oDate = null;
   orders.forEach(od=>{
+    if (od.date && od.date > t) return;   // 12/11 Tony：還沒到日期的單（例如週五收盤後顧問先寫好的下週一單）今天不出現，日期到了才顯示；今買賣預告在顧問對話，不在今日（買單、賣單、所有帳戶一樣）
     const bk = bks.find(b=>b.id===od.id); const a0 = (od.accounts||[])[0];
     if (!bk && acctById(a0)?.owner!==o) return;
     [["買", od.buys], ["賣", od.sells]].forEach(([side, list])=>(list||[]).forEach(x=>{
