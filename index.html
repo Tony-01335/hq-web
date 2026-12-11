@@ -864,6 +864,13 @@ section:has(> #hold){display:none!important}
 .rcbtns button.rcpri{border-color:var(--accent);color:var(--accent)}
 .rcfoot{color:var(--muted);font-size:.72rem;margin-top:12px}
 body.rcopen{overflow:hidden}
+.rcguess{margin:0 0 8px;font-size:.9rem}
+.rcmore{margin-top:6px}
+.rcbtns.rcmini{gap:4px;flex-wrap:nowrap;align-self:center}
+.rcbtns.rcmini button{font-size:.74rem;padding:4px 8px}
+.rcwrong{font:inherit;font-size:.72rem;color:var(--muted);background:none;border:0;padding:4px 0 0;text-decoration:underline}
+.rcoff{opacity:.55}
+.rcweek{display:block;width:100%;text-align:left;font:inherit;font-size:.78rem;color:var(--muted);background:none;border:0;padding:2px 4px}
 .bkrow .bklab{min-width:0}
 .bkwhen{font-size:.72rem;color:var(--buy)}
 .bkwhen:empty{display:none}
@@ -2387,6 +2394,7 @@ function renderAcctPage(){
   }
   // 資金勾稽（12/10）：有待確認才出現的黃色提示條
   if (typeof reconBanner==="function"){ try{ const rb=reconBanner(); if (rb) box.appendChild(rb); }catch(e){} }
+  if (typeof reconWeekly==="function"){ try{ const rw=reconWeekly(); if (rw) box.appendChild(rw); }catch(e){} }   // 週一才有：上週對帳校準摘要
   const rate = usdRate();
   ["tony","c","vault"].concat([...new Set(banks.map(a=>a.owner))].filter(o=>!OWNER[o])).forEach(o=>{
     const rows = banks.filter(a=>a.owner===o).sort((a,b)=>(a.order||0)-(b.order||0));

@@ -10,9 +10,15 @@ const SETTLE = {"fubon-sec":"fubon-cash","cathay-us":"cathay-usd","ctbc-pocket":
 const REBATE = new Set(["fubon-cash","vault-cash","c-cash","ctbc-cash"]);   // 月初手續費折讓會入的帳戶
 // 固定扣款／固定轉入規則（12/11 隱私：不寫在公開程式裡，放試算表 db_settings 的 reconRules，格式 {fixed:[{acct, day, min, max, label}]}；
 // day＝每月幾號前後（前 2 天到後 5 天，跨月也算），min/max＝金額範圍（負數＝扣款）。讀不到 reconRules 就不顯示對帳。
-let FIXED = [], rcRulesReady = false;
+let FIXED = [], RULES = {fixed:[], off:[]}, rcRulesReady = false;
+// 內建規則（不含個人金額）：可以在校準清單停用，停用的 id 記在 reconRules.off
+const BUILTIN = [
+  {id:"rebate", label:"手續費折讓", desc:"交割戶每月 10 號前、1,500 元以下的入帳"},
+  {id:"tdint",  label:"定存息",     desc:"有定存的銀行，小額入帳（約定存×年息÷12）"},
+  {id:"semi",   label:"活存利息",   desc:"6 月、12 月 19～26 號的小額入帳"}];
+const bOn = id => !(RULES.off||[]).includes(id);
 const WINDOW = 30, SHOW = 14, ASK_BIZ = 2;   // 算 30 天、明細顯示 14 天、等 2 個營業日才問
-let rcEntries = [], rcAns = [], rcDb = null, rcReady = false;   // 記帳讀到前不顯示，避免薪資等先閃「?」
+let rcEntries = [], rcAns = [], rcOv = [], rcLog = [], rcDb = null, rcReady = false, ruleStats = {};   // 記帳讀到前不顯示，避免薪資等先閃「?」
 
 const addD = (s, n) => { const d = new Date(s+"T00:00:00Z"); d.setUTCDate(d.getUTCDate()+n); return d.toISOString().slice(0,10); };
 const dow = s => new Date(s+"T00:00:00Z").getUTCDay();
@@ -28,7 +34,7 @@ function units(){
     (m[k] = m[k] || {id:k, owner:a.owner, bank:a.bank, cur:a.currency||"TWD", accts:[]}).accts.push(a);
   });
   Object.values(m).forEach(u=>{ u.accts.sort((x,y)=>(x.order||0)-(y.order||0)); u.ids = u.accts.map(a=>a.id); u.dp = u.cur==="USD"?2:0; u.tol = u.cur==="USD"?0.02:1;
-    u.name = u.bank + (u.accts.length===1 && u.accts[0].type==="fx" ? " 美金" : ""); });
+    u.name = (u.owner!=="tony" ? (OWNER[u.owner]||"").replace("（代管）","")+" " : "") + u.bank + (u.accts.length===1 && u.accts[0].type==="fx" ? " 美金" : ""); });
   return Object.values(m);
 }
 // 單位的每日餘額：每個有記餘額的日期，各帳戶取當天以前最後一筆相加
@@ -58,17 +64,22 @@ function flows(from){
 }
 // 規則：手續費折讓（月初、小額入帳）、國泰定存息、活存半年息
 const dayNear = (d, t) => { const x = (d - t + 31) % 31; return x <= 5 || x >= 29; };   // 前 2 天到後 5 天（跨月也算）
+let lastRid = null;
+const ovSeg = (u, segTo, rid) => rcOv.some(o=>o.unit===u.id && o.seg===segTo && o.rid===rid);   // Tony 推翻過：這段不准再套這條規則
 function rule(u, rem, segTo, bal){
+  lastRid = null;
   if (Math.abs(rem) <= u.tol) return rem ? "四捨五入" : "";
   const day = +segTo.slice(8);
-  for (const f of FIXED) if (u.ids.includes(f.acct) && rem >= f.min && rem <= f.max && dayNear(day, f.day)) return f.label;
+  for (const f of FIXED) if (u.ids.includes(f.acct) && rem >= f.min && rem <= f.max && dayNear(day, f.day) && !ovSeg(u, segTo, f.id)){ lastRid = f.id; return f.label; }
   if (rem <= 0) return null;
-  if (u.cur==="TWD" && u.ids.some(id=>REBATE.has(id)) && rem <= 1500 && day <= 10) return "手續費折讓";
-  if (u.accts.some(a=>a.type==="td") && rem <= Math.max(2000, bal*0.02/12*1.5)) return "定存息";
-  const m = segTo.slice(5,7); if ((m==="06"||m==="12") && day>=19 && day<=26 && rem <= Math.max(300, bal*0.01)) return "活存利息";
-  return null;
+  const ok = id => bOn(id) && !ovSeg(u, segTo, id) && (lastRid = id);
+  if (u.cur==="TWD" && u.ids.some(id=>REBATE.has(id)) && rem <= 1500 && day <= 10 && ok("rebate")) return "手續費折讓";
+  if (u.accts.some(a=>a.type==="td") && rem <= Math.max(2000, bal*0.02/12*1.5) && ok("tdint")) return "定存息";
+  const m = segTo.slice(5,7); if ((m==="06"||m==="12") && day>=19 && day<=26 && rem <= Math.max(300, bal*0.01) && ok("semi")) return "活存利息";
+  lastRid = null; return null;
 }
-function bestSubset(cand, res, u, segFrom, segTo, bal){
+function bestSubset(cand, res, u, segFrom, segTo, bal, rDate){
+  rDate = rDate || segTo;   // 規則看「第一次看到差額」那天的日期，避免拖到後面剛好落在卡費日被吸收
   // 1) 完全對上：交易任意組合＋最多一筆記帳（記帳不知道哪個帳戶，多筆湊數容易巧合）。
   //    先選不用記帳的，再選「早該發生」的多的，再選筆數少的
   const tr = cand.filter(f=>f.acct!=="*tony").slice(0, 12), en = cand.filter(f=>f.acct==="*tony"), n = tr.length;
@@ -86,8 +97,8 @@ function bestSubset(cand, res, u, segFrom, segTo, bal){
   // 2) 規則（折讓、定存息、利息、房貸）：只能套在「這段一定已經發生的交易」扣完之後的餘數，避免湊數
   const due = cand.filter(f=>f.acct!=="*tony" && f.hi <= segTo && f.lo >= segFrom);
   for (const items of (due.length ? [due, []] : [[]])){
-    const rem = Math.round((res - items.reduce((t,f)=>t+f.amt,0))*100)/100, r = rule(u, rem, segTo, bal);
-    if (r) return {rem, r, items};
+    const rem = Math.round((res - items.reduce((t,f)=>t+f.amt,0))*100)/100, r = rule(u, rem, rDate, bal);
+    if (r) return {rem, r, items, rid:lastRid, rdate:rDate};
   }
   return null;
 }
@@ -95,11 +106,11 @@ function key(u, seen, amt){ return u.id+"|"+seen+"|"+Math.round(amt); }
 function answerFor(u, seen, amt){ return rcAns.find(a=>a.unit===u.id && a.seen===seen && Math.abs(a.amt-amt) <= Math.max(1, Math.abs(amt)*0.001)); }
 
 function compute(){
-  const td = today(), from = addD(td, -WINDOW), fl = flows(from), used = new Set(), out = {};
+  const td = today(), from = addD(td, -WINDOW), fl = flows(from), used = new Set(), out = {}; ruleStats = {};
   units().forEach(u=>{
     const S = series(u, from), r = {u, segs:[], asks:[], waits:[], missing:[], S};
     out[u.id] = r; if (S.length < 2) return;
-    const pool = fl.filter(f=>(f.acct==="*tony" ? u.owner==="tony" && u.cur==="TWD" : u.ids.includes(f.acct)));
+    const pool = fl.filter(f=>(f.acct==="*tony" ? u.owner==="tony" && u.cur==="TWD" : u.ids.includes(f.acct)) && !rcOv.some(o=>o.unit===u.id && o.flow===f.id));   // Tony 說「判斷錯了」的不再拿來配
     let carry = 0, seen = null, carryFrom = null;
     const freeze = ()=>{ if (Math.abs(carry) > u.tol) r.asks.push({from:carryFrom, to:null, seen, amt:carry}); carry = 0; seen = null; carryFrom = null; };
     for (let i=0;i<S.length-1;i++){
@@ -108,11 +119,12 @@ function compute(){
       const lo = carryFrom || a.date;
       const cand = pool.filter(f=>!used.has(f.id) && f.lo <= b.date && f.hi >= lo)
         .sort((x,y)=>((x.acct==="*tony")-(y.acct==="*tony")) || Math.abs(Date.parse(x.date)-Date.parse(b.date))-Math.abs(Date.parse(y.date)-Date.parse(b.date)));   // 交易優先，記帳其次
-      let m = carry ? bestSubset(cand, carry+d, u, carryFrom, b.date, b.amt) : null, withCarry = !!m;
+      let m = carry ? bestSubset(cand, carry+d, u, carryFrom, b.date, b.amt, seen) : null, withCarry = !!m;
       if (!m) m = bestSubset(cand, d, u, a.date, b.date, b.amt);
       if (m){
         m.items.forEach(f=>used.add(f.id));
-        r.segs.push({from: withCarry ? carryFrom : a.date, to:b.date, d: withCarry ? carry+d : d, items:m.items, rule:m.r, rem:m.rem});
+        r.segs.push({from: withCarry ? carryFrom : a.date, to:b.date, d: withCarry ? carry+d : d, items:m.items, rule:m.r, rem:m.rem, rid:m.rid, rdate:m.rdate});
+        if (m.rid){ const st = ruleStats[m.rid] = ruleStats[m.rid] || {n:0, last:""}; st.n++; if (b.date > st.last) st.last = b.date; }
         if (withCarry){ carry = 0; seen = null; carryFrom = null; }
       } else {
         if (!carry){ carryFrom = a.date; seen = b.date; }
@@ -142,7 +154,7 @@ function compute(){
 }
 let cache = null, cacheSig = "";
 function result(){
-  const sig = [balances.length, allTrades.length, rcEntries.length, rcAns.length, accounts.length, today(), balances.reduce((s,b)=>s+(b.updatedAt||"").length+b.amount,0)].join("|");
+  const sig = [balances.length, allTrades.length, rcEntries.length, rcAns.length, rcOv.length, JSON.stringify(RULES), accounts.length, today(), balances.reduce((s,b)=>s+(b.updatedAt||"").length+b.amount,0)].join("|");
   if (sig !== cacheSig){ try { cache = compute(); } catch(e){ console.error("recon", e); cache = {}; } cacheSig = sig; }
   return cache;
 }
@@ -174,15 +186,73 @@ window.reconBanner = function(){
 
 // ---------- 對帳明細 ----------
 function sgn(v, dp){ return (v>0?"+":v<0?"−":"") + fmt(Math.abs(v), dp); }
-function openDetail(uid){
-  const x = result()[uid]; if (!x) return;
-  const u = x.u, dp = u.dp, S = x.S, td = today(), showFrom = addD(td, -SHOW);
-  const i0 = Math.max(0, S.findIndex(s=>s.date >= showFrom) - 1), s0 = S[i0], s1 = S[S.length-1];
+const nowIso = () => new Date().toISOString();
+const rid = () => "r" + Date.now().toString(36) + Math.random().toString(36).slice(2,5);
+// 猜原因（Tony 12/11：每個「?」先寫我猜是什麼，一鍵確認或更正）
+function guess(u, q){
+  const day = +q.seen.slice(8), a = q.amt;
+  if (q.hint) return a>0 ? (u.owner!=="tony" ? "本金投入" : "轉帳進來") : (u.owner==="tony" ? "轉給小C／小金庫" : "轉帳出去");
+  if (a>0){
+    if (u.owner!=="tony" && a>=5000 && dayNear(day, 1)) return "本金投入";
+    if (u.ids.some(id=>REBATE.has(id)) && a<=1500 && day<=10) return "折讓";
+    if (Object.keys(SETTLE).some(k=>u.ids.includes(SETTLE[k]))) return "股息";
+    return "其他收入";
+  }
+  if (u.owner==="tony" && u.cur==="TWD" && day>=14 && day<=22) return "信用卡費";
+  return "其他支出";
+}
+const POS = ["股息","利息","折讓","轉帳進來","其他收入"], NEG = ["信用卡費","房貸","轉帳出去","其他支出"];
+const NO_RULE = new Set(["股息","餘額記錯","晚點再說"]);   // 這些只回答這次，不變成規則
+function choices(u, q){
+  const c = q.amt>0 ? (u.owner!=="tony" ? ["本金投入"] : []).concat(POS) : (u.owner==="tony" ? ["轉給小C／小金庫"] : []).concat(NEG);
+  return c.concat(["餘額記錯"]);
+}
+const rng = (a, b) => { const x = Math.abs(a), y = Math.abs(b); return fmt(Math.min(x,y),0) + "～" + fmt(Math.max(x,y),0); };
+function rangeOf(a){ const x = Math.abs(a), lo = Math.floor(x*0.85/10)*10, hi = Math.ceil(x*1.15/10)*10; return a<0 ? [-hi, -lo] : [lo, hi]; }
+function rulesOfUnit(u){
+  const fx = FIXED.concat((RULES.fixed||[]).filter(f=>f.on===false)).filter(f=>u.ids.includes(f.acct));
+  const bi = BUILTIN.filter(b=>(b.id==="rebate" && u.cur==="TWD" && u.ids.some(id=>REBATE.has(id))) || (b.id==="tdint" && u.accts.some(a=>a.type==="td")) || (b.id==="semi" && u.cur==="TWD"));
+  return {fx, bi};
+}
+function ruleRow(f, isB){
+  const st = ruleStats[f.id] || {n:0, last:""}, on = isB ? bOn(f.id) : f.on!==false;
+  const d = isB ? f.desc : `每月 ${f.day} 號前後・${rng(f.min,f.max)}${f.min<0?" 扣款":" 入帳"}`;
+  return `<div class="rcit${on?"":" rcoff"}"><span class="rcdot ${on?"rc-ok":"rc-wait"}">${on?"✓":"–"}</span><div>${esc(f.label)}${isB?"<small>（內建）</small>":""}<div class="rcd">${esc(d)}・30 天內用過 ${st.n} 次${st.last?"・最後 "+md(st.last):""}</div></div>`
+    + `<span class="rcbtns rcmini"><button data-ru="${esc(f.id)}" data-b="${isB?1:0}" data-a="${on?"off":"on"}">${on?"停用":"啟用"}</button>${isB?"":`<button data-ru="${esc(f.id)}" data-b="0" data-a="del">刪除</button>`}</span></div>`;
+}
+function logRows(list){
+  return list.slice(0, 10).map(l=>`<div class="rcit"><span class="rcdot ${l.undone?"rc-wait":"rc-ok"}">${l.undone?"↺":"•"}</span><div>${esc(l.desc)}<div class="rcd">${esc((l.at||"").slice(5,16).replace("T"," "))}${l.undone?"・已復原":""}</div></div>`
+    + (l.undone ? "<span></span>" : `<span class="rcbtns rcmini"><button data-undo="${esc(l.id)}">復原</button></span>`) + `</div>`).join("");
+}
+function weekSummary(){
+  const td = today(), w = addD(td, -7), R = result(); let auto = 0;
+  Object.values(R).forEach(x=>x.segs.forEach(g=>{ if (g.to > w) auto += g.items.length + (g.rule && g.rule!=="四捨五入" ? 1 : 0); }));
+  const inW = l => (l.at||"").slice(0,10) > w && !l.undone;
+  const ans = rcLog.filter(l=>inW(l) && l.action==="answer").length, nr = rcLog.filter(l=>inW(l) && l.action==="rule-add").length,
+        ch = rcLog.filter(l=>inW(l) && /^rule-(off|on|del)$/.test(l.action)).length, ov = rcLog.filter(l=>inW(l) && l.action==="override").length;
+  return {auto, ans, nr, ch, ov, text:`近 7 天：自動對上 ${auto} 筆・你回答 ${ans} 筆・新規則 ${nr} 條${ch?`・改規則 ${ch} 次`:""}・推翻 ${ov} 次`};
+}
+function sheet(){
   let ov = document.getElementById("rcSheet"); if (ov) ov.remove();
   ov = document.createElement("div"); ov.id = "rcSheet"; ov.className = "rcov";
   const box = document.createElement("div"); box.className = "rcbox"; ov.appendChild(box);
-  ov.addEventListener("click", e=>{ if (e.target===ov) close(); });
   const close = ()=>{ ov.remove(); document.body.classList.remove("rcopen"); };
+  ov.addEventListener("click", e=>{ if (e.target===ov) close(); });
+  document.body.classList.add("rcopen"); document.body.appendChild(ov);
+  return {box, close};
+}
+function wireCommon(box, close, reopen){
+  box.querySelector(".rcx")?.addEventListener("click", close);
+  box.querySelectorAll("button[data-ru]").forEach(btn=>btn.addEventListener("click", ()=>ruleAction(btn.dataset.ru, btn.dataset.b==="1", btn.dataset.a).then(reopen)));
+  box.querySelectorAll("button[data-undo]").forEach(btn=>btn.addEventListener("click", ()=>undo(btn.dataset.undo).then(reopen)));
+  box.querySelectorAll("button[data-cal]").forEach(btn=>btn.addEventListener("click", ()=>openCalib()));
+}
+function openDetail(uid){
+  const x = result()[uid]; if (!x) return;
+  const u = x.u, dp = u.dp, S = x.S, td = today(), showFrom = addD(td, -SHOW);
+  if (S.length < 2) return;
+  const i0 = Math.max(0, S.findIndex(s=>s.date >= showFrom) - 1), s0 = S[i0], s1 = S[S.length-1];
+  const {box, close} = sheet(), reopen = ()=>{ if (typeof renderAcctPage==="function") renderAcctPage(); openDetail(uid); };
   const real = Math.round((s1.amt - s0.amt)*100)/100;
   const segs = x.segs.filter(g=>g.to > s0.date);
   const known = segs.reduce((s,g)=>s + g.items.reduce((t,f)=>t+f.amt,0) + (g.rule && g.rule!=="四捨五入" ? g.rem : 0), 0);
@@ -193,64 +263,149 @@ function openDetail(uid){
   h.push(`<div class="rceq"><span>實際餘額變動</span><span class="num ${real>=0?"rcup":"rcdn"}">${sgn(real,dp)}</span>`
     + `<span>系統查得到的進出</span><span class="num">${sgn(Math.round((known+okA)*100)/100,dp)}</span>`
     + `<span class="rctot">對不上</span><span class="num rctot">${sgn(Math.round((real-known-okA)*100)/100,dp)}</span></div>`);
-  const open = x.open.filter(q=>q.seen > addD(s0.date,-WINDOW));
+  const open = x.open;
   if (open.length || x.missing.length){
     h.push(`<div class="rclbl">待確認</div>`);
     open.forEach((q,i)=>{
-      h.push(`<div class="rcask"><p><b>${md(q.seen)} 前後${q.amt>0?"多了":"少了"} ${sgn(q.amt,dp)}</b>，帳上找不到來源。${q.hint?`<br><small>${esc(q.hint)}</small>`:""}${snoozed(q)?"<br><small>已說晚點再說</small>":""}</p><div class="rcbtns">`
-        + (q.amt>0 && u.owner!=="tony" ? `<button data-q="${i}" data-l="本金投入">Tony 轉入（算本金）</button>` : "")
-        + (q.amt<0 && u.owner==="tony" ? `<button data-q="${i}" data-l="轉給小C／小金庫">轉給小C／小金庫</button>` : "")
-        + (q.amt>0 ? `<button data-q="${i}" data-l="股息">股息（記一筆）</button><button data-q="${i}" data-l="利息">利息</button><button data-q="${i}" data-l="折讓">折讓</button><button data-q="${i}" data-l="轉帳進來">轉帳進來</button><button data-q="${i}" data-l="其他收入">其他收入</button>`
-                   : `<button data-q="${i}" data-l="信用卡費">信用卡費</button><button data-q="${i}" data-l="房貸">房貸</button><button data-q="${i}" data-l="轉帳出去">轉帳出去</button><button data-q="${i}" data-l="其他支出">其他支出</button>`)
-        + `<button data-q="${i}" data-l="餘額記錯">餘額記錯</button><button data-q="${i}" data-l="晚點再說" class="rcpri">晚點再說</button></div></div>`);
+      const g = guess(u, q);
+      h.push(`<div class="rcask" data-qi="${i}"><p><b>${md(q.seen)} 前後${q.amt>0?"多了":"少了"} ${sgn(q.amt,dp)}</b>，帳上找不到來源。${q.hint?`<br><small>${esc(q.hint)}</small>`:""}${snoozed(q)?"<br><small>已說晚點再說</small>":""}</p>`
+        + `<p class="rcguess">我猜是：<b>${esc(g)}</b></p><div class="rcbtns"><button class="rcpri" data-q="${i}" data-l="${esc(g)}">對</button><button data-more="${i}">不對，是…</button><button data-q="${i}" data-l="晚點再說">晚點再說</button></div>`
+        + `<div class="rcbtns rcmore" hidden>${choices(u,q).filter(c=>c!==g).map(c=>`<button data-q="${i}" data-l="${esc(c)}">${c==="股息"?"股息（記一筆）":esc(c)}</button>`).join("")}</div></div>`);
     });
     x.missing.forEach(f=>{
       h.push(`<div class="rcask"><p><b>${esc(f.label)} ${sgn(f.amt,dp)}</b><br><small>交易頁 ${md(f.date)} 有記，但到 ${md(f.hi)} 銀行都沒看到這筆。日期或金額是不是記錯？</small></p>`
-        + (f.t ? `<div class="rcbtns"><button data-t="${esc(f.t.id)}">打開這筆交易</button></div>` : "") + `</div>`);
+        + `<div class="rcbtns">${f.t ? `<button data-t="${esc(f.t.id)}">打開這筆交易</button>` : ""}<button data-ovf="${esc(f.id)}">不是這個帳戶，別再配</button></div></div>`);
     });
   }
   if (x.waits.length){
     h.push(`<div class="rclbl">等入帳（${ASK_BIZ} 個營業日內，先不問）</div>`);
     x.waits.forEach(q=>h.push(`<div class="rcit"><span class="rcdot rc-wait">⏳</span><div>${md(q.seen)} ${q.amt>0?"多了":"少了"}<div class="rcd">可能是交割或入帳時間差，過兩天自己會對上</div></div><span class="num">${sgn(q.amt,dp)}</span></div>`));
   }
-  const okL = [];
+  // 已對上：每一筆都能按「判斷錯了」推翻（Tony 12/11）
+  const okL = [], wrong = attrs => `<button class="rcwrong" ${attrs}>判斷錯了</button>`;
   segs.slice().reverse().forEach(g=>{
-    g.items.forEach(f=>okL.push(`<div class="rcit"><span class="rcdot rc-ok">✓</span><div>${esc(f.label)}<div class="rcd">${md(f.date)}${f.t?(f.t.type==="div"?" 發放":" 成交"):" 記帳"}・${md(g.from)}→${md(g.to)} 這段扣入帳</div></div><span class="num ${f.amt>=0?"rcup":"rcdn"}">${sgn(f.amt,dp)}</span></div>`));
-    if (g.rule && g.rule!=="四捨五入") okL.push(`<div class="rcit"><span class="rcdot rc-ok">✓</span><div>${esc(g.rule)}<div class="rcd">${md(g.from)}→${md(g.to)}・依規則自動判斷</div></div><span class="num ${g.rem>=0?"rcup":"rcdn"}">${sgn(g.rem,dp)}</span></div>`);
+    g.items.forEach(f=>okL.push(`<div class="rcit"><span class="rcdot rc-ok">✓</span><div>${esc(f.label)}<div class="rcd">${md(f.date)}${f.t?(f.t.type==="div"?" 發放":" 成交"):" 記帳"}・${md(g.from)}→${md(g.to)} 這段扣入帳</div>${wrong(`data-ovf="${esc(f.id)}" data-desc="${esc(f.label)}"`)}</div><span class="num ${f.amt>=0?"rcup":"rcdn"}">${sgn(f.amt,dp)}</span></div>`));
+    if (g.rule && g.rule!=="四捨五入") okL.push(`<div class="rcit"><span class="rcdot rc-ok">✓</span><div>${esc(g.rule)}<div class="rcd">${md(g.from)}→${md(g.to)}・依規則自動判斷</div>${g.rid?wrong(`data-ovs="${g.rdate||g.to}" data-rid="${esc(g.rid)}" data-desc="${esc(g.rule)}"`):""}</div><span class="num ${g.rem>=0?"rcup":"rcdn"}">${sgn(g.rem,dp)}</span></div>`);
   });
   x.okAsks.filter(q=>q.seen > s0.date).forEach(q=>okL.push(`<div class="rcit"><span class="rcdot rc-ok">✓</span><div>${esc(q.pair || q.answer.label)}<div class="rcd">${md(q.seen)}・${q.pair?"自己帳戶互轉":"Tony 回答"}</div></div><span class="num">${sgn(q.amt,dp)}</span></div>`));
   if (okL.length) h.push(`<div class="rclbl">已對上</div>` + okL.join(""));
   else if (!open.length && !x.missing.length && !x.waits.length) h.push(`<div class="rcd" style="padding:10px 0">這段期間沒有進出。</div>`);
-  h.push(`<div class="rcfoot">對帳只提醒，不會自己改任何帳。記一筆股息要你在交易頁按存才會寫入。</div>`);
+  // 這個帳戶的規則＋校準紀錄
+  const {fx, bi} = rulesOfUnit(u);
+  if (fx.length || bi.length) h.push(`<div class="rclbl">這個帳戶的規則</div>` + fx.map(f=>ruleRow(f,false)).join("") + bi.map(b=>ruleRow(b,true)).join(""));
+  const lg = rcLog.filter(l=>l.unit===u.id);
+  if (lg.length) h.push(`<div class="rclbl">校準紀錄</div>` + logRows(lg));
+  h.push(`<div class="rcbtns" style="margin-top:12px"><button data-cal="1">全部規則與校準摘要 ›</button></div>`);
+  h.push(`<div class="rcfoot">對帳只提醒，不會自己改任何帳。每次回答、改規則、推翻都有紀錄，可以按「復原」退回。</div>`);
   box.innerHTML = h.join("");
-  box.querySelector(".rcx").addEventListener("click", close);
+  wireCommon(box, close, reopen);
+  box.querySelectorAll("button[data-more]").forEach(btn=>btn.addEventListener("click", ()=>{ const m = btn.closest(".rcask").querySelector(".rcmore"); m.hidden = !m.hidden; }));
   box.querySelectorAll("button[data-q]").forEach(btn=>btn.addEventListener("click", async ()=>{
-    const q = open[+btn.dataset.q], l = btn.dataset.l;
+    const card = btn.closest(".rcask"), q = open[+btn.dataset.q], l = btn.dataset.l;
     if (l==="股息"){ close(); openDiv(u, q); return; }
-    await saveAnswer(u, q, l); close(); if (typeof renderAcctPage==="function") renderAcctPage();
+    await saveAnswer(u, q, l);
+    if (NO_RULE.has(l)){ reopen(); return; }
+    // 回答後多問一句：要不要記成規則
+    const [lo, hi] = rangeOf(q.amt), day = +q.seen.slice(8);
+    card.innerHTML = `<p>記下了：「${esc(l)}」。<br><b>以後同樣情況都這樣判斷嗎？</b><br><small>${esc(u.name)}・每月 ${day} 號前後・${rng(lo,hi)}${q.amt<0?" 扣款":" 入帳"}</small></p>`
+      + `<div class="rcbtns"><button class="rcpri" data-yes="1">要，記成規則</button><button data-no="1">只這次</button></div>`;
+    card.querySelector("[data-yes]").addEventListener("click", async ()=>{
+      const r = {id:rid(), acct:u.ids[0], day, min:lo, max:hi, label:l, on:true, src:"Tony 回答", createdAt:nowIso()};
+      await setRules({...RULES, fixed:(RULES.fixed||[]).concat([r])}, "rule-add", `新規則：${u.name} 每月 ${day} 號前後 ${rng(lo,hi)} → ${l}`, u.id);
+      reopen();
+    });
+    card.querySelector("[data-no]").addEventListener("click", reopen);
   }));
+  box.querySelectorAll("button[data-ovf]").forEach(btn=>btn.addEventListener("click", async ()=>{ await override(u, {flow:btn.dataset.ovf}, `推翻：${u.name} 的「${btn.dataset.desc||"這筆"}」不是這個帳戶的進出`); reopen(); }));
+  box.querySelectorAll("button[data-ovs]").forEach(btn=>btn.addEventListener("click", async ()=>{ await override(u, {seg:btn.dataset.ovs, rid:btn.dataset.rid}, `推翻：${u.name} ${md(btn.dataset.ovs)} 那段不是「${btn.dataset.desc}」`); reopen(); }));
   box.querySelectorAll("button[data-t]").forEach(btn=>btn.addEventListener("click", ()=>{ const t = allTrades.find(z=>z.id===btn.dataset.t); if (!t) return; close(); bAcct = acctOf(t); goTrade(t.symbol); }));
-  document.body.classList.add("rcopen"); document.body.appendChild(ov);
+}
+// 全部規則＋校準摘要＋全部紀錄
+function openCalib(){
+  const {box, close} = sheet(), reopen = ()=>{ if (typeof renderAcctPage==="function") renderAcctPage(); openCalib(); };
+  const ws = weekSummary(), us = units(), h = [];
+  h.push(`<div class="rchd"><b>對帳校準</b><button type="button" class="rcx" aria-label="關閉">✕</button></div>`);
+  h.push(`<div class="rcsub">${esc(ws.text)}</div>`);
+  const all = (RULES.fixed||[]);
+  h.push(`<div class="rclbl">你的規則（${all.length}）</div>` + (all.length ? all.map(f=>{ const uu = us.find(u=>u.ids.includes(f.acct)); return ruleRow({...f, label:(uu?uu.name+"・":"")+f.label}, false); }).join("") : `<div class="rcd">還沒有。</div>`));
+  h.push(`<div class="rclbl">內建規則</div>` + BUILTIN.map(b=>ruleRow(b,true)).join(""));
+  h.push(`<div class="rclbl">校準紀錄</div>` + (rcLog.length ? logRows(rcLog) : `<div class="rcd">還沒有。</div>`));
+  h.push(`<div class="rcfoot">規則存在試算表，不放公開程式。新規則一定要你按「要」才會生效。</div>`);
+  box.innerHTML = h.join("");
+  wireCommon(box, close, reopen);
 }
 function openDiv(u, q){
   const sec = Object.keys(SETTLE).find(k=>u.ids.includes(SETTLE[k])); if (!sec) return;
   bAcct = sec; goTrade("");
   setTimeout(()=>{ setType("div"); $("f-date").value = q.seen; $("f-amt").value = String(q.amt); try{ $("f-sym").focus(); }catch(e){} }, 50);
 }
+// ---------- 寫入（只寫 db recon 與 db_settings reconRules）＋紀錄＋復原 ----------
+async function log(rec){ if (!rcDb) return; const id = "log-" + Date.now().toString(36) + Math.random().toString(36).slice(2,5);
+  const d = {kind:"log", at:nowIso(), updatedAt:nowIso(), ...rec}; rcLog.unshift({id, ...d}); try { await rcDb.collection("recon").doc(id).set(d); } catch(e){} }
 async function saveAnswer(u, q, label){
   if (!rcDb) return;
-  const id = key(u, q.seen, q.amt).replace(/[|]/g,"_"), rec = {unit:u.id, seen:q.seen, amt:q.amt, label, at:new Date().toISOString(), updatedAt:new Date().toISOString()};
+  const id = key(u, q.seen, q.amt).replace(/[|]/g,"_"), rec = {unit:u.id, seen:q.seen, amt:q.amt, label, at:nowIso(), updatedAt:nowIso()};
   if (label==="晚點再說") rec.until = addD(today(), 3);
+  rcAns = rcAns.filter(a=>a.id!==id).concat([{id, ...rec}]);
   try { await rcDb.collection("recon").doc(id).set(rec); } catch(e){}
+  if (label!=="晚點再說") await log({action:"answer", unit:u.id, doc:id, desc:`回答：${u.name} ${md(q.seen)} ${sgn(q.amt,u.dp)} 是「${label}」`});
 }
+async function override(u, what, desc){
+  if (!rcDb) return;
+  const id = "ov-" + Date.now().toString(36), rec = {kind:"override", unit:u.id, ...what, at:nowIso(), updatedAt:nowIso()};
+  rcOv.push({id, ...rec});
+  try { await rcDb.collection("recon").doc(id).set(rec); } catch(e){}
+  await log({action:"override", unit:u.id, doc:id, desc});
+}
+async function setRules(next, action, desc, unit){
+  if (!rcDb) return;
+  const prev = JSON.stringify({fixed:RULES.fixed||[], off:RULES.off||[]});
+  next = {...RULES, ...next, fixed:(next.fixed||[]).map((f,i)=>({...f, id:f.id||("f"+i)})), updatedAt:nowIso()};
+  RULES = next; FIXED = next.fixed.filter(f=>f.on!==false);
+  try { await rcDb.collection("settings").doc("reconRules").set(next); } catch(e){}
+  await log({action, unit:unit||"", desc, prev, next:JSON.stringify({fixed:next.fixed, off:next.off||[]})});
+}
+async function ruleAction(id, isB, a){
+  if (isB){ const b = BUILTIN.find(x=>x.id===id); const off = new Set(RULES.off||[]); a==="off" ? off.add(id) : off.delete(id);
+    return setRules({...RULES, off:[...off]}, "rule-"+a, `${a==="off"?"停用":"啟用"}內建規則：${b?b.label:id}`); }
+  const f = (RULES.fixed||[]).find(x=>x.id===id); if (!f) return;
+  const uu = units().find(u=>u.ids.includes(f.acct)), nm = (uu?uu.name+" ":"") + f.label;
+  if (a==="del"){ if (!confirmSoft(`刪除「${nm}」？（之後可在紀錄按復原）`)) return; return setRules({...RULES, fixed:RULES.fixed.filter(x=>x.id!==id)}, "rule-del", `刪除規則：${nm}`, uu&&uu.id); }
+  return setRules({...RULES, fixed:RULES.fixed.map(x=>x.id===id?{...x, on:a==="on"}:x)}, "rule-"+a, `${a==="off"?"停用":"啟用"}規則：${nm}`, uu&&uu.id);
+}
+function confirmSoft(){ return true; }   // 不用系統對話框（會卡住 iPhone PWA）；刪錯可在紀錄按「復原」
+async function undo(logId){
+  const l = rcLog.find(x=>x.id===logId); if (!l || l.undone || !rcDb) return;
+  if (l.prev!=null){
+    const cur = JSON.stringify({fixed:RULES.fixed||[], off:RULES.off||[]});
+    if (cur !== l.next){ alertSoft("這條之後又改過規則，請先復原比較新的那一筆。"); return; }
+    const p = JSON.parse(l.prev); RULES = {...RULES, ...p, updatedAt:nowIso()}; FIXED = (RULES.fixed||[]).filter(f=>f.on!==false);
+    try { await rcDb.collection("settings").doc("reconRules").set(RULES); } catch(e){}
+  } else if (l.doc){
+    rcAns = rcAns.filter(a=>a.id!==l.doc); rcOv = rcOv.filter(o=>o.id!==l.doc);
+    try { await rcDb.collection("recon").doc(l.doc).delete(); } catch(e){}
+  }
+  l.undone = true; try { await rcDb.collection("recon").doc(l.id).update({undone:true, updatedAt:nowIso()}); } catch(e){}
+  await log({action:"undo", unit:l.unit||"", desc:`復原：${l.desc}`});
+  const u = rcLog.find(x=>x.action==="undo" && x.desc===`復原：${l.desc}`); if (u) u.undone = true;   // 「復原」本身不再提供復原
+}
+function alertSoft(t){ const b = document.querySelector("#rcSheet .rcbox"); if (!b) return; const m = document.createElement("div"); m.className = "rcask"; m.textContent = t; b.prepend(m); }
 const esc = s => String(s??"").replace(/[&<>"]/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+// 週一在銀行頁頂端顯示一行上週校準摘要（平常不佔高度）
+window.reconWeekly = function(){
+  if (!rcReady || !rcRulesReady || dow(today())!==1) return null;
+  const b = document.createElement("button"); b.type = "button"; b.className = "rcweek"; b.textContent = weekSummary().text + "  ›";
+  b.addEventListener("click", openCalib); return b;
+};
 
 // ---------- 資料 ----------
-const rer = ()=>{ if (typeof page!=="undefined" && page==="acct" && !document.activeElement?.closest?.("#acctList") && typeof renderAcctPage==="function") renderAcctPage(); };
+const rer = ()=>{ if (typeof page!=="undefined" && page==="acct" && !document.activeElement?.closest?.("#acctList") && !document.getElementById("rcSheet") && typeof renderAcctPage==="function") renderAcctPage(); };
 window.claude?.use?.("db")?.then?.(d=>{ if (!d) return; rcDb = d;
   d.collection("entries").onSnapshot(s=>{ rcEntries = s.docs.map(x=>({id:x.id, ...x.data()})).filter(x=>x.date && typeof x.amount==="number"); rcReady = true; rer(); }, ()=>{});
-  d.collection("settings").doc("reconRules").onSnapshot?.(x=>{ const o = x?.data?.() || null; FIXED = Array.isArray(o?.fixed) ? o.fixed : []; rcRulesReady = !!o; rer(); }, ()=>{});
-  d.collection("recon").onSnapshot(s=>{ rcAns = s.docs.map(x=>({id:x.id, ...x.data()})).filter(x=>x.unit); rer(); }, ()=>{});
+  d.collection("settings").doc("reconRules").onSnapshot?.(x=>{ const o = x?.data?.() || null; RULES = o ? {...o, fixed:(o.fixed||[]).map((f,i)=>({...f, id:f.id||("f"+i)})), off:o.off||[]} : {fixed:[], off:[]};
+    FIXED = RULES.fixed.filter(f=>f.on!==false); rcRulesReady = !!o; rer(); }, ()=>{});
+  d.collection("recon").onSnapshot(s=>{ const all = s.docs.map(x=>({id:x.id, ...x.data()}));
+    rcAns = all.filter(x=>x.unit && !x.kind); rcOv = all.filter(x=>x.kind==="override"); rcLog = all.filter(x=>x.kind==="log").sort((a,b)=>(b.at||"").localeCompare(a.at||"")); rer(); }, ()=>{});
 });
 window.reconResult = result;   // 測試／除錯用
 })();
