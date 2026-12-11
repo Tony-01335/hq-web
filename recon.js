@@ -8,8 +8,9 @@
 // 證券戶 → 交割銀行帳戶（推定，Tony 確認後可改）
 const SETTLE = {"fubon-sec":"fubon-cash","cathay-us":"cathay-usd","ctbc-pocket":"ctbc-cash","c-sec":"c-cash","vault-sec":"vault-cash"};
 const REBATE = new Set(["fubon-cash","vault-cash","c-cash","ctbc-cash"]);   // 月初手續費折讓會入的帳戶
-// 固定扣款（Tony 回答後加）：帳戶、每月幾號前後、金額範圍（負數＝扣款）
-let FIXED = [], rcRulesReady = false;   // 規則在試算表 db_settings reconRules
+// 固定扣款／固定轉入規則（12/11 隱私：不寫在公開程式裡，放試算表 db_settings 的 reconRules，格式 {fixed:[{acct, day, min, max, label}]}；
+// day＝每月幾號前後（前 2 天到後 5 天，跨月也算），min/max＝金額範圍（負數＝扣款）。讀不到 reconRules 就不顯示對帳。
+let FIXED = [], rcRulesReady = false;
 const WINDOW = 30, SHOW = 14, ASK_BIZ = 2;   // 算 30 天、明細顯示 14 天、等 2 個營業日才問
 let rcEntries = [], rcAns = [], rcDb = null, rcReady = false;   // 記帳讀到前不顯示，避免薪資等先閃「?」
 
@@ -150,7 +151,7 @@ const snoozed = q => q.answer && q.answer.label==="晚點再說" && (q.answer.un
 
 // ---------- 銀行頁：圓點 ----------
 window.reconDot = function(a){
-  if (!rcReady) return null;
+  if (!rcReady || !rcRulesReady) return null;
   const x = unitOfAcct(a.id); if (!x || !x.status || x.u.ids[0]!==a.id) return null;   // 一個單位只在第一個帳戶列放一顆
   const el = document.createElement("span"); el.className = "rcdot rc-"+x.status; el.setAttribute("role","button");
   el.textContent = x.status==="ok" ? "✓" : x.status==="wait" ? "⏳" : "?";
@@ -161,7 +162,7 @@ window.reconDot = function(a){
   return el;
 };
 window.reconBanner = function(){
-  if (!rcReady) return null;
+  if (!rcReady || !rcRulesReady) return null;
   const R = result(); let ask = 0, wait = 0;
   Object.values(R).forEach(x=>{ ask += x.open.filter(q=>!snoozed(q)).length + x.missing.length; wait += x.waits.length; });
   if (!ask) return null;
@@ -248,6 +249,7 @@ const esc = s => String(s??"").replace(/[&<>"]/g, c=>({"&":"&amp;","<":"&lt;",">
 const rer = ()=>{ if (typeof page!=="undefined" && page==="acct" && !document.activeElement?.closest?.("#acctList") && typeof renderAcctPage==="function") renderAcctPage(); };
 window.claude?.use?.("db")?.then?.(d=>{ if (!d) return; rcDb = d;
   d.collection("entries").onSnapshot(s=>{ rcEntries = s.docs.map(x=>({id:x.id, ...x.data()})).filter(x=>x.date && typeof x.amount==="number"); rcReady = true; rer(); }, ()=>{});
+  d.collection("settings").doc("reconRules").onSnapshot?.(x=>{ const o = x?.data?.() || null; FIXED = Array.isArray(o?.fixed) ? o.fixed : []; rcRulesReady = !!o; rer(); }, ()=>{});
   d.collection("recon").onSnapshot(s=>{ rcAns = s.docs.map(x=>({id:x.id, ...x.data()})).filter(x=>x.unit); rer(); }, ()=>{});
 });
 window.reconResult = result;   // 測試／除錯用
