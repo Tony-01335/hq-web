@@ -5169,7 +5169,7 @@ function homeToday(o){
       sub = [[perTx, shN>0 && (ev.ex>t ? "持 " : "參與 ")+fmt(shN, shN%1 ? 5 : 0)+" 股"].filter(Boolean).join("・"), actual ? "實入 "+actual : (estC || (ev.est && "估 "+ev.est))].filter(Boolean).join("\n");   // 兩行：每股・股數／估或實入（Tony 12/10：一行太長被截掉）
     }
     // 12/11 稽核：分割後股數也由程式算（目前持股 × 倍數；倍數是暫估的照寫暫估）
-    if (ev.kind==="split" && !ev.vote){ const sp = String(ev.per||"").match(/(\d+)\s*拆\s*(\d+)/);
+    if (ev.kind==="split"){ const sp = String(ev.per||"").match(/(\d+)\s*拆\s*(\d+)/);
       const accts = ev.acct ? [ev.acct] : allTrades.filter(x=>x.symbol===ev.sym && acctById(acctOf(x))?.owner===o).map(x=>acctOf(x));
       const sh0 = Math.round((holdings(allTrades.filter(x=>x.symbol===ev.sym && accts.includes(acctOf(x)) && x.date<=t))[ev.sym]?.shares||0)*1e5)/1e5;
       if (sp && sh0>0) sub = [perTx, (/暫估/.test(ev.per) ? "暫估" : "")+"分割後約 "+fmt(sh0*sp[2]/sp[1], 0)+" 股"].filter(Boolean).join("・"); }
