@@ -5972,4 +5972,23 @@ if (page==="home") homeSoon();
   }, true);
 })();
 </script>
+
+<script>
+// 12/11 開啟耗時記錄（APP架構串請求，Tony 同意診斷）：每次開啟存一筆數字（不含個資），留最近 20 筆，寫進 db_settings 的 bootlog。冷啟動或從背景回來都記。
+(function(){
+  const rec = {t:new Date().toISOString(), cold:true, vis:document.visibilityState};
+  let fcp = null, hm = null;
+  try{ const n = performance.getEntriesByType("navigation")[0]; if (n){ rec.respEnd = Math.round(n.responseEnd); rec.dcl = Math.round(n.domContentLoadedEventEnd); rec.load = Math.round(n.loadEventEnd||0); rec.transfer = n.transferSize; rec.navType = n.type; } }catch(e){}
+  try{ new PerformanceObserver(l=>l.getEntries().forEach(x=>{ if (x.name==="first-contentful-paint") fcp = Math.round(x.startTime); })).observe({type:"paint", buffered:true}); }catch(e){}
+  try{ const f = ()=>{ if (hm!=null) return; const b = document.querySelector("#pg-home .hm-big"); if (b && /\d/.test(b.textContent||"")) hm = Math.round(performance.now()); };
+    new MutationObserver(f).observe(document.documentElement, {childList:true, subtree:true, characterData:true}); }catch(e){}
+  window.addEventListener("pageshow", e=>{ if (e.persisted) rec.cold = false; });
+  setTimeout(async()=>{ try{
+    rec.fcp = fcp; rec.homeNum = hm; rec.cacheChars = (localStorage.getItem("hq-cache")||"").length; rec.page = window.page||"";
+    let l = []; try{ l = JSON.parse(localStorage.getItem("hq-boot")||"[]"); }catch(e){}
+    l.push(rec); l = l.slice(-20); try{ localStorage.setItem("hq-boot", JSON.stringify(l)); }catch(e){}
+    const d = await window.claude?.use?.("db"); if (d) await d.collection("settings").doc("bootlog").set({events:l, updatedAt:new Date().toISOString(), ua:navigator.userAgent.slice(0,90)});
+  }catch(e){} }, 9000);
+})();
+</script>
 </body></html>
