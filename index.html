@@ -4472,40 +4472,72 @@ $("liveBtn").addEventListener("click", ()=>fetchLive(true));
 // ================= 記帳 (ported from Tony 記帳本; ids prefixed x-) =================
 (()=>{
 
+/* 記帳分類（Tony 2026-12-11 定案）：分類＝花在什麼，對象＝花在誰。改這裡要同步賈維斯 程式碼.js 的 PA_EX_CATS／PA_EX_KW。 */
 const CATS = {
-  expense:["餐飲","汽車交通","必需品","非必需品","贈與","咖啡菸酒","數位訂閱","稅務保險","娛樂應酬","彩券"],
-  income:["薪資","獎金","業外收入","彩券發票","其他收入"]
+  expense:["餐飲","交通","居家","購物","教育","醫療保稅","娛樂","旅遊","零用紅包","孝親費"],
+  income:["薪資","獎金","合夥投資","彩券發票","其他收入"]
 };
-const CAT_ICON = {汽車交通:"🚗",彩券:"🎟️",必需品:"🧻",非必需品:"🛍️",贈與:"🎁",咖啡菸酒:"☕",稅務保險:"🧾",醫療保險:"💊",餐飲:"🍜",交通:"🚗",日用:"🧻",購物:"🛍️",家用:"👨‍👩‍👧",菸酒:"🚬",數位訂閱:"🤖",醫療:"💊",娛樂應酬:"🥂",娛樂:"🎬",居家:"💡",教育:"📚",保險:"🛡️",人情:"🧧",投資:"📈",其他:"📦",
-  薪資:"💼",獎金:"🎁",業外收入:"💵",彩券發票:"🎟️",投資收益:"📈",利息:"🏦",退稅:"🧾",其他收入:"💰"};
-const CAT_COLOR = {汽車交通:"#3d7fd6",彩券:"#9b59b6",必需品:"#8c9a3a",非必需品:"#c4569a",贈與:"#d4a12a",咖啡菸酒:"#8a6d5a",稅務保險:"#d9534f",醫療保險:"#d9534f",餐飲:"#e07a3f",交通:"#3d7fd6",日用:"#8c9a3a",購物:"#c4569a",家用:"#d4a12a",菸酒:"#8a6d5a",數位訂閱:"#6a5acd",醫療:"#d9534f",娛樂應酬:"#2fa4a9",娛樂:"#2fa4a9",居家:"#5c7fa3",教育:"#b0703a",保險:"#4f8a6a",人情:"#c0392b",投資:"#1f8a6a",其他:"#8a929c",
-  薪資:"#1f8a5a",獎金:"#3aa06a",業外收入:"#2a9d8f",彩券發票:"#9b59b6",投資收益:"#2a9d8f",利息:"#5aa66e",退稅:"#7fb069",其他收入:"#4c9f70"};
+// 每類一句說明（AI 解析用，也是分類的唯一定義）
+const CAT_DESC = {
+  餐飲:"吃飯、外送、咖啡飲料", 交通:"油錢、保養、停車、過路費、大眾運輸、計程車、罰單", 居家:"房貸、水電瓦斯、管理費、電信網路、日用品、家具修理",
+  購物:"衣服、3C、數位訂閱、App、遊戲", 教育:"學費、書、課程、小孩外地念書的房租", 醫療保稅:"看病、藥、保費、各種稅",
+  娛樂:"菸酒、應酬、KTV、電影、彩券", 旅遊:"旅途中所有花費：機票、住宿、門票、當地吃喝交通", 零用紅包:"直接給老婆、小孩、朋友錢、不知用途、給人投資",
+  孝親費:"給父母的所有錢：生活費、日用、外勞費用、紅包（花在父母身上一律算這類）",
+  薪資:"薪水", 獎金:"獎金、年終、分紅", 合夥投資:"跟朋友合夥投資分到的錢（備註寫哪一筆）", 彩券發票:"中獎、發票", 其他收入:"退稅、理賠、收紅包、雜項"
+};
+const CAT_ICON = {餐飲:"🍜",交通:"🚗",居家:"🏠",購物:"🛍️",教育:"📚",醫療保稅:"🧾",娛樂:"🥂",旅遊:"✈️",零用紅包:"🧧",孝親費:"👪",
+  薪資:"💼",獎金:"🎁",合夥投資:"🤝",彩券發票:"🎟️",其他收入:"💰"};
+const CAT_COLOR = {};
 const WHO_COLOR = {自己:"#3d7fd6",老婆:"#c4569a",父母:"#d4a12a",小孩:"#2fa4a9",朋友:"#e07a3f"};
-/* 墨印外觀：分類圖示用單字印章、顏色用沉穩色（舊分類名也對照，舊資料照樣顯示） */
-(()=>{const GL={餐飲:"食",汽車交通:"車",必需品:"需",非必需品:"購",贈與:"贈",咖啡菸酒:"菸",數位訂閱:"訂",稅務保險:"稅",娛樂應酬:"樂",彩券:"彩",薪資:"薪",獎金:"獎",業外收入:"外",彩券發票:"彩",其他收入:"他",交通:"車",日用:"需",購物:"購",家用:"家",菸酒:"菸",醫療:"醫",醫療保險:"醫",娛樂:"樂",居家:"居",教育:"學",保險:"保",人情:"禮",投資:"投",其他:"他"};
-const PAL={餐飲:"#c18c5c",汽車交通:"#587086",必需品:"#879a78",非必需品:"#c9a4a1",贈與:"#b79a52",咖啡菸酒:"#8a6f5c",數位訂閱:"#8d7f9b",稅務保險:"#9c5f50",娛樂應酬:"#6f8f8c",彩券:"#a8a297",薪資:"#4f7a5c",獎金:"#879a78",業外收入:"#6f8f8c",彩券發票:"#a8a297",其他收入:"#b79a52",交通:"#587086",日用:"#879a78",購物:"#c9a4a1",家用:"#b79a52",菸酒:"#8a6f5c",醫療:"#9c5f50",醫療保險:"#9c5f50",娛樂:"#6f8f8c",居家:"#8d7f9b",教育:"#c18c5c",保險:"#4f7a5c",人情:"#9c5f50",投資:"#4f7a5c",其他:"#a8a297"};
+/* 墨印外觀：分類圖示用單字印章、顏色用沉穩色 */
+(()=>{const GL={餐飲:"食",交通:"車",居家:"居",購物:"購",教育:"學",醫療保稅:"醫",娛樂:"樂",旅遊:"旅",零用紅包:"紅",孝親費:"孝",
+  薪資:"薪",獎金:"獎",合夥投資:"合",彩券發票:"彩",其他收入:"他",其他:"他"};
+const PAL={餐飲:"#c18c5c",交通:"#587086",居家:"#879a78",購物:"#c9a4a1",教育:"#8d7f9b",醫療保稅:"#9c5f50",娛樂:"#6f8f8c",旅遊:"#d1b05c",零用紅包:"#a85d7a",孝親費:"#8a6f5c",
+  薪資:"#4f7a5c",獎金:"#879a78",合夥投資:"#6f8f8c",彩券發票:"#a8a297",其他收入:"#b79a52",其他:"#a8a297"};
 for(const k in GL){CAT_ICON[k]=GL[k]; CAT_COLOR[k]=PAL[k]}
 Object.assign(WHO_COLOR,{自己:"#587086",老婆:"#c9a4a1",父母:"#b79a52",小孩:"#6f8f8c",朋友:"#c18c5c"});})();
+/* 關鍵字：整句裡「最長」的那個關鍵字決定分類（手機費 勝過 手機、保養品 勝過 保養）；一樣長就照下面的順序。
+   對象是父母的支出一律算孝親費。 */
 const KEYWORDS = {
-  娛樂應酬:["應酬","請客","敬酒","酒店","酒","ktv","唱歌","電影","旅遊","住宿","飯店","門票"],
-  咖啡菸酒:["咖啡","拿鐵","美式","香煙","香菸","菸","煙"],
-  彩券發票:["中獎","發票","對獎"],
-  彩券:["彩券","彩票","樂透","大樂透","威力彩","今彩","刮刮樂","賓果","運彩"],
-  數位訂閱:["claude","gemini","chatgpt","openai","api","訂閱","netflix","spotify","youtube","icloud","cloud","雲端","app","遊戲","內購","儲值"],
-  贈與:["家用","生活費","孝親","零用錢","租屋","房租","外佣","紅包","禮金","白包","送禮","學費","補習","投資"],
-  餐飲:["早餐","午餐","晚餐","宵夜","便當","飯","麵","飲料","手搖","奶茶","餐","吃","火鍋","小吃","水果","點心","麥當勞","星巴克"],
-  稅務保險:["看醫生","診所","醫院","藥","牙醫","掛號","健檢","醫療","保險","保費","強制險","稅"],
-  汽車交通:["加油","油錢","油費","停車","高鐵","台鐵","火車","捷運","公車","計程車","uber","過路","etc","機票","客運","洗車","保養","輪胎","驗車","罰單","租車","車"],
-  非必需品:["包","網購","蝦皮","momo","3c","手機","電腦","買了","書","課程","上課"],
-  必需品:["眼鏡","窗簾","窗帘","地毯","寢具","床墊","衣服","鞋","衛生紙","洗衣","牙膏","日用","全聯","家樂福","好市多","costco","雜貨","超商","電費","水費","瓦斯","網路","管理費","房貸","修理","家具","電信","手機費"],
+  餐飲:["早餐","午餐","晚餐","宵夜","早午餐","下午茶","便當","飯","麵","飲料","手搖","奶茶","餐","吃","火鍋","小吃","水果","點心","麥當勞","星巴克","咖啡","拿鐵","美式","外送","ubereats","foodpanda"],
+  交通:["加油","油錢","油費","停車","高鐵","台鐵","火車","捷運","公車","計程車","uber","小黃","過路費","過路","etc","客運","洗車","保養","輪胎","驗車","罰單","租車","悠遊卡","車"],
+  居家:["房貸","水費","電費","瓦斯","管理費","網路費","電信","手機費","電話費","日用","日用品","衛生紙","洗衣精","牙膏","全聯","家樂福","好市多","costco","雜貨","超商","窗簾","窗帘","地毯","寢具","床墊","家具","修理","水電"],
+  購物:["衣服","褲子","鞋","包包","網購","蝦皮","momo","3c","手機","電腦","耳機","保養品","化妝品","claude","gemini","chatgpt","openai","api","訂閱","netflix","spotify","youtube","icloud","cloud","雲端","app","遊戲","內購","儲值","買了"],
+  教育:["學費","補習","補習班","書","課程","上課","教材","報名費","房租","租屋"],
+  醫療保稅:["看醫生","看病","診所","醫院","藥","藥局","牙醫","掛號","健檢","醫療","眼鏡","保險","保費","強制險","健保","稅"],
+  娛樂:["應酬","請客","敬酒","酒店","酒","啤酒","ktv","唱歌","電影","香煙","香菸","菸","煙","彩券","彩票","樂透","大樂透","威力彩","今彩","刮刮樂","賓果","運彩","按摩"],
+  旅遊:["旅遊","旅行","出國","機票","住宿","飯店","民宿","門票","簽證","行李","景點","度假","渡假"],
+  零用紅包:["家用","零用錢","零用金","生活費","紅包","包紅包","禮金","白包","送禮","給錢","投資","借錢","借給"],
+  孝親費:["孝親","孝親費","外勞","外傭","外佣","看護"],
   薪資:["薪水","薪資","月薪"],
-  獎金:["獎金","年終","分紅"],
-  業外收入:["投資","所得","股息","配息","進帳","獲利","利息","退稅","租金"]
+  獎金:["獎金","年終","分紅","績效"],
+  合夥投資:["合夥","投資","分到"],
+  彩券發票:["中獎","發票","對獎"],
+  其他收入:["退稅","理賠","紅包","收紅包","退款"]
 };
 const WHOS=["自己","老婆","父母","小孩","朋友"];
-const WHO_WORDS={父母:["爸","媽","父母","爸媽","老爸","老媽","父親","母親"],老婆:["老婆","太太","老闆娘","家用"],小孩:["小孩","女兒","孩子","小朋友"],朋友:["朋友","同事","同學"]};
+const WHO_WORDS={父母:["爸","媽","父母","爸媽","老爸","老媽","父親","母親","孝親","外勞","外傭","外佣","看護"],老婆:["老婆","太太","老闆娘","家用"],小孩:["小孩","女兒","孩子","小朋友"],朋友:["朋友","同事","同學"]};
 const whoOf=x=>x.who||"自己";
-const INCOME_WORDS=["中獎","發票中","薪水","薪資","獎金","年終","利息","退稅","收入","入帳","進帳","收到","分紅","所得","股息","配息"];
+// 收入判斷：有這些詞才算收入（「收到罰單」不算收入；「所得稅」是支出；利息、股息不記帳）
+const INCOME_WORDS=["中獎","發票中","薪水","薪資","獎金","年終","退稅","理賠","收入","入帳","進帳","分紅","分到","收紅包","收到紅包","收到錢","收到款","合夥","退款"];
+// 有這些詞一定是支出（「外勞薪水」「給女兒獎金」是付出去的錢）
+const EXPENSE_FORCE=["給","外勞","外傭","外佣","看護"];
+function pickCat(text,k,w){
+  if(k==="expense"&&w==="父母") return "孝親費";
+  const low=(text||"").toLowerCase(); let best=null, bl=0;
+  CATS[k].forEach(c=>(KEYWORDS[c]||[]).forEach(x=>{ if(x.length>bl&&low.includes(x)){best=c;bl=x.length} }));
+  return best;
+}
+/* 舊分類名（12/11 以前）→ 新分類：資料轉完前、或有舊版頁面存進來的，畫面與圖表一律照新分類算 */
+function normCat(x){
+  const c=x.category, n=x.note||"";
+  if(x.kind==="income") return ({業外收入:"其他收入",投資收益:"其他收入",利息:"其他收入",退稅:"其他收入",彩券:"彩券發票"})[c]||c;
+  if(whoOf(x)==="父母"&&(c==="贈與"||c==="家用"||c==="人情")) return "孝親費";
+  if(c==="咖啡菸酒"||c==="菸酒") return /咖啡|拿鐵|美式/.test(n)?"餐飲":"娛樂";
+  if(c==="汽車交通"&&/機票/.test(n)) return "旅遊";
+  return ({汽車交通:"交通",必需品:"居家",日用:"居家",非必需品:"購物",贈與:"零用紅包",家用:"零用紅包",人情:"零用紅包",投資:"零用紅包",
+    數位訂閱:"購物",稅務保險:"醫療保稅",醫療保險:"醫療保稅",醫療:"醫療保稅",保險:"醫療保稅",娛樂應酬:"娛樂",彩券:"娛樂"})[c]||c;
+}
 
 const $=id=>document.getElementById("x-"+id);
 const fmt=n=>Math.round(n).toLocaleString("en-US");
@@ -4568,13 +4600,12 @@ function localParse(text){
   const d=new Date();
   if(/前天/.test(t))d.setDate(d.getDate()-2); else if(/昨天|昨晚/.test(t))d.setDate(d.getDate()-1);
   if(md){d.setMonth(+md[1]-1);d.setDate(+md[2]); if(d>new Date())d.setFullYear(d.getFullYear()-1)}
-  const k=INCOME_WORDS.some(w=>t.includes(w))?"income":"expense";
-  let c=null;
-  for(const [name,words] of Object.entries(KEYWORDS)){ if(CATS[k].includes(name)&&words.some(w=>low.includes(w))){c=name;break} }
-  
+  const k=INCOME_WORDS.some(w=>t.includes(w))&&!EXPENSE_FORCE.some(w=>t.includes(w))?"income":"expense";
+
   let note=rest.replace(/NT\s*[$＄]|[$＄]/gi,"").replace(/[零〇一二兩三四五六七八九十百千萬]{2,}|[一二兩三四五六七八九十][百千萬]/g,"").replace(/(\d+(?:\.\d+)?)\s*(萬|千|k|元|塊|塊錢)?/gi,"").replace(/今天|昨天|昨晚|前天|花了|花|元|塊錢|塊/g,"").replace(/\s+/g," ").trim();
   let w="自己";
-  for(const [name,words] of Object.entries(WHO_WORDS)){ if(words.some(x=>t.includes(x))){w=name;break} }
+  if(k==="expense") for(const [name,words] of Object.entries(WHO_WORDS)){ if(words.some(x=>t.includes(x))){w=name;break} }
+  const c=pickCat(low,k,w);
   return {kind:k,amount,category:c,who:w,date:ymd(d),note};
 }
 async function parseSentence(text){
@@ -4582,14 +4613,17 @@ async function parseSentence(text){
   if(!sample) return local;
   try{
     const prompt=`你是記帳助手。把使用者這句話轉成一筆記帳 JSON。今天是 ${today()}（星期${WD[new Date().getDay()]}）。
-支出分類只能用：${CATS.expense.join("、")}
-收入分類只能用：${CATS.income.join("、")}
+支出分類只能用：${CATS.expense.map(c=>c+"（"+CAT_DESC[c]+"）").join("、")}
+收入分類只能用：${CATS.income.map(c=>c+"（"+CAT_DESC[c]+"）").join("、")}
+花在父母身上的支出一律用「孝親費」。利息、股息不用記帳。
 回傳 JSON：{"kind":"expense"或"income","amount":新台幣數字,"category":分類,"date":"YYYY-MM-DD","who":花在誰身上,"note":"簡短品項描述，不含金額與日期"}
 「who」只能是：${WHOS.join("、")}（爸媽→父母、女兒→小孩、同事同學→朋友；沒提到就是自己；收入一律自己）
 沒提日期就用今天。中文數字要換成阿拉伯數字（例：一千二 = 1200）。
 句子：${text}`;
     const r=await sample.json(prompt,{modelTier:"quick"});
-    if(r&&typeof r.amount==="number"&&CATS[r.kind]&&CATS[r.kind].includes(r.category)&&(!r.who||WHOS.includes(r.who))&&/^\d{4}-\d{2}-\d{2}$/.test(r.date)) return r;
+    if(r&&typeof r.amount==="number"&&CATS[r.kind]&&CATS[r.kind].includes(r.category)&&(!r.who||WHOS.includes(r.who))&&/^\d{4}-\d{2}-\d{2}$/.test(r.date)){
+      if(r.kind==="expense"&&r.who==="父母") r.category="孝親費";   // 跟本機規則、賈維斯一致
+      return r; }
   }catch(e){ if(e&&e.code==="not_granted") sample=null; }
   return local;
 }
@@ -4851,10 +4885,11 @@ function renderTrend(){
   const L0=[{id:"exp",name:"支出",col:css("--fg"),arr:zero()},{id:"inc",name:"收入",col:getComputedStyle(document.getElementById("pg-exp")).getPropertyValue("--inc").trim()||css("--inc"),arr:zero()}];
   CATS.expense.forEach(c=>L0.push({id:"c:"+c,name:c,col:catColor("expense",c),arr:zero(),sep:c===CATS.expense[0]?"支出分類":null}));
   CATS.income.forEach(c=>L0.push({id:"i:"+c,name:c,col:catColor("income",c),arr:zero(),sep:c===CATS.income[0]?"收入分類":null}));
+  WHOS.forEach(w=>L0.push({id:"w:"+w,name:"花在"+w,col:WHO_COLOR[w]||"#8a929c",arr:zero(),sep:w===WHOS[0]?"支出對象":null}));
   const byId={}; L0.forEach(l=>byId[l.id]=l);
   entries.forEach(x=>{const i=idx[tgKey(x.date,g)]; if(i==null)return;
     if(x.kind==="income"){byId.inc.arr[i]+=x.amount; const l=byId["i:"+x.category]; if(l)l.arr[i]+=x.amount}
-    else{byId.exp.arr[i]+=x.amount; const l=byId["c:"+x.category]; if(l)l.arr[i]+=x.amount}});
+    else{byId.exp.arr[i]+=x.amount; const l=byId["c:"+x.category]; if(l)l.arr[i]+=x.amount; const lw=byId["w:"+whoOf(x)]; if(lw)lw.arr[i]+=x.amount}});
   const exp=byId.exp.arr, inc=byId.inc.arr;
   // 選線的按鈕：支出、收入，加上每個支出分類（想看保險、汽車的高高低低就點它）
   const lb=$("tLines"); lb.textContent="";
@@ -4862,7 +4897,7 @@ function renderTrend(){
     const b=document.createElement("button"); b.type="button"; const on=tOn.has(l.id); b.className="xln"+(on?" on":""); b.style.setProperty("--lc",l.col); b.setAttribute("aria-pressed",on?"true":"false");
     b.textContent=l.name; b.onclick=()=>{ if(tOn.has(l.id)){ if(tOn.size>1)tOn.delete(l.id) } else tOn.add(l.id); renderTrend() }; lb.appendChild(b)});
   { // 平常只顯示有選的線；按「＋ 加分類線」才展開全部分類
-    const mb=document.createElement("button"); mb.type="button"; mb.className="xmore"; mb.textContent=tMore?"收起":"＋ 加分類線"; mb.setAttribute("aria-expanded",tMore?"true":"false");
+    const mb=document.createElement("button"); mb.type="button"; mb.className="xmore"; mb.textContent=tMore?"收起":"＋ 加分類／對象線"; mb.setAttribute("aria-expanded",tMore?"true":"false");
     mb.onclick=()=>{tMore=!tMore; renderTrend()}; lb.insertBefore(mb,lb.children[2]||null); lb.classList.toggle("more",tMore) }
   const act=L0.filter(l=>tOn.has(l.id));
   const vals=act.flatMap(l=>l.arr), vmax=Math.max(...vals), vmin=Math.min(...vals);
@@ -4973,7 +5008,7 @@ claude.use("db").then(d=>{
   db=d;
   db.collection("entries").onSnapshot(snap=>{
     clearTimeout(timer);
-    entries=snap.docs.map(s=>({id:s.id,...s.data()})).filter(x=>x.date&&typeof x.amount==="number");
+    entries=snap.docs.map(s=>({id:s.id,...s.data()})).filter(x=>x.date&&typeof x.amount==="number"); entries.forEach(x=>{x.category=normCat(x)});
     $("status").textContent=`共 ${entries.length} 筆`;
     renderAll();
   },err=>{clearTimeout(timer);$("status").textContent="讀取失敗："+(err&&err.message||"")});
