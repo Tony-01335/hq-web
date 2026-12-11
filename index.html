@@ -5141,7 +5141,7 @@ function homeToday(o){
   }
   sec("提醒", rRows);
   // 4.5) 除權息（Tony 2026-12-05）：顧問寄給 hq 的「除權息／拆股：代號 名稱」留言，解析出除息日／發放日，各歸屬看自己的
-  const dRowsX = [], dTodo = [], dOpen = [];
+  const dRowsX = [], dTodo = [], dOpen = [], pushX = (r, d, sym) => { r.dataset.sk = (d||"9999")+"|"+sym; dRowsX.push(r); };
   hDivs().forEach(ev=>{
     if (ev.owner!==o) return;
     const md = d => d.slice(5).replace("-","/"), shift = (ds, n) => { const d = new Date(ds+"T12:00:00"); d.setDate(d.getDate()+n); return tdYmd(d); };
@@ -5172,9 +5172,9 @@ function homeToday(o){
         // 12/10 Tony：帳戶、代號帶好，日期＝發放日，股數預填參與股數，他只填實際入帳金額（股票股利不預填）
         if (ev.kind!=="stock"){ const set = (id, v) => { const el = $(id); if (!el) return; el.value = v; el.dispatchEvent(new Event("input", {bubbles:true})); el.dispatchEvent(new Event("change", {bubbles:true})); };
           if (ev.pay && ev.pay<=t) set("f-date", ev.pay); if (shN>0) set("f-shares", String(shN)); } }); return b; })(goBtn("記帳", ev.acct, ev.sym)) : null), got?"":"wn"); dTodo.push(rr); if (!got) dOpen.push(rr); }
-    } else if (ev.ex>=t) dRowsX.push(row("🗓️", `${ev.sym} ${day(ev.ex)} ${lab}${tag}`+(ev.pay?`・${md(ev.pay)} 發放`:""), sub, null, (ev.tent||ccWn)?"wn":""));
-    else if (ev.pay) dRowsX.push(row("🗓️", `${ev.sym} ${md(ev.pay)} 發放${tag}`, `${md(ev.ex)} 已${lab}`+(sub?"・"+sub:""), null, ccWn?"wn":""));
-    else dRowsX.push(row("🗓️", `${ev.sym} ${md(ev.ex)} 已${lab}`, sub, null, ccWn?"wn":""));
+    } else if (ev.ex>=t) pushX(row("🗓️", `${ev.sym} ${day(ev.ex)} ${lab}`, (ev.pay?`${md(ev.pay)} 發放`+(sub?"・":""):"")+sub+(ev.tent?"・"+ev.tent:""), null, (ev.tent||ccWn)?"wn":""), ev.ex, ev.sym);   // 12/11 Tony：標題一律「代號 日期 事件」，另一個日期、預估／日曆註記放第二行；全部按下一件事的日期排
+    else if (ev.pay) pushX(row("🗓️", `${ev.sym} ${md(ev.pay)} 發放`, `${md(ev.ex)} 已${lab}`+(sub?"・"+sub:"")+(ev.tent?"・"+ev.tent:""), null, ccWn?"wn":""), ev.pay, ev.sym);
+    else pushX(row("🗓️", `${ev.sym} ${md(ev.ex)} 已${lab}`, sub+(ev.tent?"・"+ev.tent:""), null, ccWn?"wn":""), ev.ex, ev.sym);
   });
   // 4.6) 日曆補漏（Tony 12/10）：日曆有、顧問沒寄的除息（帳戶有持股才算），列在「即將」；已除息、該入帳了、交易頁沒紀錄的列「股息待確認」。日曆只補不蓋
   const dcPend = []; let dcFoot = "";
@@ -5200,7 +5200,9 @@ function homeToday(o){
           const sub = [[e.kind==="cash" && e.amt>0 ? "每股 "+e.amt : "", shTx].filter(Boolean).join("・"), estTx].filter(Boolean).join("\n");
           const LAG = usdA ? 25 : 35; const upcoming = e.ex>=t || (e.pay ? e.pay>=t : e.ex>=shift(t,-LAG));   // 沒有發放日（台股、沒金鑰的美股）：除息後 LAG 天內都當「等發放」（美股約 3 週、台股約 3～5 週）
           if (upcoming){
-            const r = row("🗓️", `${sym} ${e.ex===t?"今天":md(e.ex)}${e.ex<t?" 已":" "}${kindLab}（日曆）`+(e.pay?`・${md(e.pay)} 發放`:e.ex<t?"・等發放":""), sub, null, e.ex<t?"":"wn"); r.classList.add("td-wrap"); dRowsX.push(r);
+            const past = e.ex<t, ttl = !past ? `${sym} ${e.ex===t?"今天":md(e.ex)} ${kindLab}` : e.pay ? `${sym} ${md(e.pay)} 發放` : `${sym} ${md(e.ex)} 已${kindLab}`;
+            const pre = !past ? (e.pay ? `${md(e.pay)} 發放` : "") : e.pay ? `${md(e.ex)} 已${kindLab}` : "等發放";
+            const r = row("🗓️", ttl, (pre ? pre+(sub?"・":"") : "")+sub+"・日曆", null, past?"":"wn"); r.classList.add("td-wrap"); pushX(r, past ? (e.pay||e.ex) : e.ex, sym);
           } else if (e.kind==="cash" && e.ex>=FLOOR && (e.pay ? shift(e.pay,3)<=t : shift(e.ex,LAG)<=t)){
             const key = "cal|"+ac.id+"|"+sym+"|"+e.ex; if (okSet.includes(key)) return;
             const btn = hEl("button", "td-go", "知道了"); btn.type = "button";
@@ -5215,7 +5217,7 @@ function homeToday(o){
       dcFoot = age>36 ? `日曆沒更新（上次 ${ft}），只靠顧問留言` : `日曆更新 ${ft}`; if (bad.length) dcFoot += `・${bad.length} 檔沿用舊資料`; if (nd.length) dcFoot += `・查無資料：${nd.join("、")}`; }
   } }
   dTodo.concat(dRowsX).forEach(r=>r.classList.add("td-wrap"));   // 除權息行不截斷、可換行
-  sec("除權息・發放了記得記帳", dTodo, true); sec("股息待確認", dcPend, true); items.push(...dOpen); sec("即將除權息／發放", dRowsX, true);
+  sec("除權息・發放了記得記帳", dTodo, true); sec("股息待確認", dcPend, true); items.push(...dOpen); dRowsX.sort((a,b)=>(a.dataset.sk||"").localeCompare(b.dataset.sk||"")); sec("即將除權息／發放", dRowsX, true);
   if (dcFoot && box.children.length){ const f = hEl("div", "hint", dcFoot); f.style.cssText = "margin:6px 0 0;font-size:.68rem;opacity:.7"; box.append(f); }   // 已登錄的不算件（Tony 12/10 截圖：已登錄卻顯示 1 件）
   // 5) 留言板（Tony 2026-12-04）：各顧問對話與財務總部之間的留言（試算表 db_messages）。等你決定的排前面，再來還沒處理的；點一下展開內容
   if (o==="tony"){
