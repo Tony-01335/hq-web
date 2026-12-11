@@ -5104,6 +5104,10 @@ function homeToday(o){
       const oD = od.date||t, oD1 = (d=>{ const z=new Date(d+"T12:00:00"); z.setDate(z.getDate()+1); return tdYmd(z); })(oD);
       const closeSig = window.closeSig, closed = !!(closeSig && typeof closeSig[od.id]==="string" && closeSig[od.id] >= oD);   // 只有顧問寫了收盤訊號（已結算到這張單的下單日）才判未成交，沒有時間備援（Tony 12/09）
       const doneS = !isDca && a && allTrades.some(y=>y.symbol===x.symbol && y.type===(side==="買"?"buy":"sell") && acctOf(y)===a && (y.date===oD || (usd && y.date===oD1)));   // 策略單已記帳就打勾，不再算待辦（Tony 12/07）
+      // 12/11 稽核第 12 項：已成交／已登錄的列顯示「實際」成交股數和均價，單上的價格改小字「單 X」
+      { const side0 = side==="買" ? "buy" : "sell", ms = (doneS || (isDca && a && allTrades.some(y=>y.symbol===x.symbol && y.type==="buy" && acctOf(y)===a && y.date===t))) ? allTrades.filter(y=>y.symbol===x.symbol && y.type===side0 && acctOf(y)===a && (isDca ? y.date===t : (y.date===oD || (usd && y.date===oD1)))) : [];
+        const shA = ms.reduce((q,y)=>q+(y.shares||0), 0), amA = ms.reduce((q,y)=>q+(y.amount||0), 0);
+        if (shA>0){ sub.replaceChildren(hEl("i", "td-pre", isDca ? "定期定額" : (x.type||x.condition||"")), hEl("b", "td-qp", `${fmt(shA, shA%1?5:0)}股 @ ${fmtPx(x.symbol, amA/shA)}`)); if (x.price!=null) sub.append(" ", hEl("small", "td-nm", "單 "+fmtPx(x.symbol, x.price))); } }
       if (doneS) btn = hEl("span", "td-ok", "✓ 已成交");
       else if (!isDca && a && closed){ const w = hEl("div", "td-btns"); w.append(hEl("span", "td-ok", "未成交"), goBtn("記帳", a, x.symbol)); btn = w; }
       if (!isDca && a && !doneS && !closed){ const w = hEl("div", "td-btns"); if (btn) w.append(btn); w.append(goBtn("記帳", a, x.symbol)); btn = w; }   // 策略單：下單旁邊當天就有記帳按鈕，不用等 16:00（Tony 12/07）
@@ -5230,7 +5234,7 @@ function homeToday(o){
           const recd = mine.some(x=>(x.type==="div"||x.type==="sdiv") && x.date>=e.ex && x.date<=shift(e.ex,60)); if (recd) return;
           const kindLab = e.kind==="split" ? "分割生效" : e.kind==="stock" ? "除權" : "除息";
           const shTx = (e.ex>t ? "持 " : "參與 ")+fmt(shN, shN%1 ? 5 : 0)+" 股";
-          const estTx = e.kind==="cash" && e.amt>0 ? (usdA ? "約 US$ "+fmt(shN*e.amt,2)+"（稅前）" : "約 "+fmt(shN*e.amt,0)+" 元") : "";
+          const estTx = e.kind==="cash" && e.amt>0 ? (usdA ? "估 US$ "+fmt(shN*e.amt*0.7,2)+"（稅後）" : "估 "+fmt(shN*e.amt,0)+" 元（稅前）") : "";
           const sub = [[e.kind==="cash" && e.amt>0 ? "每股 "+e.amt : "", shTx].filter(Boolean).join("・"), estTx].filter(Boolean).join("\n");
           const LAG = usdA ? 25 : 35; const upcoming = e.ex>=t || (e.pay ? e.pay>=t : e.ex>=shift(t,-LAG));   // 沒有發放日（台股、沒金鑰的美股）：除息後 LAG 天內都當「等發放」（美股約 3 週、台股約 3～5 週）
           if (upcoming){
@@ -5246,7 +5250,7 @@ function homeToday(o){
           }
         }); }); });
     const fa = Object.values(cal).map(c=>c&&c.fetchedAt||"").sort().pop(), bad = Object.keys(cal).filter(k=>cal[k] && (cal[k].status==="stale" || cal[k].status==="fail"));
-    const nd = Object.keys(cal).filter(k=>cal[k] && cal[k].status==="nodata");
+    const heldNow = holdings(allTrades.filter(x=>acctById(acctOf(x))?.owner===o)), nd = Object.keys(cal).filter(k=>cal[k] && cal[k].status==="nodata" && (heldNow[k]?.shares||0)>0);   // 只列這個人目前還持有的（12/11 稽核第 14 項）
     if (fa){ const age = (Date.now()-Date.parse(fa))/36e5, ft = new Date(Date.parse(fa)+8*36e5).toISOString().slice(5,16).replace("T"," ").replace("-","/");
       dcFoot = age>36 ? `日曆沒更新（上次 ${ft}），只靠顧問留言` : `日曆更新 ${ft}`; if (bad.length) dcFoot += `・${bad.length} 檔沿用舊資料`; if (nd.length) dcFoot += `・查無資料：${nd.join("、")}`; }
   } }
