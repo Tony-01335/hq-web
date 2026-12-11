@@ -130,6 +130,28 @@ document.addEventListener("DOMContentLoaded",()=>{
   if(window.ResizeObserver){ const o=new ResizeObserver(set); o.observe(t); o.observe(a); }
   set();
 });
+// 12/12 Tony 回報：iPhone 上偶爾最上方分頁列整個不見、畫面最下面空一條。原因：真正會捲的是 body，但 iPhone 有時仍會把整頁（html／視窗）往上推一段
+// （大約分頁列＋瀏海那麼高），分頁列就被推出畫面外；body 裡的捲動位置沒變，所以持股都還在。根治：整頁只要被推動就立刻歸零（正在打字時不動，鍵盤要用），並記一筆診斷。
+(function(){
+  const se = () => document.scrollingElement || document.documentElement, vv = window.visualViewport;
+  const typing = () => { const e = document.activeElement; return !!(e && (e.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(e.tagName))); };
+  let logged = 0, touchAt = 0;
+  const fix = why => {
+    if (typing() || Date.now()-touchAt < 3000) return;   // 手指還在滑就不動（3 秒沒有 touchend 視同放開）
+    const sy = window.scrollY || se().scrollTop || 0, ot = vv ? Math.round(vv.offsetTop||0) : 0, t = document.querySelector(".wrap > .tabs"), tt = t ? Math.round(t.getBoundingClientRect().top) : 0;
+    if (sy < 1 && ot < 2 && tt > -2) return;
+    if (logged < 3 && typeof window.hqDiag==="function"){ logged++; window.hqDiag("rootshift", why, {scrollY:Math.round(sy), vvTop:ot, tabsTop:tt, bodyTop:Math.round(document.body.scrollTop), htmlSH:se().scrollHeight, htmlCH:se().clientHeight, innerH:window.innerHeight}); }
+    const bt = document.body.scrollTop; window.scrollTo(0, 0); se().scrollTop = 0; if (document.body.scrollTop !== bt) document.body.scrollTop = bt;
+  };
+  window.addEventListener("scroll", () => fix("scroll"), {passive:true});
+  vv && vv.addEventListener("scroll", () => fix("vv"), {passive:true});
+  document.addEventListener("touchstart", () => { touchAt = Date.now(); }, {passive:true, capture:true});
+  const end = () => { touchAt = 0; setTimeout(() => fix("touchend"), 400); };
+  document.addEventListener("touchend", end, {passive:true, capture:true}); document.addEventListener("touchcancel", end, {passive:true, capture:true});
+  document.addEventListener("focusout", () => setTimeout(() => fix("focusout"), 450));
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState==="visible") setTimeout(() => fix("visible"), 300); });
+  setInterval(() => { if (document.visibilityState==="visible") fix("tick"); }, 2000);   // 保險：手指沒有 touchend（被系統吃掉）時也會在 2 秒內歸位
+})();
 </script>
 <style id="trade-tk">
 /* ==== 交易頁「票據」版面（2026-12-03 Tony 選定樣稿）：買賣大開關、代號大字、三行數字、整排儲存、精簡紀錄、左下浮動返回 ==== */
@@ -6151,6 +6173,7 @@ if (page==="home") homeSoon();
   const buf = []; let n = 0, timer = null, dn = null;
   const flush = ()=>{ clearTimeout(timer); timer = setTimeout(async()=>{ if (n>=12) return; n++; try{ const d = await window.claude?.use?.("db"); if (!d) return; await d.collection("settings").doc("diag").set({events:buf.slice(-20), updatedAt:new Date().toISOString(), ua:navigator.userAgent.slice(0,90)}); }catch(e){} }, 2500); };
   const push = (k, m, x)=>{ buf.push(Object.assign({t:new Date().toISOString(), k, m:String(m).slice(0,220), page:window.page||""}, x||{})); if (buf.length>30) buf.shift(); flush(); };
+  window.hqDiag = push;
   window.addEventListener("error", e=>push("error", (e.message||"")+" @"+String(e.filename||"").split("/").pop()+":"+e.lineno));
   window.addEventListener("unhandledrejection", e=>push("reject", (e.reason&&e.reason.message)||e.reason));
   try{ new PerformanceObserver(l=>l.getEntries().forEach(x=>{ if (x.duration>1500) push("longtask", Math.round(x.duration)+"ms"); })).observe({entryTypes:["longtask"]}); }catch(e){}
