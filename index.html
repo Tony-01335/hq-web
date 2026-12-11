@@ -5427,13 +5427,16 @@ function renderHome(){
     sh.append(`${n} 淨值`, hEl("span", "cchip", "TWD"));
     sec.appendChild(sh);
     const mine = hNet.filter(x=>hOwnerOf(x)===o && x.total>0);
+    // 12/11 Tony：日增／週增／月增的基準只用「正式收盤淨值」——06:30 自動程式存的（src 開頭 auto）；昨天那一筆如果還是 APP 白天一直覆寫的（自動程式還沒存好），不當基準，退回更早的正式那筆。
+    // 一句話：日增＝現在 − 上一筆正式收盤淨值。週六日整天比的是週五收盤；00:00～10:00 之間若昨天的正式收盤還沒存好，比的是前天收盤；過了 10:00 還沒存好才退回昨天最後一次 APP 的數字。
+    const tdBase = today(), yBase = hIso(hDay(tdBase) - 864e5), offi = mine.filter(x=>x.date<tdBase && (x.date<yBase || String(x.src||"").startsWith("auto") || (x.date===yBase && new Date().getHours()>=10)));
     // 大數字右邊放週增值、月增值（Tony 12/04）：週＝跟上週日比，月＝跟上個月最後一天比；沒有那天的快照就用最早一筆並註明日期
     const bigRow = hEl("div", "hm-bigrow");
     bigRow.appendChild(hEl("b", "hm-big", me.total>0 ? hMoney(me.total) : "—"));
     if (me.total>0){
       const td = today(), dow = new Date(td+"T00:00:00Z").getUTCDay();
       const sun = hIso(hDay(td) - (dow===0 ? 7 : dow)*864e5), eom = hIso(hDay(td.slice(0,8)+"01") - 864e5);
-      const past = mine.filter(x=>x.date<td).sort((a,b)=>a.date.localeCompare(b.date));
+      const past = offi.slice().sort((a,b)=>a.date.localeCompare(b.date));
       // 基準取離目標日最近的一筆快照（前後都可，同距離取較早）：補了月底歷史後，上週日沒快照時不會跳回上個月底（2026-12-04）
       const baseOf = d => { if (!past.length) return null; const t = hDay(d); let b = past[0];
         past.forEach(x=>{ const a = Math.abs(hDay(x.date)-t), c = Math.abs(hDay(b.date)-t); if (a<c || (a===c && x.date<b.date)) b = x; });
@@ -5450,7 +5453,7 @@ function renderHome(){
       bigRow.appendChild(side);
     }
     sec.appendChild(bigRow);
-    const prev = mine.filter(x=>x.date<today()).sort((a,b)=>b.date.localeCompare(a.date))[0];
+    const prev = offi.slice().sort((a,b)=>b.date.localeCompare(a.date))[0];
     const sub = hEl("span", "hm-sub");
     if (prev && me.total>0){
       const d = me.total-prev.total, b = hEl("b", d>0?"up":d<0?"down":"", `${d>=0?"+":""}${hMoney(d)}（${pctS(d/prev.total,1)}）`);
