@@ -3236,6 +3236,18 @@ function renderToday(rows, usd){
 let dvYear = null;
 // 期初累計股息（期初部位那天一次記的歷年股息合計）不是一次配息，預估與成長比較都不算（12/10）
 function dvLump(t){ return allTrades.some(b=>b.type==="buy" && acctOf(b)===acctOf(t) && b.symbol===t.symbol && b.date===t.date && /期初/.test(b.note||"")); }   // 12/10：只認備註「期初」；xirrDate 也用在「開始記帳前的舊持股合計」，那天的股息是真的配息
+// 股息預估共用（股票頁股息分頁與退休頁高股息年配息同一套，稽核第 24 項 12/11）：
+// list＝該帳戶已入帳的股息紀錄，H＝該帳戶現在持股；每檔看過去配息間隔判斷一年配幾次，取最近那幾次實際入帳，照現在股數等比放大
+function divEstItems(list, H){
+  const lim18 = (()=>{ const d=new Date(today()+"T00:00:00Z"); d.setUTCMonth(d.getUTCMonth()-18); return d.toISOString().slice(0,10); })(), items = [];
+  Object.keys(H).filter(k=>H[k].shares>1e-9).forEach(k=>{
+    const ps = list.filter(t=>t.symbol===k && !dvLump(t)).sort((a,b)=>a.date.localeCompare(b.date)); if (!ps.length) return;
+    const gaps = ps.slice(1).map((t,i)=>(Date.parse(t.date)-Date.parse(ps[i].date))/864e5).sort((a,b)=>a-b), gap = gaps.length ? gaps[Math.floor(gaps.length/2)] : 365;
+    const n = gap<45 ? 12 : gap<120 ? 4 : gap<240 ? 2 : 1, sh = H[k].shares;
+    ps.slice(-n).filter(t=>t.date>=lim18).forEach(t=>items.push({symbol:k, m:+t.date.slice(5,7), v: t.shares>0 ? t.amount*sh/t.shares : t.amount}));
+  });
+  return items;
+}
 function renderDivs(H, usd){
   const yNow = +today().slice(0,4), list = allTrades.filter(t=>acctOf(t)===bAcct && t.type==="div" && !t.check && t.amount>0);
   const years = [...new Set(list.map(t=>+t.date.slice(0,4)))].sort(); if (!years.includes(yNow)) years.push(yNow);
@@ -3243,15 +3255,9 @@ function renderDivs(H, usd){
   if (!years.includes(dvYear)) dvYear = yNow;
   const yb=$("dvYears"); yb.textContent=""; years.forEach(y=>{ const b=document.createElement("button"); b.type="button"; b.textContent = y===yEst ? y+" 預估" : String(y); b.setAttribute("aria-pressed", y===dvYear); b.addEventListener("click",()=>{ dvYear=y; renderDivs(H, usd); }); yb.append(b); });
   // 預估（Tony 12/08）：每檔看過去配息間隔判斷一年配幾次（月／季／半年／年），取最近那幾次的實際入帳，照現在股數等比放大，月份照原本的月份
-  const est = dvYear===yEst, lim18 = (()=>{ const d=new Date(today()+"T00:00:00Z"); d.setUTCMonth(d.getUTCMonth()-18); return d.toISOString().slice(0,10); })();
+  const est = dvYear===yEst;
   let items;
-  if (est){ items = [];
-    Object.keys(H).filter(k=>H[k].shares>1e-9).forEach(k=>{
-      const ps = list.filter(t=>t.symbol===k && !dvLump(t)).sort((a,b)=>a.date.localeCompare(b.date)); if (!ps.length) return;
-      const gaps = ps.slice(1).map((t,i)=>(Date.parse(t.date)-Date.parse(ps[i].date))/864e5).sort((a,b)=>a-b), gap = gaps.length ? gaps[Math.floor(gaps.length/2)] : 365;
-      const n = gap<45 ? 12 : gap<120 ? 4 : gap<240 ? 2 : 1, sh = H[k].shares;
-      ps.slice(-n).filter(t=>t.date>=lim18).forEach(t=>items.push({symbol:k, m:+t.date.slice(5,7), v: t.shares>0 ? t.amount*sh/t.shares : t.amount}));
-    });
+  if (est){ items = divEstItems(list, H);
   } else items = list.filter(t=>+t.date.slice(0,4)===dvYear).map(t=>({symbol:t.symbol, m:+t.date.slice(5,7), v:t.amount}));
   const bySym = {}; items.forEach(x=>{ const o = bySym[x.symbol] ||= {v:0, ms:new Set()}; o.v+=x.v; o.ms.add(x.m); });
   const syms = Object.keys(bySym).sort((a,b)=>bySym[b].v-bySym[a].v);
@@ -5656,8 +5662,12 @@ if (page==="home") homeSoon();
   function hdStatus(){
     if (!tw || typeof holdings!=="function" || typeof allTrades==="undefined") return null;
     const ids = new Set((scopeIds(plan?.goal?.scopeDetail, today())?.stock || tw.accounts || []).filter(id=>(tw.accounts||[]).includes(id)));
-    const H = holdings(allTrades.filter(t=>ids.has(acctOf(t))));
-    const rows = HD.map(s=>{ const sh = H[s]?.shares||0, d = tw.symbols?.[s]?.annualDividend||0; return {s, sh, d, v:sh*d}; });
+    // 12/11 稽核第 24 項：年配息改用股票頁股息預估同一套（divEstItems：最近一輪實際入帳 × 現在股數），不再用顧問寫的固定每股年配息；各帳戶分開估再加總
+    const sh = {}, v = {}; HD.forEach(s=>{ sh[s]=0; v[s]=0; });
+    ids.forEach(id=>{ const tr = allTrades.filter(t=>acctOf(t)===id), H = holdings(tr);
+      HD.forEach(s=>{ sh[s] += H[s]?.shares||0; });
+      divEstItems(tr.filter(t=>t.type==="div" && !t.check && t.amount>0), H).forEach(x=>{ if (v[x.symbol]!=null) v[x.symbol] += x.v; }); });
+    const rows = HD.map(s=>({s, sh:sh[s], v:v[s]}));
     const goal = Number((/(\d[\d,]*)\s*元/.exec(tw.highDividendRule?.continueUntil||"")||[])[1]?.replace(/,/g,"")) || 120000;
     return {rows, total:rows.reduce((a,r)=>a+r.v,0), goal};
   }
@@ -5673,9 +5683,9 @@ if (page==="home") homeSoon();
   function alerts(){
     alertMsgs = [];
     const hd = hdStatus(), u = usStatus();
-    if (hd && hd.total>=hd.goal) alertMsgs.push(`高股息三檔年配息合計 ${N(hd.total)} 已達 ${N(hd.goal)}：台股策略寫「達到時再調整策略」，請找台股顧問討論。`);
-    if (u && u.mv>u.cap) alertMsgs.push(`美國註冊證券 US$ ${N(u.mv)} 超過 US$ ${N(u.cap)}：退休計劃提醒超過的部分有美國遺產稅風險（建議減到 57,000），要不要處理請和美股顧問討論。`);
-    else if (u && u.mv>=u.stop) alertMsgs.push(`美國註冊證券 US$ ${N(u.mv)} 已達建議停買線 US$ ${N(u.stop)}：退休計劃建議停止加碼美國證券（只是建議，美股怎麼買以美股顧問為準）。`);
+    if (hd && hd.total>=hd.goal) alertMsgs.push(`高股息三檔年配息合計 ${N(hd.total)} 已達 ${N(hd.goal)}：台股策略寫「達到時再調整策略」，請找總管討論。`);
+    if (u && u.mv>u.cap) alertMsgs.push(`美國註冊證券 US$ ${N(u.mv)} 超過 US$ ${N(u.cap)}：退休計劃提醒超過的部分有美國遺產稅風險（建議減到 57,000），要不要處理請找總管討論。`);
+    else if (u && u.mv>=u.stop) alertMsgs.push(`美國註冊證券 US$ ${N(u.mv)} 已達建議停買線 US$ ${N(u.stop)}：退休計劃建議停止加碼美國證券（只是建議，美股怎麼買以你的策略設定為準）。`);
     const tab = document.querySelector('.tabs [data-page="ret"]');
     if (tab){ let dot = tab.querySelector(".rt-dot"); if (alertMsgs.length && !dot){ dot = el("i","rt-dot"); tab.append(dot); } else if (!alertMsgs.length && dot) dot.remove(); }
   }
@@ -5861,7 +5871,7 @@ if (page==="home") homeSoon();
       const bl = el("div","rt-bl"); bl.append(el("span","",`已到上限 ${(u.mv/u.cap*100).toFixed(1)}%`), el("b","",`▏停買線 ${(u.stop/u.cap*100).toFixed(0)}%`)); s.append(bl);
       s.append(kv(u.mv<u.stop ? "距停買線" : "超過停買線", "US$ "+N(Math.abs(u.stop-u.mv))));
       if (u.miss.length) s.append(el("div","hm-warn","⚠ 缺報價："+u.miss.join("、")));
-      s.append(el("div","rt-note", `只算國泰複委託帳戶內的證券市值（VT＋美股個股），不含美元現金。${u.advice ? "退休計劃的建議（不約束美股顧問）："+u.text : ""}`));
+      s.append(el("div","rt-note", `只算國泰複委託帳戶內的證券市值（VT＋美股個股），不含美元現金。${u.advice ? "退休計劃的建議（只是建議，不約束買賣策略）："+u.text : ""}`));
       pg.appendChild(s);
     }
     const hdS = hdStatus();
@@ -5871,8 +5881,8 @@ if (page==="home") homeSoon();
       s.append(el("b","hm-big",M(hdS.total)));
       s.append(el("span","hm-sub", `目標每年 ${M(hdS.goal)}・已完成 ${(hdS.total/hdS.goal*100).toFixed(1)}%${ok?"":"・還差 "+M(hdS.goal-hdS.total)}`));
       s.append(meter(hdS.total, hdS.goal, 0));
-      hdS.rows.forEach(r=>s.append(kv(`${r.s}`, (()=>{ const f=document.createDocumentFragment(); f.append(el("small","",`${N(r.sh)} 股 × ${r.d} `)); f.append(M(r.v)); return f; })())));
-      s.append(el("div","rt-note", "年配息＝持股股數 × 每股年配息（台股策略的設定）。" + (tw?.highDividendRule?.continueUntil ? "台股策略："+tw.highDividendRule.continueUntil+"。" : "")));
+      hdS.rows.forEach(r=>s.append(kv(`${r.s}`, (()=>{ const f=document.createDocumentFragment(); f.append(el("small","",`${N(r.sh)} 股${r.sh>0 && r.v>0 ? "・每股約 "+(r.v/r.sh).toFixed(2)+" " : " "}`)); f.append(M(r.v)); return f; })())));
+      s.append(el("div","rt-note", "年配息＝各檔最近一輪實際入帳的股息 × 現在股數（和股票頁「股息」預估同一套算法）。" + (tw?.highDividendRule?.continueUntil ? "台股策略："+tw.highDividendRule.continueUntil+"。" : "")));
       pg.appendChild(s);
     }
 
@@ -5920,7 +5930,7 @@ if (page==="home") homeSoon();
       pg.appendChild(s8);
     } else if ((plan.rulesAffectingDailyStrategy||[]).length){ const s8 = panel("📌", "退休前後要做的事"); plan.rulesAffectingDailyStrategy.forEach(t=>s8.append(el("div","rt-li","• "+t))); pg.appendChild(s8); }
     if ((plan.openItems||[]).length){ const s9 = panel("❓", "待 Tony 決定"); s9.classList.add("rt-q"); plan.openItems.forEach(t=>s9.append(el("div","rt-li","• "+t))); pg.appendChild(s9); }
-    pg.append(el("div","rt-foot", `計劃更新於 ${(plan.updatedAt||"").slice(0,10).replace(/-/g,"/")}・來源：${plan.source||"退休金計劃"}（這裡只讀）`));
+    pg.append(el("div","rt-foot", `計劃更新於 ${(plan.updatedAt||"").slice(0,10).replace(/-/g,"/")}・來源：退休計劃（這裡只讀）`));
   }
 
   function scen(s){
