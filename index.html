@@ -516,6 +516,13 @@ input:focus-visible,button:focus-visible,select:focus-visible{outline:2px solid 
 #pg-exp .hint{font-size:.8rem;color:var(--muted)}
 #pg-exp .hint:empty{display:none}
 #pg-exp .hint.err{color:var(--exp)}
+#pg-exp .xmulti{margin:6px 0 8px;border-top:1px solid var(--line)}
+#pg-exp .xmulti .xmrow{padding:6px 2px;border-bottom:1px solid var(--line);font-size:.9rem}
+#pg-exp .xmulti .xmrow.bad{color:var(--muted);text-decoration:line-through}
+#pg-exp .xmulti .xmbar{display:flex;gap:8px;padding-top:8px}
+#pg-exp .xmulti .xgo{border:0;border-radius:8px;background:var(--accent);color:var(--accent-ink);font-weight:700;padding:6px 14px;font-size:.88rem}
+#pg-exp .xmulti .xgo+.xgo{background:transparent;color:var(--muted);font-weight:400}
+#pg-exp .xmulti .xgo:disabled{opacity:.45}
 #pg-exp .xamtrow{display:flex;align-items:center;gap:10px}
 #pg-exp .xkind{display:grid;grid-template-columns:1fr 1fr;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:3px;gap:3px;flex:none;width:7.6em}
 #pg-exp .xkind button{border:0;border-radius:7px;background:transparent;color:var(--muted);font-weight:700;font-size:.85rem;padding:6px 0}
@@ -1520,6 +1527,7 @@ body{-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
           <button type="button" class="mic" id="x-mic" aria-label="語音輸入" hidden>🎤</button>
         </div>
         <div class="hint" id="x-sayHint"></div>
+        <div class="xmulti" id="x-multi" hidden></div>
         <div class="xamtrow">
           <div class="xkind" id="x-kind"><button type="button" data-k="expense" class="sel">支出</button><button type="button" data-k="income">收入</button></div>
           <label class="xamt"><span>NT$</span><input id="x-amount" inputmode="decimal" placeholder="0" aria-label="金額"></label>
@@ -4499,7 +4507,7 @@ Object.assign(WHO_COLOR,{自己:"#587086",老婆:"#c9a4a1",父母:"#b79a52",小�
 /* 關鍵字：整句裡「最長」的那個關鍵字決定分類（手機費 勝過 手機、保養品 勝過 保養）；一樣長就照下面的順序。
    對象是父母的支出一律算孝親費；「給」老婆／小孩／朋友但沒說用途＝零用紅包。 */
 const KEYWORDS = {
-  餐飲:["早餐","午餐","晚餐","宵夜","早午餐","下午茶","便當","飯","麵","飲料","手搖","奶茶","餐","吃","火鍋","小吃","水果","點心","麥當勞","星巴克","咖啡","拿鐵","美式","外送","ubereats","foodpanda"],
+  餐飲:["早餐","午餐","晚餐","宵夜","早午餐","下午茶","便當","飯","麵","飲料","手搖","奶茶","餐","吃","火鍋","小吃","水果","點心","麥當勞","星巴克","咖啡","拿鐵","美式","外送","外賣","ubereats","foodpanda"],
   交通:["加油","油錢","油費","停車","高鐵","台鐵","火車","捷運","公車","計程車","uber","小黃","過路費","過路","etc","客運","洗車","保養","輪胎","驗車","罰單","租車","悠遊卡","車"],
   居家:["房貸","水費","電費","瓦斯","管理費","網路費","電信","手機費","電話費","日用","日用品","衛生紙","洗衣精","牙膏","全聯","家樂福","好市多","costco","雜貨","超商","窗簾","窗帘","地毯","寢具","床墊","家具","修理","水電"],
   購物:["衣服","褲子","鞋","包包","網購","蝦皮","momo","3c","手機","電腦","耳機","保養品","化妝品","claude","gemini","chatgpt","openai","api","訂閱","netflix","spotify","youtube","icloud","cloud","雲端","app","遊戲","內購","儲值","買了"],
@@ -4511,7 +4519,7 @@ const KEYWORDS = {
   孝親費:["孝親","孝親費","外勞","外傭","外佣","看護"],
   薪資:["薪水","薪資","月薪"],
   獎金:["獎金","年終","分紅","績效"],
-  合夥投資:["合夥","投資","分到"],
+  合夥投資:["合夥","合夥投資","投資收入","投資分紅","投資","分到","拿回"],
   彩券發票:["中獎","發票","對獎"],
   其他收入:["退稅","理賠","紅包","收紅包","退款"]
 };
@@ -4519,7 +4527,7 @@ const WHOS=["自己","老婆","父母","小孩","朋友"];
 const WHO_WORDS={父母:["爸","媽","父母","爸媽","老爸","老媽","父親","母親","孝親","外勞","外傭","外佣","看護"],老婆:["老婆","太太","老闆娘","家用"],小孩:["小孩","女兒","孩子","小朋友"],朋友:["朋友","同事","同學"]};
 const whoOf=x=>x.who||"自己";
 // 收入判斷：有這些詞才算收入（「收到罰單」不算收入；「所得稅」是支出；利息、股息不記帳）
-const INCOME_WORDS=["中獎","發票中","薪水","薪資","獎金","年終","退稅","理賠","收入","入帳","進帳","分紅","分到","收紅包","收到紅包","收到錢","收到款","合夥","退款"];
+const INCOME_WORDS=["中獎","發票中","薪水","薪資","獎金","年終","退稅","理賠","收入","入帳","進帳","分紅","分到","收紅包","收到紅包","收到錢","收到款","合夥","退款","拿回"];
 // 有這些詞一定是支出（「外勞薪水」「給女兒獎金」是付出去的錢）
 const EXPENSE_FORCE=["給","外勞","外傭","外佣","看護"];
 function pickCat(text,k,w){
@@ -4588,8 +4596,35 @@ function cnNum(s){
 // 備註校正：語音常把 Claude 聽成 cloud／克勞德，存檔前改回來（要加別的詞改這張表）
 const NOTE_FIX=[[/\b(cloud|clouds|claud|clod|claude)\b/gi,"Claude"],[/克勞德|克劳德|可勞德|克拉德|克勞得/g,"Claude"]];
 function fixNote(t){ let o=t||""; NOTE_FIX.forEach(([re,v])=>{o=o.replace(re,v)}); return o.replace(/^[\s,，、.。;；:：]+|[\s,，、.。;；:：]+$/g,"") }
+// 簡體 → 繁體（語音常出簡體）＋常見誤聽校正；分類關鍵字都是繁體，先轉再比
+const S2T = "烟煙万萬两兩劳勞奖獎资資红紅费費车車饭飯医醫药藥税稅险險买買给給亲親妈媽儿兒学學书書课課电電脑腦机機游遊乐樂应應礼禮杂雜货貨网網贷貸过過铁鐵运運补補饮飲点點馆館发發终終伙夥赔賠帐帳账帳记記们們购購订訂阅閱戏戲内內储儲视視门門签簽证證线線话話卖賣钱錢块塊气氣灯燈热熱车車壶壺鸡雞鱼魚汤湯猪豬牛牛虾蝦蛋蛋茶茶职職级級宝寶岁歲爷爺奶奶孙孫亿億张張条條盒盒罐罐碗碗组組台台还還让讓随隨顺順时時间間脚腳护護师師疗療诊診挂掛号號检檢险險邮郵递遞剧劇唱唱电電票票厅廳业業额額项項标標资資产產业業说說请請宾賓馆館单單罚罰东東务務种種区區华華广廣处處体體场場园園图圖团團圆圓轮輪养養缴繳续續银銀联聯损損债債价價卫衛纸紙寝寢垫墊报報强強当當摇搖锅鍋麦麥计計验驗黄黃镜鏡妆妝裤褲绩績";
+const S2T_MAP = (()=>{ const m={}; for(let i=0;i+1<S2T.length;i+=2) m[S2T[i]]=S2T[i+1]; return m; })();
+function toTrad(t){
+  let o=""; for(const ch of String(t||"")) o+=(S2T_MAP[ch]||ch);
+  return o.replace(/紅友/g,"和朋友");     // 「和朋友」常被聽成「紅友」
+}
+// 一句講好幾筆（例：香煙一百三 和朋友午餐兩百五 老婆零用三萬五）→ 拆成每筆「品項＋金額」
+// 規則：金額＝阿拉伯數字（後面不是杯瓶個…量詞）或含 十百千萬 的中文數字；每段要有品項字才算一筆，否則併到下一段；有日期（12/5）就不拆
+function splitMulti(text){
+  const t=toTrad(text).trim();
+  if(/(\d{1,2})\s*[月\/]\s*(\d{1,2})/.test(t)) return [t];
+  const re=/(\d[\d,]*(?:\.\d+)?\s*(?:萬|千|k|K)?|[零〇一二兩三四五六七八九十百千萬]*[一二兩三四五六七八九][零〇一二兩三四五六七八九]*[十百千萬][零〇一二兩三四五六七八九十百千萬]*|[十百千萬][一二兩三四五六七八九][零〇一二兩三四五六七八九十百千萬]*)\s*(?:元|塊錢|塊)?/g;
+  const cuts=[]; let m;
+  while((m=re.exec(t))){
+    const after=t.slice(m.index+m[0].length);
+    if(/^\d/.test(m[1])&&/^\s*[杯瓶個张張支包件份股顆片條盒罐碗袋組台]/.test(after)) continue;
+    cuts.push(m.index+m[0].length);
+  }
+  if(cuts.length<2) return [t];
+  const segs=[]; let st=0, carry="";
+  cuts.forEach((c,i)=>{ let s=carry+t.slice(st,c); st=c; if(i===cuts.length-1) s+=t.slice(c);
+    const item=s.replace(re,"").replace(/[\s,，、.。;；:：和跟還有然後]/g,"");
+    if(!item){ carry=s; return; } carry=""; segs.push(s.replace(/^[\s,，、.。;；:：]+|[\s,，、.。;；:：]+$/g,"")); });
+  if(carry){ if(segs.length) segs[segs.length-1]+=carry; else segs.push(carry.trim()); }
+  return segs.length?segs:[t];
+}
 function localParse(text){
-  const t=text.trim(), low=t.toLowerCase();
+  const t=toTrad(text).trim(), low=t.toLowerCase();
   const DATE_RE=/(\d{1,2})\s*[月\/]\s*(\d{1,2})\s*[日號]?/;
   const md=t.match(DATE_RE), rest=t.replace(DATE_RE," ");
   let amount=null;
@@ -4634,12 +4669,34 @@ function releaseMic(){ try{stopMic()}catch(e){} const a=document.activeElement; 
 async function doParse(){
   releaseMic();
   const text=$("say").value.trim(); if(!text) return;
-  $("sayHint").className="hint"; $("sayHint").textContent="解析中…";
+  $("sayHint").className="hint"; $("sayHint").textContent="解析中…"; $("multi").hidden=true;
+  const segs=splitMulti(text);
+  if(segs.length>1){ showMulti(segs.map(localParse)); return; }
   const r=await parseSentence(text);
   kind=r.kind; cat=r.category||null; who=r.kind==="income"?"自己":(r.who||"自己"); renderCats();
   $("amount").value=r.amount?String(r.amount):""; $("date").value=r.date; $("note").value=fixNote(r.note);
   $("sayHint").textContent=r.amount?(r.category?"已填好下面，確認無誤按「儲存」。":"分類沒判斷出來，請點一下分類再儲存。"):"沒聽到金額，請在下面補上。";
   if(!r.amount){$("sayHint").className="hint err"}
+}
+/* 一句講好幾筆：列出來，按一次「全部儲存」（判不出分類或金額的那筆不存，請另外記） */
+let multiRecs=[];
+function showMulti(recs){
+  multiRecs=recs; const box=$("multi"); box.textContent=""; box.hidden=false;
+  const ok=recs.filter(r=>r.amount&&r.category), bad=recs.length-ok.length;
+  $("sayHint").textContent=`聽到 ${recs.length} 筆，確認無誤按「全部儲存」。`+(bad?`（${bad} 筆判斷不出，不會存，請另外記）`:"");
+  recs.forEach(r=>{ const d=document.createElement("div"); d.className="xmrow"+(r.amount&&r.category?"":" bad");
+    const who=r.kind==="income"?"收入":(r.who!=="自己"?"給"+r.who:"");
+    d.textContent=`${r.category||"？分類"}　${r.amount?(r.kind==="income"?"+":"−")+fmt(r.amount):"？金額"}　${[who,fixNote(r.note)].filter(Boolean).join("・")}`; box.appendChild(d) });
+  const bar=document.createElement("div"); bar.className="xmbar";
+  const sv=document.createElement("button"); sv.type="button"; sv.className="xgo"; sv.textContent=`全部儲存（${ok.length} 筆）`; sv.disabled=!ok.length;
+  const cc=document.createElement("button"); cc.type="button"; cc.className="xgo"; cc.textContent="取消";
+  cc.onclick=()=>{box.hidden=true; multiRecs=[]; $("sayHint").textContent=""};
+  sv.onclick=async()=>{ if(!db){$("sayHint").className="hint err";$("sayHint").textContent="資料庫還沒連上，請稍候再存。";return}
+    sv.disabled=true; let n=0;
+    try{ for(const r of ok){ await db.collection("entries").add({kind:r.kind,amount:r.amount,category:r.category,who:r.kind==="income"?"自己":(r.who||"自己"),date:r.date,note:fixNote(r.note),ts:Date.now()+n,src:"語音/文字"}); n++ }
+      box.hidden=true; multiRecs=[]; $("say").value=""; $("sayHint").className="hint"; $("sayHint").textContent=`已存 ${n} 筆，要改請到「明細」點那筆。`;
+    }catch(err){ $("sayHint").className="hint err"; $("sayHint").textContent=`存到第 ${n+1} 筆失敗（前 ${n} 筆已存）：`+(err&&err.message||"請再試一次"); sv.disabled=false; ok.splice(0,n) } };
+  bar.append(sv,cc); box.appendChild(bar);
 }
 $("parse").onclick=doParse;
 $("say").addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();doParse()}});
