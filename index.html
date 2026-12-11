@@ -4531,7 +4531,9 @@ function localParse(text){
   const DATE_RE=/(\d{1,2})\s*[月\/]\s*(\d{1,2})\s*[日號]?/;
   const md=t.match(DATE_RE), rest=t.replace(DATE_RE," ");
   let amount=null;
-  const m=rest.replace(/,/g,"").match(/(\d+(?:\.\d+)?)\s*(萬|千|k)?/i);
+  // 金額取「最後一個」數字；後面緊跟 杯瓶個張支包件份股… 的是數量（買2杯咖啡 120、啤酒 2瓶 150），不算金額；全被排除才退回最後一個
+  const nums=[...rest.replace(/,/g,"").matchAll(/(\d+(?:\.\d+)?)\s*(萬|千|k)?/gi)];
+  const m=nums.filter(x=>!/^\s*[杯瓶個张張支包件份股顆片條盒罐碗袋組台]/.test(rest.replace(/,/g,"").slice(x.index+x[0].length))).pop()||nums[nums.length-1];
   if(m){amount=parseFloat(m[1]); if(m[2]==="萬")amount*=10000; else if(m[2]&&/千|k/i.test(m[2]))amount*=1000}
   else{const c=rest.match(/[零〇一二兩三四五六七八九十百千萬]+/g); if(c){const v=c.map(cnNum).filter(x=>x);if(v.length)amount=Math.max(...v)}}
   const d=new Date();
@@ -4635,6 +4637,9 @@ $("form").onsubmit=async e=>{
   const amount=readAmount($("amount").value), hint=$("formHint");
   if(!amount){hint.className="hint err";hint.textContent="請輸入大於 0 的金額。";$("amount").focus();return}
   if(!cat){hint.className="hint err";hint.textContent="請先點一個分類再儲存。";return}
+  { const key=[kind,amount,cat,$("date").value||today(),$("note").value.trim()].join("|"), nowT=Date.now();
+    if(window.__lastSave&&window.__lastSave.key===key&&nowT-window.__lastSave.t<120000&&!window.__dupOk){ window.__dupOk=true; hint.className="hint err"; hint.textContent="2 分鐘內剛存過一模一樣的一筆，確定要再存請再按一次儲存。"; return }
+    window.__dupOk=false; window.__lastSave={key,t:nowT}; }
   if(!db){hint.className="hint err";hint.textContent="資料庫還沒連上，請稍候再存。";return}
   const doc={kind,amount,category:cat,who:kind==="income"?"自己":who,date:$("date").value||today(),note:fixNote($("note").value.trim()),ts:Date.now(),src:$("say").value.trim()?"語音/文字":"手動"};
   $("save").disabled=true;
@@ -4756,7 +4761,7 @@ function renderPie(){
       pr.forEach(([k,val])=>{const r=document.createElement("div");r.className="srow";r.style.setProperty("--cc",colSub(k));
         const nm=document.createElement("span");nm.className="sn";nm.textContent=(PB==="who"?(CAT_ICON[k]||"•")+" ":"")+k;
         const bb=document.createElement("span");bb.className="sb";const bi2=document.createElement("i");bi2.style.width=(val/pr[0][1]*100)+"%";bb.appendChild(bi2);
-        const nv=document.createElement("span");nv.className="lv";nv.textContent=fmt(val);const np=document.createElement("span");np.className="lp";np.textContent=(val/pt*100).toFixed(0)+"%";
+        const nv=document.createElement("span");nv.className="lv";nv.textContent=fmt(val);const np=document.createElement("span");np.className="lp";np.textContent=(val/pt*100).toFixed(1)+"%";
         r.append(nm,bb,nv,np);
         const open2=pOpen2===k; r.classList.add("tap"); if(open2)r.classList.add("open"); r.setAttribute("role","button"); r.tabIndex=0; r.setAttribute("aria-expanded",open2?"true":"false");
         const tog2=()=>{pOpen2=pOpen2===k?null:k; renderPie()};
@@ -4890,6 +4895,7 @@ $("eCancel").onclick=closeEdit;
 $("sheet").onclick=e=>{if(e.target===$("sheet"))closeEdit()};
 $("edit").onsubmit=async e=>{e.preventDefault(); const amount=readAmount($("eAmount").value);
   if(!amount){$("eHint").className="hint err";$("eHint").textContent="請輸入大於 0 的金額。";return}
+  if(!$("eDate").value){$("eHint").className="hint err";$("eHint").textContent="日期不能空白。";return}
   try{await db.collection("entries").doc(editing.id).update({kind:eKind,category:$("eCat").value,who:eKind==="income"?"自己":$("eWho").value,amount,date:$("eDate").value,note:$("eNote").value.trim()});closeEdit()}
   catch(err){$("eHint").className="hint err";$("eHint").textContent="沒存成功："+(err&&err.message||"")}};
 $("eDel").onclick=async()=>{const b=$("eDel"); if(!b.dataset.armed){b.dataset.armed="1";b.textContent="再按一次確認";return}
