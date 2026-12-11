@@ -4351,7 +4351,8 @@ $("pxGo").addEventListener("click", async()=>{
   d.collection("strategy").onSnapshot(s=>{ strategy={}; s.docs.forEach(x=>strategy[x.id]=x.data()); renderBoard(); }, ()=>{});
   d.collection("orders").onSnapshot(s=>{ orders = s.docs.map(x=>({id:x.id, ...x.data()})); renderBoard(); }, ()=>{});
   d.collection("holdings").onSnapshot(s=>{ hdb = {}; s.docs.forEach(x=>{ hdb[x.id] = x.data(); }); hdbReady = true; renderBoard(); }, ()=>{});
-  d.collection("settings").doc("engineState").onSnapshot?.(x=>{ const n = x?.data?.() || null, o = JSON.stringify(window.engineSt||null), m = JSON.stringify(n); window.engineSt = n; if (o!==m && !$("pg-board").hidden && typeof renderBoard==="function") renderBoard(); }, ()=>{});   // 12/11 計算核心的 P／階數
+  d.collection("settings").doc("engineState").onSnapshot?.(x=>{ const n = x?.data?.() || null, o = JSON.stringify(window.engineSt||null), m = JSON.stringify(n); window.engineSt = n; if (o!==m){ if (!$("pg-board").hidden && typeof renderBoard==="function") renderBoard(); homeSoon(); } }, ()=>{});   // 12/11 計算核心的 P／階數、休市日
+  d.collection("settings").doc("closeOrders").onSnapshot?.(x=>{ const n = x?.data?.() || null, o = JSON.stringify(window.closeOrd||null), m = JSON.stringify(n); window.closeOrd = n; if (o!==m) homeSoon(); }, ()=>{});   // 12/11 計算核心換新單前留的「當天的單」，收盤後今日還要看得到（稽核第 1 項）
   d.collection("settings").doc("closeSignal").onSnapshot?.(x=>{ const n = x?.data?.() || null; const o = JSON.stringify(window.closeSig||null), m = JSON.stringify(n); window.closeSig = n; if (o!==m) homeSoon(); }, ()=>{});   // 顧問收到收盤暗號後寫的「已結算下單日」（Tony 12/09）
   d.collection("settings").doc("xirr").onSnapshot?.(x=>{ xirrDoc = x?.data?.() || null; xirrDocReady = true; setTimeout(saveXirr, 1500); }, ()=>{ xirrDocReady = true; });
   setTimeout(()=>{ xirrDocReady = true; saveXirr(); }, 8000); setInterval(saveXirr, 5*60e3);
@@ -4984,7 +4985,8 @@ function hEl(tag, cls, text){ const e=document.createElement(tag); if (cls) e.cl
 // 內容：今買賣的單（orders）、今天的定期定額（playbooks 的 dca.days，遇週末順延到週一）、扣款日過了沒登錄的、固定提醒
 const TD_START = "2026-12-04";   // 這天以前的定期定額不追「沒登錄」
 const tdYmd = d => new Date(d.getTime()-d.getTimezoneOffset()*6e4).toISOString().slice(0,10);
-function tdEff(y, m, day){ const d = new Date(y, m, day); if (d.getMonth()!==m) return null; const w = d.getDay(); if (w===6) d.setDate(d.getDate()+2); else if (w===0) d.setDate(d.getDate()+1); return tdYmd(d); }
+// 定期定額扣款日遇週六日或台股休市日，順延到下一個交易日；休市日讀計算核心的 引擎設定 holidays（engineState.holidays），和 LINE、計算核心同一份（12/11 稽核第 5 項）
+function tdEff(y, m, day){ const d = new Date(y, m, day); if (d.getMonth()!==m) return null; const H = window.engineSt?.holidays?.TW; const hs = Array.isArray(H) ? H : []; for (let i=0; i<20; i++){ const w = d.getDay(); if (w!==0 && w!==6 && !hs.includes(tdYmd(d))) break; d.setDate(d.getDate()+1); } return tdYmd(d); }
 function tdBooks(o){ const l = books.filter(b=>b.symbols && (b.owner||"tony")===o); if (usBook && (usBook.owner||"tony")===o) l.push({id:"tony-us", ...usBook}); return l; }
 function tdAcctFor(bk, sym){
   const as = (bk.accounts||[]).filter(a=>acctById(a));
@@ -5063,7 +5065,9 @@ function homeToday(o){
   const bks = tdBooks(o);
   // 1) 今買賣的單
   const oRows = [], oCount = [], dcaSyms = new Set(), shown = new Set(); let oDate = null;
-  orders.forEach(od=>{
+  // 12/11 稽核第 1 項：計算核心收盤後把單換成下一個交易日，今天的單改存在 db_settings closeOrders（只放日期＝今天的）→ 合併進來，今日才看得到今天沒成交的單，照收盤暗號判 ✓已成交／未成交
+  const snapOrders = Object.entries(window.closeOrd||{}).filter(([id, sn])=>sn && typeof sn==="object" && sn.date===t && !orders.some(od=>od.id===id && od.date===sn.date)).map(([id, sn])=>({id, ...sn}));
+  [...orders, ...snapOrders].forEach(od=>{
     if (od.date && od.date > t) return;   // 12/11 Tony：還沒到日期的單（例如週五收盤後顧問先寫好的下週一單）今天不出現，日期到了才顯示；今買賣預告在顧問對話，不在今日（買單、賣單、所有帳戶一樣）
     const bk = bks.find(b=>b.id===od.id); const a0 = (od.accounts||[])[0];
     if (!bk && acctById(a0)?.owner!==o) return;
@@ -5085,7 +5089,7 @@ function homeToday(o){
       if (!isDca && a && !doneS && !closed){ const w = hEl("div", "td-btns"); if (btn) w.append(btn); w.append(goBtn("記帳", a, x.symbol)); btn = w; }   // 策略單：下單旁邊當天就有記帳按鈕，不用等 16:00（Tony 12/07）
       const r0 = row(acctById(a)?.currency==="USD"?"🇺🇸":"📈", f, sub, btn);
       if (!isDca && !doneS && closed) r0.classList.add("td-dim");
-      oRows.push(r0); shown.add(a+"|"+x.symbol+"|"+side); if (!isDca && !doneS && !closed) oCount.push(r0);
+      r0.dataset.sk = (doneS || (isDca && r0.querySelector(".td-ok")) ? 1 : (!isDca && closed ? 2 : 0)) + "|" + (usd ? 1 : 0) + "|" + x.symbol + "|" + side; oRows.push(r0); shown.add(a+"|"+x.symbol+"|"+side); if (!isDca && !doneS && !closed) oCount.push(r0);
       if (od.date && (!oDate || od.date>oDate)) oDate = od.date;
     }));
   });
@@ -5098,7 +5102,8 @@ function homeToday(o){
     Object.values(grp).forEach(g=>{ const bk = bks.find(b=>(b.accounts||[]).includes(g.a)), f = document.createDocumentFragment();
       f.append(hEl("span", g.side==="買"?"up":"down", g.side), ` ${g.sym} `, hEl("small", "td-nm", bk?.symbols?.[g.sym]?.name || ""));
       const sub = document.createDocumentFragment(); sub.append(hEl("i", "td-pre", "已記帳"), hEl("b", "td-qp", `${fmt(g.sh, g.sh%1?5:0)}股 @ ${fmtPx(g.sym, g.sh>0 ? g.amt/g.sh : 0)}`));
-      oRows.push(row("📈", f, sub, hEl("span", "td-ok", "✓ 已成交"))); }); }
+      { const rf = row("📈", f, sub, hEl("span", "td-ok", "✓ 已成交")); rf.dataset.sk = "1|0|"+g.sym+"|"+g.side; oRows.push(rf); } }); }
+  oRows.sort((a, b)=>(a.dataset.sk||"").localeCompare(b.dataset.sk||"", "en"));   // 12/11 稽核第 4 項：待下單／待記帳 → 已成交 → 未成交；同一組台股在前、美股在後，再按代號（Tony：每個列表都要講得出一條規則）
   sec(oDate && oDate!==t ? `買賣單（${oDate.slice(5).replace("-","/")} 今買賣）` : "今天的買賣單", oRows, true); items.push(...oCount);
   // 2) 今天的定期定額　3) 扣款日過了還沒登錄
   const dRows = [], mRows = [];
@@ -5156,8 +5161,12 @@ function homeToday(o){
       const mine = allTrades.filter(x=>x.symbol===ev.sym && acctOf(x)===ev.acct), usdA = acctById(ev.acct)?.currency==="USD";
       shN = Math.round((holdings(mine.filter(x=>x.date<ev.ex))[ev.sym]?.shares||0)*1e5)/1e5;
       const recd = mine.filter(x=>(x.type==="div"||x.type==="sdiv") && x.date>=ev.ex && (!ev.pay || x.date<=shift(ev.pay,10)));
+      // 12/11 稽核第 3 項：估算金額由程式算（參與／持有股數 × 每股），不再抄顧問留言裡舊股數算的數字；美股稅後（×0.7）、台股稅前
+      let estC = null; if (shN>0){ const sp = String(ev.per||"").match(/(\d+)\s*拆\s*(\d+)/);
+        if (ev.kind==="split" && sp) estC = "分割後約 "+fmt(shN*sp[2]/sp[1], 0)+" 股";
+        else if (ev.kind==="cash"){ const pn = parseFloat(String(ev.per||"").replace(/[^\d.]/g, "")); if (pn>0) estC = usdA ? "估 US$ "+fmt(shN*pn*0.7, 2)+"（稅後）" : "估 "+fmt(shN*pn, 0)+" 元（稅前）"; } }
       const actual = recd.length ? (ev.kind==="stock" ? fmt(recd.reduce((q,x)=>q+(x.shares||0),0), 0)+" 股" : (usdA ? "US$ "+fmt(recd.reduce((q,x)=>q+(x.amount||0),0), 2) : fmt(recd.reduce((q,x)=>q+(x.amount||0),0), 0)+" 元")) : null;
-      sub = [[perTx, shN>0 && (ev.ex>t ? "持 " : "參與 ")+fmt(shN, shN%1 ? 5 : 0)+" 股"].filter(Boolean).join("・"), actual ? "實入 "+actual : (ev.est && "估 "+ev.est)].filter(Boolean).join("\n");   // 兩行：每股・股數／估或實入（Tony 12/10：一行太長被截掉）
+      sub = [[perTx, shN>0 && (ev.ex>t ? "持 " : "參與 ")+fmt(shN, shN%1 ? 5 : 0)+" 股"].filter(Boolean).join("・"), actual ? "實入 "+actual : (estC || (ev.est && "估 "+ev.est))].filter(Boolean).join("\n");   // 兩行：每股・股數／估或實入（Tony 12/10：一行太長被截掉）
     }
     const lab = ev.kind==="split" ? "分割生效" : ev.kind==="stock" ? "除權" : "除息";
     const day = d => d===t ? "今天" : md(d);
