@@ -136,7 +136,7 @@ function compute(){
       }
     }
     if (carry){ const last = S[S.length-1].date;
-      if (bizBetween(seen, td) >= ASK_BIZ) r.asks.push({from:carryFrom, to:last, seen, amt:carry});
+      if (bizBetween(seen, td) >= ASK_BIZ || isAtm(u, carry)) r.asks.push({from:carryFrom, to:last, seen, amt:carry});
       else r.waits.push({from:carryFrom, to:last, seen, amt:carry}); }
     // 帳上有、銀行沒動：交易的入帳／扣款期限已過，卻沒被任何一段對到
     const last = S[S.length-1].date;
@@ -145,7 +145,7 @@ function compute(){
   // 同一人兩個單位一進一出同金額 → 自己轉帳
   const all = Object.values(out);
   all.forEach(x=>x.asks.forEach(q=>{ if (q.pair) return;
-    all.forEach(y=>{ if (y===x || q.pair) return; y.asks.forEach(p=>{ if (!p.pair && y.u.cur===x.u.cur && Math.abs(p.amt+q.amt) <= x.u.tol && Math.abs(Date.parse(p.seen)-Date.parse(q.seen)) <= 2*864e5){
+    all.forEach(y=>{ if (y===x || q.pair) return; y.asks.concat(y.waits).forEach(p=>{ if (!p.pair && y.u.cur===x.u.cur && Math.abs(p.amt+q.amt) <= x.u.tol && Math.abs(Date.parse(p.seen)-Date.parse(q.seen)) <= 2*864e5){
       if (y.u.owner===x.u.owner){ q.pair = p.pair = "轉帳"; } else { q.hint = p.hint = "可能是"+(OWNER[x.u.owner]||"").replace("（代管）","")+"和"+(OWNER[y.u.owner]||"").replace("（代管）","")+"之間轉帳"; } } }); }); }));
   all.forEach(x=>{
     x.asks.forEach(q=>{ const a = answerFor(x.u, q.seen, q.amt); if (a){ q.answer = a; } });
@@ -214,9 +214,10 @@ function nearEntries(u, q){
     .sort((a,b)=>Math.abs(Date.parse(a.date)-Date.parse(q.seen))-Math.abs(Date.parse(b.date)-Date.parse(q.seen)));
 }
 const POS = ["股息","利息","折讓","轉帳進來","其他收入"], NEG = ["信用卡費","房貸","轉帳出去","其他支出"];
-// ATM 提款（Tony 12/13）：只會在 Tony 的中信、國泰世華提，金額是千元整數（容許 15 元跨行手續費）。只當「我猜是」讓 Tony 確認，不自動判定、也不變成規則
+// ATM 提款（Tony 12/13）：只會在 Tony 的中信、國泰世華提，金額是萬元整數（容許 15 元跨行手續費）。只當「我猜是」讓 Tony 確認，不自動判定、也不變成規則；
+// 這種減少不等 2 個營業日，看到就問。和別的帳戶（含還在等的）一進一出同金額時，照舊判成轉帳
 const ATM_ACCTS = ["ctbc-cash","cathay-cash"];
-function isAtm(u, a){ const x = -a; return u.owner==="tony" && x >= 1000 && u.ids.some(id=>ATM_ACCTS.includes(id)) && Math.abs(x - Math.round(x/1000)*1000) <= 15; }
+function isAtm(u, a){ const x = -a; return u.owner==="tony" && x >= 10000 && u.ids.some(id=>ATM_ACCTS.includes(id)) && Math.abs(x - Math.round(x/10000)*10000) <= 15; }
 const NO_RULE = new Set(["股息","餘額記錯","晚點再說","ATM 提款"]);   // 這些只回答這次，不變成規則
 function choices(u, q){
   const c = q.amt>0 ? (u.owner!=="tony" ? ["本金投入"] : []).concat(POS) : (u.owner==="tony" ? ["轉給小C／小金庫"] : []).concat(u.owner==="tony" && u.ids.some(id=>ATM_ACCTS.includes(id)) ? ["ATM 提款"] : [], NEG);
