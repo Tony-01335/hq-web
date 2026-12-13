@@ -34,9 +34,10 @@ main{display:grid;gap:20px;padding:16px;justify-content:center;grid-template-col
 .stop i{width:11px;height:11px;border-radius:50%;background:var(--route);border:2px solid var(--halo);flex:none;margin-left:-5.5px}
 .stop span{background:light-dark(rgba(255,255,255,.88),rgba(11,34,50,.85));padding:1px 7px;border-radius:6px}
 #mk{width:0;height:0}
-#mk .dot{position:absolute;left:-9px;top:-9px;width:18px;height:18px;border-radius:50%;background:var(--route);border:3px solid #fff;box-shadow:0 0 0 0 rgba(225,29,36,.5);animation:pulse 1.6s infinite}
+#mk .dot{position:absolute;left:-9px;top:-9px;width:18px;height:18px;border-radius:50%;background:var(--route);border:3px solid #fff;}
+#mk .dot::after{content:"";position:absolute;inset:-3px;border-radius:50%;background:var(--route);opacity:.5;animation:pulse 1.6s infinite;will-change:transform,opacity;z-index:-1}
 #mk svg{position:absolute;left:-17px;top:-17px;width:34px;height:34px;filter:drop-shadow(0 2px 2px rgba(0,0,0,.35))}
-@keyframes pulse{to{box-shadow:0 0 0 16px rgba(225,29,36,0)}}
+@keyframes pulse{to{transform:scale(2.6);opacity:0}}
 #cap{max-width:74%;background:light-dark(#fff,#16262f);border-radius:14px;padding:8px 14px 10px;box-shadow:0 6px 18px rgba(0,0,0,.22);text-align:center}
 #cap::after{content:"";position:absolute;left:50%;bottom:-7px;margin-left:-7px;border:7px solid transparent;border-bottom:0;border-top-color:light-dark(#fff,#16262f)}
 #cap b{display:block;font-size:clamp(20px,6.2cqw,30px);line-height:1.15;font-weight:900}
@@ -101,13 +102,13 @@ ol li .bad{grid-column:1/-1;color:var(--route);font-size:13px}
  #panel.open{display:block}
  #closeP{display:inline-block;float:right}
 }
-@media(prefers-reduced-motion:reduce){#mk .dot{animation:none}}
+@media(prefers-reduced-motion:reduce){#mk .dot::after{animation:none;display:none}}
 </style>
 </head>
 <body>
 <main>
 <section id="stage" aria-label="人生軌跡播放畫面">
- <svg id="map" aria-hidden="true"><g id="world"><path class="land" id="landP"/><path class="land" id="twP"/><path class="border" id="bordP"/><path class="town" id="townP"/><path class="county" id="ctyP"/><path class="halo" id="haloP"/><path class="line" id="lineP"/></g></svg>
+ <canvas id="map" aria-hidden="true"></canvas>
  <div id="ov"><div id="ctxL"></div><div id="stopsL"></div><div id="mk"></div><div id="cap" hidden></div></div>
  <div id="ttl"></div>
  <div id="intro"><b></b><span></span></div>
@@ -154,9 +155,9 @@ const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const ease=t=>t<.5?4*t*t*t:1-(-2*t+2)**3/2;
-const stage=$('stage'),gW=$('world');
+const stage=$('stage'),cv=$('map'),cx2d=cv.getContext('2d');
 const MINW=.28; // 最小視野：畫面寬約 10 公里
-let projV=0,twn=null;
+let projV=0,twn=null,w110=null;
 let W=1,H=1,world,tw,data,defData,proj,P=[],segs=[],total=1,t=0,playing=false,speed=1,last=0;
 
 function hav(a,b){const R=6371,r=Math.PI/180,dl=(b.lat-a.lat)*r,dn=(b.lon-a.lon)*r;const h=Math.sin(dl/2)**2+Math.cos(a.lat*r)*Math.cos(b.lat*r)*Math.sin(dn/2)**2;return 2*R*Math.asin(Math.sqrt(h))}
@@ -202,15 +203,42 @@ function makeProj(pts){
   lon0=edge+180;}
  return d3.geoMercator().rotate([-lon0,0]).scale(1000/(2*Math.PI)).translate([500,500]).precision(.2);
 }
+// ---- 地圖圖層：先投影成 Path2D（以 1000 為世界寬的座標），每格只畫畫面內的部分 ----
+let LY={};
+function chunks(gp,geoms){return geoms.map(g=>{const d=gp(g);if(!d)return null;return{p:new Path2D(d),b:gp.bounds(g).flat()}}).filter(Boolean)}
+const lines=m=>m.coordinates.map(c=>({type:'LineString',coordinates:c}));
 function drawBase(){
  const gp=d3.geoPath(proj);
- const cs=topojson.feature(world,world.objects.countries);
- $('landP').setAttribute('d',gp(cs));
- $('bordP').setAttribute('d',gp(topojson.mesh(world,world.objects.countries,(a,b)=>a!==b)));
- $('twP').setAttribute('d',gp(topojson.feature(tw,tw.objects.nation)));
- $('ctyP').setAttribute('d',gp(topojson.mesh(tw,tw.objects.counties,(a,b)=>a!==b)));
- if(twn)$('townP').setAttribute('d',gp(topojson.mesh(twn,twn.objects.towns,(a,b)=>a!==b)));
+ LY={land:chunks(gp,topojson.feature(world,world.objects.countries).features),
+  bord:chunks(gp,lines(topojson.mesh(world,world.objects.countries,(a,b)=>a!==b))),
+  tw:chunks(gp,topojson.feature(tw,tw.objects.nation).features),
+  cty:chunks(gp,lines(topojson.mesh(tw,tw.objects.counties,(a,b)=>a!==b))),
+  town:twn?chunks(gp,lines(topojson.mesh(twn,twn.objects.towns,(a,b)=>a!==b))):[]};
+ if(w110)Object.assign(LY,{land0:chunks(gp,topojson.feature(w110,w110.objects.countries).features),bord0:chunks(gp,lines(topojson.mesh(w110,w110.objects.countries,(a,b)=>a!==b)))});
  projV++;
+}
+// 顏色從 CSS 變數讀（跟著淺色／深色主題）
+let COL={};
+function readColors(){const d=document.createElement('i');d.style.display='none';document.body.append(d);for(const k of['sea','land','edge','route','halo']){d.style.color=`var(--${k})`;COL[k]=getComputedStyle(d).color}d.remove()}
+function drawMap(S,k,tx,ty,w){
+ const dpr=Math.min(devicePixelRatio||1,2),c=cx2d;
+ if(cv.width!==Math.round(W*dpr)||cv.height!==Math.round(H*dpr)){cv.width=Math.round(W*dpr);cv.height=Math.round(H*dpr)}
+ c.setTransform(1,0,0,1,0,0);c.globalAlpha=1;c.setLineDash([]);c.fillStyle=COL.sea;c.fillRect(0,0,cv.width,cv.height);
+ c.setTransform(k*dpr,0,0,k*dpr,tx*dpr,ty*dpr);
+ const v0=-tx/k,v1=(W-tx)/k,u0=-ty/k,u1=(H-ty)/k,vis=b=>b[2]>=v0&&b[0]<=v1&&b[3]>=u0&&b[1]<=u1;
+ const far=w>150&&LY.land0,near=w<150;
+ c.fillStyle=COL.land;for(const f of far?LY.land0:LY.land)if(vis(f.b))c.fill(f.p);
+ if(near)for(const f of LY.tw)if(vis(f.b))c.fill(f.p);
+ c.strokeStyle=COL.edge;c.lineWidth=1/k;c.lineJoin='round';
+ for(const f of far?LY.bord0:LY.bord)if(vis(f.b))c.stroke(f.p);
+ if(near){c.globalAlpha=.9;c.lineWidth=.8/k;for(const f of LY.cty)if(vis(f.b))c.stroke(f.p)}
+ if(w<14&&LY.town.length){c.globalAlpha=.55;c.lineWidth=.5/k;c.setLineDash([3/k,3/k]);for(const f of LY.town)if(vis(f.b))c.stroke(f.p);c.setLineDash([])}
+ // 路線：已走完的每段 + 正在走的那段
+ const full=S.sg.k==='move'?S.sg.i:S.arr,ps=[];
+ for(let i=1;i<full&&i<P.length;i++){const L=P[i].leg;if(!L.p2d)L.p2d=new Path2D(L.dstr);ps.push(L.p2d)}
+ if(S.part)ps.push(new Path2D(partD(S.part[0],S.part[1])));
+ c.lineCap='round';c.globalAlpha=.85;c.strokeStyle=COL.halo;c.lineWidth=8/k;for(const p of ps)c.stroke(p);
+ c.globalAlpha=1;c.strokeStyle=COL.route;c.lineWidth=4/k;for(const p of ps)c.stroke(p);
 }
 
 // ---- 建立播放時間表 ----
@@ -283,16 +311,13 @@ function stateAt(t){
 }
 
 // ---- 畫一格 ----
-const ctxPool=[],stopEls=[];
+const ctxPool=[],stopEls=[];let lastCur=-1;
 function render(){
  if(!segs.length)return;
  const S=stateAt(t);if(pick){S.v=pick.v;S.mk=null;S.cap=null}const[cx,cy,w]=S.v;const k=W/w,tx=W/2-cx*k,ty=H/2-cy*k;
- gW.setAttribute('transform',`translate(${tx},${ty}) scale(${k})`);
+ drawMap(S,k,tx,ty,w);
+ $('ctxL').style.visibility=S.sg.k==='intro'&&!pick?'hidden':'';
  const sc=p=>[p.x*k+tx,p.y*k+ty];
- // 路線
- let d='';const full=S.sg.k==='move'?S.sg.i:S.arr;for(let i=1;i<full&&i<P.length;i++)d+=legD(P[i]);
- if(S.part)d+=partD(S.part[0],S.part[1]);
- $('haloP').setAttribute('d',d);$('lineP').setAttribute('d',d);
  // 站點標籤
  const occ=[],seen=new Set();
  for(let i=P.length-1;i>=0;i--){const p=P[i],el=stopEls[i];let on=i<S.arr&&!seen.has(p.place);const[x,y]=sc(p);const b=[x-6,y-11,x+p.place.length*14+24,y+11];
@@ -301,7 +326,7 @@ function render(){
   el.style.display=on?'':'none';if(on){occ.push(b);el.style.transform=`translate(${x}px,${y}px) translateY(-50%)`}}
  // 背景城市名
  // 拉得很近時（畫面寬不到約 90 公里）也顯示鄉鎮名
- let n=0;const big=w>60,near=w<2.5,lim=near?24:16;$('townP').style.opacity=w<14?'':0;
+ let n=0;const big=w>60,near=w<2.5,lim=near?24:16;
  for(const g of GZ){if((g.r===3&&!(near&&g.lab))||(big&&g.r===2))continue;
   if(g._v!==projV){g._p=proj([g.lon,g.lat]);g._v=projV}const[px,py]=g._p;const x=px*k+tx,y=py*k+ty;if(x<8||x>W-60||y<70||y>H-150)continue;
   if(P.some(p=>Math.hypot(p.x*k+tx-x,p.y*k+ty-y)<24))continue;
@@ -334,7 +359,7 @@ function render(){
  $('km').textContent=Math.round(S.km).toLocaleString('zh-TW')+' 公里';
  $('cnt').textContent=`第 ${Math.max(1,S.arr)} / ${P.length} 站`;
  if(!seeking)$('seek').value=Math.round(t/total*1000);
- document.querySelectorAll('#list li').forEach((li,i)=>li.classList.toggle('cur',i===Math.max(0,S.arr-1)));
+ const cur=Math.max(0,S.arr-1);if(cur!==lastCur){lastCur=cur;document.querySelectorAll('#list li').forEach((li,i)=>li.classList.toggle('cur',i===cur))}
 }
 const PLANE='<svg viewBox="0 0 24 24"><path fill="#fff" stroke="#c81e1e" stroke-width="1.2" stroke-linejoin="round" d="M12 1.5c.9 0 1.5 1 1.5 2.2V9l7.5 4.6v2.1l-7.5-2.4v5l2.3 1.8v1.7L12 20.9l-3.8.9v-1.7l2.3-1.8v-5L3 15.7v-2.1L10.5 9V3.7c0-1.2.6-2.2 1.5-2.2z"/></svg>';
 
@@ -356,7 +381,9 @@ function setupScene(){
 let seeking=false;
 const ICON={p:'<svg viewBox="0 0 24 24"><path fill="currentColor" d="M7 4l13 8-13 8z"/></svg>',s:'<svg viewBox="0 0 24 24"><path fill="currentColor" d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg>'};
 function setPlay(v){playing=v;$('play').innerHTML=v?ICON.s:ICON.p;$('play').setAttribute('aria-label',v?'暫停':'播放');if(v){if(t>=total)t=0;last=performance.now();requestAnimationFrame(tick)}}
-function tick(now){if(!playing)return;t=Math.min(total,t+(now-last)/1000*speed);last=now;render();if(t>=total){setPlay(false);return}requestAnimationFrame(tick)}
+// 每秒畫 30 格就夠順，手機比較不會熱
+let lastDraw=0;
+function tick(now){if(!playing)return;t=Math.min(total,t+(now-last)/1000*speed);last=now;if(now-lastDraw>=31||t>=total){lastDraw=now;render()}if(t>=total){setPlay(false);return}requestAnimationFrame(tick)}
 $('play').onclick=()=>setPlay(!playing);
 $('restart').onclick=()=>{t=0;render();setPlay(true)};
 $('seek').oninput=e=>{seeking=true;t=e.target.value/1000*total;render()};
@@ -416,6 +443,7 @@ async function getJSON(u,label){const r=await fetch(u);if(!r.ok)throw new Error(
  for(;;){const{done,value}=await rd.read();if(done)break;ch.push(value);n+=value.length;$('load').textContent=`載入${label}… ${(n/1024|0)} KB`}
  return JSON.parse(new TextDecoder().decode(await new Blob(ch).arrayBuffer()))}
 (async()=>{
+ try{w110=await getJSON('world-110m.json','世界地圖（簡化）')}catch{}
  try{world=await getJSON('world.json','世界地圖');tw=await getJSON('taiwan.json','台灣地圖')}catch(e){$('load').textContent='地圖載入失敗，請重新整理';return}
  try{twn=await getJSON('towns.json','鄉鎮界線')}catch{}
  try{defData=await getJSON('journey.json','站點')}catch{defData=SAMPLE}
@@ -424,6 +452,8 @@ async function getJSON(u,label){const r=await fetch(u);if(!r.ok)throw new Error(
  let saved=null;try{saved=JSON.parse(localStorage.getItem(KEY)||'null')}catch{}
  data=saved&&Array.isArray(saved.stops)?saved:structuredClone(defData);
  if(saved)msg('目前顯示的是你在這台裝置上編輯過的版本');
+ readColors();new MutationObserver(()=>{readColors();render()}).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+ matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{readColors();render()});
  $('load').remove();renderList();setupScene();setPlay(false);
 })();
 }
