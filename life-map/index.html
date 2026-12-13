@@ -147,11 +147,29 @@ let W=1,H=1,world,tw,data,defData,proj,P=[],segs=[],total=1,t=0,playing=false,sp
 
 function hav(a,b){const R=6371,r=Math.PI/180,dl=(b.lat-a.lat)*r,dn=(b.lon-a.lon)*r;const h=Math.sin(dl/2)**2+Math.cos(a.lat*r)*Math.cos(b.lat*r)*Math.sin(dn/2)**2;return 2*R*Math.asin(Math.sqrt(h))}
 // 距離：飛機用大圓距離；陸路用 road.js 查好的道路距離（roadKm），還沒查的先用直線 ×1.3 估計
-function legKm(a,p){if(p.mode==='fly')return hav(a.g,p.g);if(p.roadKm!=null&&p.roadKey===roadKey(a,p))return+p.roadKm;return hav(a.g,p.g)*1.3}
+// 台灣路網（roadnet.json）：在主要道路上找最短路，手機上新增的站點也能沿道路走
+let NET=null;
+function setNet(n){const adj=n.nodes.map(()=>[]);n.edges.forEach((e,k)=>{adj[e[0]].push([e[1],e[2],k,0]);adj[e[1]].push([e[0],e[2],k,1])});NET={...n,adj};routeCache.clear()}
+const routeCache=new Map();
+function nearNode(g){let b=-1,bd=1e9;NET.nodes.forEach((n,i)=>{const d=hav(g,{lat:n[1],lon:n[0]});if(d<bd){bd=d;b=i}});return[b,bd]}
+function netRoute(ga,gb){
+ if(!NET)return null;const key=[ga.lat,ga.lon,gb.lat,gb.lon].join();if(routeCache.has(key))return routeCache.get(key);
+ let r=null;const[s,ds]=nearNode(ga),[e,de]=nearNode(gb);
+ if(ds<30&&de<30&&s!==e){
+  const N=NET.nodes.length,dist=new Float64Array(N).fill(Infinity),prev=new Int32Array(N).fill(-1),pe=[],done=new Uint8Array(N);dist[s]=0;
+  for(;;){let u=-1,bd=Infinity;for(let i=0;i<N;i++)if(!done[i]&&dist[i]<bd){bd=dist[i];u=i}if(u<0||u===e)break;done[u]=1;
+   for(const[v,w,k,rev]of NET.adj[u]){if(dist[u]+w<dist[v]){dist[v]=dist[u]+w;prev[v]=u;pe[v]=[k,rev]}}}
+  if(isFinite(dist[e])){const segs=[];for(let v=e;v!==s;v=prev[v]){const[k,rev]=pe[v];const pts=NET.edges[k][3];segs.unshift(rev?[...pts].reverse():pts)}
+   const path=[].concat(...segs);r={km:dist[e]+(ds+de)*1.2,path}}}
+ routeCache.set(key,r);return r}
+// 陸路路線：road.js 查好的最準；沒有就用路網找；都沒有才畫弧線、用直線×1.3 估計
+function groundRoute(a,p,ga,gb){if(p.roadKm!=null&&p.roadKey===roadKey(a,p)&&Array.isArray(p.roadPath))return{km:+p.roadKm,path:p.roadPath,src:'exact'};
+ const r=netRoute(ga,gb);return r?{...r,src:'net'}:null}
+function legKm(a,p){if(p.mode==='fly')return hav(a.g,p.g);const r=groundRoute(a,p,a.g,p.g);return r?r.km:hav(a.g,p.g)*1.3}
 function legNote(s,i){if(!i)return'';const a=data.stops[i-1],ga=resolve(a),gb=resolve(s);if(!ga||!gb)return'';
  if(s.mode==='fly')return`飛行約 ${Math.round(hav(ga,gb)).toLocaleString('zh-TW')} 公里`;
- if(s.roadKm!=null&&s.roadKey===roadKey(a,s))return`道路 ${Math.round(s.roadKm).toLocaleString('zh-TW')} 公里`;
- return`約 ${Math.round(hav(ga,gb)*1.3).toLocaleString('zh-TW')} 公里（估計，還沒查道路）`}
+ const r=groundRoute(a,s,ga,gb);if(r)return`道路${r.src==='net'?'約':''} ${Math.round(r.km).toLocaleString('zh-TW')} 公里`;
+ return`約 ${Math.round(hav(ga,gb)*1.3).toLocaleString('zh-TW')} 公里（估計，這段沒有道路資料）`}
 function yearOf(d){const m=String(d||'').match(/\d{4}/);return m?+m[0]:null}
 
 // ---- 投影：把站點經度最大空隙放到地圖邊緣，跨太平洋也不會斷 ----
@@ -186,8 +204,8 @@ function build(){
   const bend=(p.mode==='fly'?.22:.08)*(i%2?1:-1);
   const L=p.leg={a,km:legKm(a,p)};
   // 路線點：陸路有查好的道路路線就沿道路走，否則畫弧線
-  const road=p.mode!=='fly'&&Array.isArray(p.roadPath)&&p.roadKey===roadKey(a,p)&&p.roadPath.length>1;
-  if(road)L.pts=[[a.x,a.y],...p.roadPath.map(q=>proj(q)),[p.x,p.y]];
+  const gr=p.mode!=='fly'?groundRoute(a,p,a.g,p.g):null;
+  if(gr&&gr.path.length>1)L.pts=[[a.x,a.y],...gr.path.map(q=>proj(q)),[p.x,p.y]];
   else{const c={x:(a.x+p.x)/2-dy*bend,y:(a.y+p.y)/2+dx*bend};L.pts=[];for(let j=0;j<=48;j++){const s=j/48,u=1-s;L.pts.push([u*u*a.x+2*u*s*c.x+s*s*p.x,u*u*a.y+2*u*s*c.y+s*s*p.y])}}
   L.cum=[0];for(let j=1;j<L.pts.length;j++)L.cum.push(L.cum[j-1]+Math.hypot(L.pts[j][0]-L.pts[j-1][0],L.pts[j][1]-L.pts[j-1][1]));
   L.len=L.cum[L.cum.length-1]||1e-9;L.dstr='M'+L.pts.map(q=>q[0].toFixed(3)+','+q[1].toFixed(3)).join('L');
@@ -312,7 +330,7 @@ document.addEventListener('keydown',e=>{if(e.code==='Space'&&!/INPUT|TEXTAREA|SE
 new ResizeObserver(()=>{const r=stage.getBoundingClientRect();if(Math.abs(r.width-W)<1&&Math.abs(r.height-H)<1)return;W=r.width;H=r.height;if(world){const tt=t;build();t=Math.min(tt,total);render()}}).observe(stage);
 
 // ---- 編輯面板 ----
-$('places').innerHTML=GZ.map(g=>`<option value="${esc(g.n)}">`).join('');
+$('places').innerHTML=GZ.filter(g=>!g.town||(/[區鎮鄉市]$/.test(g.n)&&g.n.length<=4)).map(g=>`<option value="${esc(g.n)}">`).join('');
 function rowHTML(s,i){const ok=resolve(s);return`<li data-i="${i}"><span class="n">${i+1}</span>
 <input data-k="date" value="${esc(s.date)}" placeholder="年份" aria-label="時間">
 <input data-k="place" value="${esc(s.place)}" list="places" placeholder="地點" aria-label="地點">
@@ -346,6 +364,7 @@ async function getJSON(u,label){const r=await fetch(u);if(!r.ok)throw new Error(
 (async()=>{
  try{world=await getJSON('world.json','世界地圖');tw=await getJSON('taiwan.json','台灣地圖')}catch(e){$('load').textContent='地圖載入失敗，請重新整理';return}
  try{defData=await getJSON('journey.json','站點')}catch{defData=SAMPLE}
+ try{setNet(await getJSON('roadnet.json','道路路網'))}catch{}
  let saved=null;try{saved=JSON.parse(localStorage.getItem(KEY)||'null')}catch{}
  data=saved&&Array.isArray(saved.stops)?saved:structuredClone(defData);
  if(saved)msg('目前顯示的是你在這台裝置上編輯過的版本');
