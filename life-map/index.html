@@ -146,6 +146,7 @@ ol li .bad{grid-column:1/-1;color:var(--route);font-size:13px}
   <button class="btn" id="pasteB">貼上資料</button>
   <button class="btn" id="reset">還原預設</button>
  </div>
+ <div class="btns" id="undoRow" style="display:none"><button class="btn pri" id="undo">找回還原前的資料</button></div>
  <h2 style="margin-top:22px">家人（人生線）</h2>
  <p class="hint">每個家人一條線。兩人住得越近，線就靠得越近。沒填的先照常理推：爸媽住在你的出生地、結婚後老婆跟你住、小孩出生後跟你住。住所一行一筆，例如「1998 台中」。</p>
  <div id="fam"></div>
@@ -437,7 +438,10 @@ $('apply').onclick=()=>{setPlay(false);const raw=$('paste').value.trim();if(raw)
  setupScene();closePanel();setPlay(true);msg('')};
 $('copy').onclick=async()=>{const txt=JSON.stringify(data,null,1);try{await navigator.clipboard.writeText(txt);msg('已複製，可以直接貼給 Claude')}catch{$('paste').style.display='block';$('paste').value=txt;$('paste').select();msg('無法自動複製，請手動複製下面的文字')}};
 $('pasteB').onclick=()=>{$('paste').style.display='block';$('paste').focus()};
-$('reset').onclick=()=>{data=structuredClone(defData);try{localStorage.removeItem(KEY)}catch{}renderList();setupScene();msg('已還原成預設資料')};
+const BAK='lifemap.bak';
+const showUndo=()=>{let b=null;try{b=localStorage.getItem(BAK)}catch{}$('undoRow').style.display=b?'flex':'none'};
+$('reset').onclick=()=>{try{const cur=localStorage.getItem(KEY);if(cur)localStorage.setItem(BAK,cur);localStorage.removeItem(KEY)}catch{}data=structuredClone(defData);renderList();setupScene();showUndo();msg('已還原成預設資料。原本的資料有留一份備份，按「找回還原前的資料」就能拿回來')};
+$('undo').onclick=()=>{try{const b=JSON.parse(localStorage.getItem(BAK));if(!Array.isArray(b.stops))throw 0;data=b;save();localStorage.removeItem(BAK)}catch{msg('找不到備份');return}renderList();setupScene();showUndo();msg('已找回還原前的資料')};
 const msg=s=>{$('msg').textContent=s};
 function save(){try{localStorage.setItem(KEY,JSON.stringify(data))}catch{}}
 $('editBtn').onclick=()=>{setPlay(false);$('panel').classList.add('open')};
@@ -546,6 +550,7 @@ async function getJSON(u,label){const r=await fetch(u);if(!r.ok)throw new Error(
  let saved=null;try{saved=JSON.parse(localStorage.getItem(KEY)||'null')}catch{}
  data=saved&&Array.isArray(saved.stops)?saved:structuredClone(defData);
  if(saved)msg('目前顯示的是你在這台裝置上編輯過的版本');
+ showUndo();
  readColors();new MutationObserver(()=>{readColors();render()}).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
  matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{readColors();render()});
  $('load').remove();renderList();setupScene();setPlay(false);
