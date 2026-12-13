@@ -74,6 +74,7 @@ ol li .n{position:absolute;left:-8px;top:-8px;width:22px;height:22px;border-radi
 ol li .note{grid-column:1/-1}
 ol li .row{grid-column:1/-1;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 ol li .row select{flex:1}
+ol li .km{grid-column:1/-1;color:var(--mute);font-size:13px}
 ol li .bad{grid-column:1/-1;color:var(--route);font-size:13px}
 .ib{width:40px;height:40px;border-radius:10px;border:1px solid var(--line);background:var(--bg);cursor:pointer;font-size:15px}
 .btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
@@ -130,12 +131,10 @@ ol li .bad{grid-column:1/-1;color:var(--route);font-size:13px}
 </main>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/topojson/3.0.2/topojson.min.js"></script>
+<script src="places.js"></script>
 <script>
 {
 // ---- 地點表：名稱, 緯度, 經度, 等級(1 世界大城, 2 台灣城市, 3 只供輸入) ----
-const GZ=`台北,25.0330,121.5654,2|新北,25.0119,121.4637,3|基隆,25.1283,121.7419,2|桃園,24.9936,121.3010,2|新竹,24.8138,120.9675,2|竹北,24.8387,121.0040,3|苗栗,24.5602,120.8214,2|台中,24.1477,120.6736,2|彰化,24.0809,120.5385,2|南投,23.9096,120.6848,2|斗六,23.7092,120.5431,2|雲林,23.7092,120.5431,3|嘉義,23.4801,120.4491,2|台南,22.9999,120.2270,2|高雄,22.6273,120.3014,2|屏東,22.6762,120.4929,2|宜蘭,24.7570,121.7533,2|花蓮,23.9872,121.6015,2|台東,22.7583,121.1444,2|澎湖,23.5655,119.5793,2|馬公,23.5655,119.5793,3|金門,24.4493,118.3767,2|馬祖,26.1597,119.9497,2|墾丁,21.9483,120.7798,3|淡水,25.1677,121.4456,3|日月潭,23.8572,120.9150,3|桃園機場,25.0797,121.2342,3|東京,35.6762,139.6503,1|大阪,34.6937,135.5023,1|京都,35.0116,135.7681,3|福岡,33.5902,130.4017,1|沖繩,26.2124,127.6809,1|首爾,37.5665,126.9780,1|釜山,35.1796,129.0756,1|香港,22.3193,114.1694,1|澳門,22.1987,113.5439,3|上海,31.2304,121.4737,1|北京,39.9042,116.4074,1|深圳,22.5431,114.0579,1|廣州,23.1291,113.2644,1|東莞,23.0207,113.7518,3|蘇州,31.2989,120.5853,1|昆山,31.3856,120.9807,3|杭州,30.2741,120.1551,1|南京,32.0603,118.7969,1|廈門,24.4798,118.0894,1|福州,26.0745,119.2965,1|成都,30.5728,104.0668,1|重慶,29.5630,106.5516,1|武漢,30.5928,114.3055,1|天津,39.3434,117.3616,1|新加坡,1.3521,103.8198,1|吉隆坡,3.1390,101.6869,1|檳城,5.4164,100.3327,3|曼谷,13.7563,100.5018,1|清邁,18.7883,98.9853,3|胡志明市,10.8231,106.6297,1|河內,21.0278,105.8342,1|馬尼拉,14.5995,120.9842,1|雅加達,-6.2088,106.8456,1|峇里島,-8.3405,115.0920,3|新德里,28.6139,77.2090,1|孟買,19.0760,72.8777,1|杜拜,25.2048,55.2708,1|雪梨,-33.8688,151.2093,1|墨爾本,-37.8136,144.9631,1|布里斯本,-27.4698,153.0251,3|奧克蘭,-36.8485,174.7633,1|洛杉磯,34.0522,-118.2437,1|舊金山,37.7749,-122.4194,1|聖荷西,37.3382,-121.8863,3|西雅圖,47.6062,-122.3321,1|紐約,40.7128,-74.0060,1|波士頓,42.3601,-71.0589,1|芝加哥,41.8781,-87.6298,1|休士頓,29.7604,-95.3698,1|拉斯維加斯,36.1699,-115.1398,3|檀香山,21.3069,-157.8583,1|夏威夷,21.3069,-157.8583,3|溫哥華,49.2827,-123.1207,1|多倫多,43.6532,-79.3832,1|墨西哥城,19.4326,-99.1332,1|聖保羅,-23.5505,-46.6333,1|倫敦,51.5074,-0.1278,1|巴黎,48.8566,2.3522,1|柏林,52.5200,13.4050,1|慕尼黑,48.1351,11.5820,3|法蘭克福,50.1109,8.6821,1|阿姆斯特丹,52.3676,4.9041,1|羅馬,41.9028,12.4964,1|米蘭,45.4642,9.1900,3|巴塞隆納,41.3851,2.1734,3|馬德里,40.4168,-3.7038,1|蘇黎世,47.3769,8.5417,3|維也納,48.2082,16.3738,1|布拉格,50.0755,14.4378,3|伊斯坦堡,41.0082,28.9784,1|莫斯科,55.7558,37.6173,1|開羅,30.0444,31.2357,1`
- .split('|').map(s=>{const a=s.split(',');return{n:a[0],lat:+a[1],lon:+a[2],r:+a[3]}});
-const ALIAS={'臺北':'台北','臺中':'台中','臺南':'台南','臺東':'台東','板橋':'新北','新竹市':'新竹','高雄市':'高雄','台北市':'台北','台中市':'台中','台南市':'台南','桃園市':'桃園','東京都':'東京','San Francisco':'舊金山','Tokyo':'東京','Shanghai':'上海'};
 const KEY='lifemap.v1';
 const SAMPLE={"title":"我的人生軌跡圖","sample":true,"stops":[{"date":"1980","place":"台南","title":"出生","note":"","mode":"ground"},{"date":"1998","place":"台北","title":"北上讀大學","note":"","mode":"ground"},{"date":"2009","place":"上海","title":"外派上海","note":"","mode":"fly"}]};
 
@@ -146,16 +145,13 @@ const ease=t=>t<.5?4*t*t*t:1-(-2*t+2)**3/2;
 const stage=$('stage'),gW=$('world');
 let W=1,H=1,world,tw,data,defData,proj,P=[],segs=[],total=1,t=0,playing=false,speed=1,last=0;
 
-function resolve(s){
- if(s.lat!=null&&s.lon!=null&&s.lat!==''&&s.lon!=='')return{lat:+s.lat,lon:+s.lon};
- const q=String(s.place||'').trim();
- const m=q.match(/^\s*(-?\d+(?:\.\d+)?)\s*[,，\s]\s*(-?\d+(?:\.\d+)?)\s*$/);
- if(m)return{lat:+m[1],lon:+m[2]};
- const nm=ALIAS[q]||q;
- const g=GZ.find(g=>g.n===nm)||GZ.find(g=>nm&&(g.n.includes(nm)||nm.includes(g.n)));
- return g?{lat:g.lat,lon:g.lon}:null;
-}
 function hav(a,b){const R=6371,r=Math.PI/180,dl=(b.lat-a.lat)*r,dn=(b.lon-a.lon)*r;const h=Math.sin(dl/2)**2+Math.cos(a.lat*r)*Math.cos(b.lat*r)*Math.sin(dn/2)**2;return 2*R*Math.asin(Math.sqrt(h))}
+// 距離：飛機用大圓距離；陸路用 road.js 查好的道路距離（roadKm），還沒查的先用直線 ×1.3 估計
+function legKm(a,p){if(p.mode==='fly')return hav(a.g,p.g);if(p.roadKm!=null&&p.roadKey===roadKey(a,p))return+p.roadKm;return hav(a.g,p.g)*1.3}
+function legNote(s,i){if(!i)return'';const a=data.stops[i-1],ga=resolve(a),gb=resolve(s);if(!ga||!gb)return'';
+ if(s.mode==='fly')return`飛行約 ${Math.round(hav(ga,gb)).toLocaleString('zh-TW')} 公里`;
+ if(s.roadKm!=null&&s.roadKey===roadKey(a,s))return`道路 ${Math.round(s.roadKm).toLocaleString('zh-TW')} 公里`;
+ return`約 ${Math.round(hav(ga,gb)*1.3).toLocaleString('zh-TW')} 公里（估計，還沒查道路）`}
 function yearOf(d){const m=String(d||'').match(/\d{4}/);return m?+m[0]:null}
 
 // ---- 投影：把站點經度最大空隙放到地圖邊緣，跨太平洋也不會斷 ----
@@ -188,7 +184,7 @@ function build(){
  let km=0;
  P.forEach((p,i)=>{p.km0=km;if(!i)return;const a=P[i-1],dx=p.x-a.x,dy=p.y-a.y,d=Math.hypot(dx,dy)||1e-6;
   const bend=(p.mode==='fly'?.22:.08)*(i%2?1:-1);
-  p.leg={a,c:{x:(a.x+p.x)/2-dy*bend,y:(a.y+p.y)/2+dx*bend},d,km:hav(a.g,p.g)};
+  p.leg={a,c:{x:(a.x+p.x)/2-dy*bend,y:(a.y+p.y)/2+dx*bend},d,km:legKm(a,p)};
   p.leg.w=clamp(Math.max(Math.abs(dx),Math.abs(dy)*W/H)*1.9,3,900);km+=p.leg.km;p.km1=km});
  segs=[];let T=0;const add=s=>{s.t0=T;T+=s.dur;segs.push(s)};
  if(!P.length){total=1;return}
@@ -315,7 +311,7 @@ function rowHTML(s,i){const ok=resolve(s);return`<li data-i="${i}"><span class="
 <input class="note" data-k="note" value="${esc(s.note)}" placeholder="一句補充（可空白）" aria-label="補充">
 <div class="row"><select data-k="mode" aria-label="怎麼過去">${i?'':'<option value="ground">起點</option>'}<option value="ground"${s.mode!=='fly'?' selected':''}>陸路過去</option><option value="fly"${s.mode==='fly'?' selected':''}>搭飛機過去</option></select>
 <button class="ib" data-a="up" aria-label="上移">↑</button><button class="ib" data-a="down" aria-label="下移">↓</button><button class="ib" data-a="del" aria-label="刪除">✕</button></div>
-${ok?'':'<div class="bad">找不到這個地點，請改打城市名或「緯度,經度」</div>'}</li>`}
+${ok&&i?`<div class="km">${legNote(s,i)}</div>`:''}${ok?'':'<div class="bad">找不到這個地點，請改打城市名或「緯度,經度」</div>'}</li>`}
 function renderList(){$('list').innerHTML=data.stops.map(rowHTML).join('');$('tIn').value=data.title||'';$('sampleNote').style.display=data.sample?'':'none'}
 $('list').addEventListener('input',e=>{const k=e.target.dataset.k;if(!k)return;const i=+e.target.closest('li').dataset.i;data.stops[i][k]=e.target.value;if(k==='place'){delete data.stops[i].lat;delete data.stops[i].lon}data.sample=false;save()});
 $('list').addEventListener('change',e=>{if(e.target.dataset.k==='place'){renderList()}});
