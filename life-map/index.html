@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>人生軌跡圖</title>
+<meta name="claude:search" content="A personal life-journey map that plays like a short video: a red route draws itself across a map from one life milestone to the next, the camera follows a moving marker, and a caption pops up at each stop with the year and what happened. A running kilometre counter and year counter sit at the bottom. A side panel lists the stops so they can be edited, reordered and replayed. Similar to animated travel-route or biography trajectory maps.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--sea:light-dark(#8fcbe2,#0b2232);--land:light-dark(#d9ecb8,#1e3a2b);--edge:light-dark(#ffffff,#2e5542);
+--route:light-dark(#e11d24,#ff5148);--halo:light-dark(#ffffff,#0b2232);
+--bg:light-dark(#f4f6f2,#0d1418);--panel:light-dark(#ffffff,#141d22);--ink:light-dark(#16201c,#e8efe9);--mute:light-dark(#5d6a64,#93a39b);--line:light-dark(#dfe5e0,#25333a);
+--gold:#ffd43b}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans TC",system-ui,sans-serif;overflow-x:clip}
+button,input,select,textarea{font:inherit;color:inherit}
+main{display:grid;gap:20px;padding:16px;justify-content:center;grid-template-columns:auto minmax(0,460px);align-items:start}
+#stage{position:relative;height:calc(100dvh - 32px);aspect-ratio:9/16;max-width:calc(100vw - 32px);background:var(--sea);border-radius:18px;overflow:hidden;user-select:none;-webkit-user-select:none;touch-action:manipulation}
+#map{position:absolute;inset:0;width:100%;height:100%;display:block}
+.land{fill:var(--land)}.border{fill:none;stroke:var(--edge);stroke-width:1;vector-effect:non-scaling-stroke}
+.county{fill:none;stroke:var(--edge);stroke-width:.8;vector-effect:non-scaling-stroke;opacity:.9}
+.halo{fill:none;stroke:var(--halo);stroke-width:8;stroke-linecap:round;vector-effect:non-scaling-stroke;opacity:.85}
+.line{fill:none;stroke:var(--route);stroke-width:4;stroke-linecap:round;vector-effect:non-scaling-stroke}
+#ov{position:absolute;inset:0;pointer-events:none}
+#ov>*,.ctx,.stop{position:absolute;left:0;top:0;will-change:transform}
+.ctx{font-size:12px;color:light-dark(#3d4a44,#9fb3a9);white-space:nowrap;display:flex;align-items:center;gap:4px;transform-origin:0 50%}
+.ctx::before{content:"";width:5px;height:5px;border-radius:50%;background:currentColor;flex:none}
+.stop{display:flex;align-items:center;gap:5px;white-space:nowrap;font-size:13px;font-weight:700;color:var(--ink)}
+.stop i{width:11px;height:11px;border-radius:50%;background:var(--route);border:2px solid var(--halo);flex:none;margin-left:-5.5px}
+.stop span{background:light-dark(rgba(255,255,255,.88),rgba(11,34,50,.85));padding:1px 7px;border-radius:6px}
+#mk{width:0;height:0}
+#mk .dot{position:absolute;left:-9px;top:-9px;width:18px;height:18px;border-radius:50%;background:var(--route);border:3px solid #fff;box-shadow:0 0 0 0 rgba(225,29,36,.5);animation:pulse 1.6s infinite}
+#mk svg{position:absolute;left:-17px;top:-17px;width:34px;height:34px;filter:drop-shadow(0 2px 2px rgba(0,0,0,.35))}
+@keyframes pulse{to{box-shadow:0 0 0 16px rgba(225,29,36,0)}}
+#cap{max-width:74%;background:light-dark(#fff,#16262f);border-radius:14px;padding:8px 14px 10px;box-shadow:0 6px 18px rgba(0,0,0,.22);text-align:center}
+#cap::after{content:"";position:absolute;left:50%;bottom:-7px;margin-left:-7px;border:7px solid transparent;border-bottom:0;border-top-color:light-dark(#fff,#16262f)}
+#cap b{display:block;font-size:clamp(20px,6.2cqw,30px);line-height:1.15;font-weight:900}
+#cap small{display:block;color:var(--route);font-weight:700;font-size:13px;letter-spacing:.02em}
+#cap p{margin:3px 0 0;font-size:13px;color:var(--mute);line-height:1.4}
+#stage{container-type:size}
+#ttl{position:absolute;left:0;right:0;top:calc(14px + 2cqh);text-align:center;font-weight:900;font-size:clamp(24px,8.5cqw,44px);line-height:1.05;color:var(--gold);-webkit-text-stroke:6px #2b1d00;paint-order:stroke fill;pointer-events:none;letter-spacing:.04em}
+#intro,#end{position:absolute;inset:0;display:grid;place-content:center;text-align:center;pointer-events:none;opacity:0;padding:24px;background:linear-gradient(rgba(0,0,0,.5),rgba(0,0,0,0) 45%)}
+#end{place-content:start center;padding-top:16cqh}
+#intro b,#end b{font-size:clamp(28px,11cqw,56px);font-weight:900;line-height:1.05;color:var(--gold);-webkit-text-stroke:7px #2b1d00;paint-order:stroke fill}
+#intro span,#end span{margin-top:12px;font-weight:700;font-size:17px;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.7)}
+#hud{position:absolute;left:0;right:0;bottom:0;padding:40px 14px 12px;background:linear-gradient(transparent,rgba(0,0,0,.42));color:#fff}
+#nums{display:flex;align-items:flex-end;justify-content:space-between;gap:10px;margin-bottom:8px}
+#yr{font-size:clamp(34px,13cqw,60px);font-weight:900;line-height:.9;text-shadow:0 2px 6px rgba(0,0,0,.45);font-variant-numeric:tabular-nums}
+#km{background:var(--route);color:#fff;font-weight:700;border-radius:999px;padding:3px 12px;font-variant-numeric:tabular-nums;white-space:nowrap}
+#cnt{font-size:13px;opacity:.9;text-align:right}
+#ctl{display:flex;align-items:center;gap:10px}
+#play{width:44px;height:44px;border-radius:50%;border:0;background:#fff;color:#111;display:grid;place-items:center;cursor:pointer;flex:none}
+#play svg{width:18px;height:18px}
+#seek{flex:1;accent-color:var(--route);height:44px;cursor:pointer}
+#spd{height:36px;border-radius:999px;border:0;background:rgba(255,255,255,.92);color:#111;padding:0 10px;font-size:14px;cursor:pointer}
+#editBtn{position:absolute;top:10px;right:10px;height:36px;border:0;border-radius:999px;padding:0 14px;background:rgba(255,255,255,.9);color:#111;font-size:14px;font-weight:700;cursor:pointer;display:none}
+#load{position:absolute;inset:0;display:grid;place-content:center;color:var(--ink);font-weight:700;background:var(--sea)}
+#panel{background:var(--panel);border-radius:18px;padding:18px;max-height:calc(100dvh - 32px);overflow:auto;border:1px solid var(--line)}
+#panel h2{margin:0 0 2px;font-size:22px;line-height:1.2}
+.hint{color:var(--mute);font-size:13px;margin:0 0 12px}
+label.f{display:block;font-size:13px;color:var(--mute);margin-bottom:12px}
+label.f input{display:block;width:100%;margin-top:4px}
+input,select,textarea{font-size:16px;border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:8px 10px}
+input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-visible{outline:2px solid var(--route);outline-offset:2px}
+ol{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+ol li{border:1px solid var(--line);border-radius:12px;padding:10px;display:grid;grid-template-columns:5.5em minmax(0,1fr) minmax(0,1fr);gap:6px;position:relative}
+ol li.cur{border-color:var(--route);box-shadow:0 0 0 1px var(--route)}
+ol li .n{position:absolute;left:-8px;top:-8px;width:22px;height:22px;border-radius:50%;background:var(--route);color:#fff;font-size:12px;font-weight:700;display:grid;place-items:center}
+ol li .note{grid-column:1/-1}
+ol li .row{grid-column:1/-1;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+ol li .row select{flex:1}
+ol li .bad{grid-column:1/-1;color:var(--route);font-size:13px}
+.ib{width:40px;height:40px;border-radius:10px;border:1px solid var(--line);background:var(--bg);cursor:pointer;font-size:15px}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.btn{height:44px;border-radius:12px;border:1px solid var(--line);background:var(--bg);padding:0 16px;font-weight:700;cursor:pointer}
+.btn.pri{background:var(--route);border-color:var(--route);color:#fff}
+#paste{width:100%;min-height:140px;margin-top:10px;display:none;font-size:13px}
+#msg{font-size:13px;color:var(--mute);min-height:1.4em;margin-top:8px}
+#closeP{display:none}
+@media(max-width:900px){
+ main{display:block;padding:0}
+ #stage{height:100dvh;width:100vw;max-width:none;aspect-ratio:auto;border-radius:0}
+ #editBtn{display:block}
+ #panel{position:fixed;inset:0;max-height:none;border-radius:0;z-index:5;display:none;padding:16px 16px 40px}
+ #panel.open{display:block}
+ #closeP{display:inline-block;float:right}
+}
+@media(prefers-reduced-motion:reduce){#mk .dot{animation:none}}
+</style>
+</head>
+<body>
+<main>
+<section id="stage" aria-label="人生軌跡播放畫面">
+ <svg id="map" aria-hidden="true"><g id="world"><path class="land" id="landP"/><path class="land" id="twP"/><path class="border" id="bordP"/><path class="county" id="ctyP"/><path class="halo" id="haloP"/><path class="line" id="lineP"/></g></svg>
+ <div id="ov"><div id="ctxL"></div><div id="stopsL"></div><div id="mk"></div><div id="cap" hidden></div></div>
+ <div id="ttl"></div>
+ <div id="intro"><b></b><span></span></div>
+ <div id="end"><b></b><span></span></div>
+ <div id="hud">
+  <div id="nums"><div id="yr">—</div><div><div id="km">0 公里</div><div id="cnt"></div></div></div>
+  <div id="ctl"><button id="play" aria-label="播放"></button><input id="seek" type="range" min="0" max="1000" value="0" step="1" aria-label="播放進度"><select id="spd" aria-label="速度"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="1.5">1.5×</option><option value="2">2×</option></select></div>
+ </div>
+ <button id="editBtn">編輯站點</button>
+ <div id="load">載入地圖…</div>
+</section>
+<aside id="panel">
+ <button id="closeP" class="btn">關閉</button>
+ <h2>人生站點</h2>
+ <p class="hint" id="sampleNote">目前是範例資料，換成你自己的里程碑即可。地點可打城市名，或直接打「緯度,經度」。</p>
+ <label class="f">標題<input id="tIn" maxlength="30"></label>
+ <ol id="list"></ol>
+ <div class="btns">
+  <button class="btn" id="add">＋ 新增一站</button>
+  <button class="btn pri" id="apply">套用並重播</button>
+ </div>
+ <div class="btns">
+  <button class="btn" id="copy">複製資料</button>
+  <button class="btn" id="pasteB">貼上資料</button>
+  <button class="btn" id="reset">還原預設</button>
+ </div>
+ <textarea id="paste" placeholder="把複製的資料貼在這裡，再按「套用並重播」"></textarea>
+ <div id="msg" role="status"></div>
+ <datalist id="places"></datalist>
+</aside>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/topojson/3.0.2/topojson.min.js"></script>
+<script>
+{
+// ---- 地點表：名稱, 緯度, 經度, 等級(1 世界大城, 2 台灣城市, 3 只供輸入) ----
+const GZ=`台北,25.0330,121.5654,2|新北,25.0119,121.4637,3|基隆,25.1283,121.7419,2|桃園,24.9936,121.3010,2|新竹,24.8138,120.9675,2|竹北,24.8387,121.0040,3|苗栗,24.5602,120.8214,2|台中,24.1477,120.6736,2|彰化,24.0809,120.5385,2|南投,23.9096,120.6848,2|斗六,23.7092,120.5431,2|雲林,23.7092,120.5431,3|嘉義,23.4801,120.4491,2|台南,22.9999,120.2270,2|高雄,22.6273,120.3014,2|屏東,22.6762,120.4929,2|宜蘭,24.7570,121.7533,2|花蓮,23.9872,121.6015,2|台東,22.7583,121.1444,2|澎湖,23.5655,119.5793,2|馬公,23.5655,119.5793,3|金門,24.4493,118.3767,2|馬祖,26.1597,119.9497,2|墾丁,21.9483,120.7798,3|淡水,25.1677,121.4456,3|日月潭,23.8572,120.9150,3|桃園機場,25.0797,121.2342,3|東京,35.6762,139.6503,1|大阪,34.6937,135.5023,1|京都,35.0116,135.7681,3|福岡,33.5902,130.4017,1|沖繩,26.2124,127.6809,1|首爾,37.5665,126.9780,1|釜山,35.1796,129.0756,1|香港,22.3193,114.1694,1|澳門,22.1987,113.5439,3|上海,31.2304,121.4737,1|北京,39.9042,116.4074,1|深圳,22.5431,114.0579,1|廣州,23.1291,113.2644,1|東莞,23.0207,113.7518,3|蘇州,31.2989,120.5853,1|昆山,31.3856,120.9807,3|杭州,30.2741,120.1551,1|南京,32.0603,118.7969,1|廈門,24.4798,118.0894,1|福州,26.0745,119.2965,1|成都,30.5728,104.0668,1|重慶,29.5630,106.5516,1|武漢,30.5928,114.3055,1|天津,39.3434,117.3616,1|新加坡,1.3521,103.8198,1|吉隆坡,3.1390,101.6869,1|檳城,5.4164,100.3327,3|曼谷,13.7563,100.5018,1|清邁,18.7883,98.9853,3|胡志明市,10.8231,106.6297,1|河內,21.0278,105.8342,1|馬尼拉,14.5995,120.9842,1|雅加達,-6.2088,106.8456,1|峇里島,-8.3405,115.0920,3|新德里,28.6139,77.2090,1|孟買,19.0760,72.8777,1|杜拜,25.2048,55.2708,1|雪梨,-33.8688,151.2093,1|墨爾本,-37.8136,144.9631,1|布里斯本,-27.4698,153.0251,3|奧克蘭,-36.8485,174.7633,1|洛杉磯,34.0522,-118.2437,1|舊金山,37.7749,-122.4194,1|聖荷西,37.3382,-121.8863,3|西雅圖,47.6062,-122.3321,1|紐約,40.7128,-74.0060,1|波士頓,42.3601,-71.0589,1|芝加哥,41.8781,-87.6298,1|休士頓,29.7604,-95.3698,1|拉斯維加斯,36.1699,-115.1398,3|檀香山,21.3069,-157.8583,1|夏威夷,21.3069,-157.8583,3|溫哥華,49.2827,-123.1207,1|多倫多,43.6532,-79.3832,1|墨西哥城,19.4326,-99.1332,1|聖保羅,-23.5505,-46.6333,1|倫敦,51.5074,-0.1278,1|巴黎,48.8566,2.3522,1|柏林,52.5200,13.4050,1|慕尼黑,48.1351,11.5820,3|法蘭克福,50.1109,8.6821,1|阿姆斯特丹,52.3676,4.9041,1|羅馬,41.9028,12.4964,1|米蘭,45.4642,9.1900,3|巴塞隆納,41.3851,2.1734,3|馬德里,40.4168,-3.7038,1|蘇黎世,47.3769,8.5417,3|維也納,48.2082,16.3738,1|布拉格,50.0755,14.4378,3|伊斯坦堡,41.0082,28.9784,1|莫斯科,55.7558,37.6173,1|開羅,30.0444,31.2357,1`
+ .split('|').map(s=>{const a=s.split(',');return{n:a[0],lat:+a[1],lon:+a[2],r:+a[3]}});
+const ALIAS={'臺北':'台北','臺中':'台中','臺南':'台南','臺東':'台東','板橋':'新北','新竹市':'新竹','高雄市':'高雄','台北市':'台北','台中市':'台中','台南市':'台南','桃園市':'桃園','東京都':'東京','San Francisco':'舊金山','Tokyo':'東京','Shanghai':'上海'};
+const KEY='lifemap.v1';
+const SAMPLE={"title":"我的人生軌跡圖","sample":true,"stops":[{"date":"1980","place":"台南","title":"出生","note":"","mode":"ground"},{"date":"1998","place":"台北","title":"北上讀大學","note":"","mode":"ground"},{"date":"2009","place":"上海","title":"外派上海","note":"","mode":"fly"}]};
+
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+const ease=t=>t<.5?4*t*t*t:1-(-2*t+2)**3/2;
+const stage=$('stage'),gW=$('world');
+let W=1,H=1,world,tw,data,defData,proj,P=[],segs=[],total=1,t=0,playing=false,speed=1,last=0;
+
+function resolve(s){
+ if(s.lat!=null&&s.lon!=null&&s.lat!==''&&s.lon!=='')return{lat:+s.lat,lon:+s.lon};
+ const q=String(s.place||'').trim();
+ const m=q.match(/^\s*(-?\d+(?:\.\d+)?)\s*[,，\s]\s*(-?\d+(?:\.\d+)?)\s*$/);
+ if(m)return{lat:+m[1],lon:+m[2]};
+ const nm=ALIAS[q]||q;
+ const g=GZ.find(g=>g.n===nm)||GZ.find(g=>nm&&(g.n.includes(nm)||nm.includes(g.n)));
+ return g?{lat:g.lat,lon:g.lon}:null;
+}
+function hav(a,b){const R=6371,r=Math.PI/180,dl=(b.lat-a.lat)*r,dn=(b.lon-a.lon)*r;const h=Math.sin(dl/2)**2+Math.cos(a.lat*r)*Math.cos(b.lat*r)*Math.sin(dn/2)**2;return 2*R*Math.asin(Math.sqrt(h))}
+function yearOf(d){const m=String(d||'').match(/\d{4}/);return m?+m[0]:null}
+
+// ---- 投影：把站點經度最大空隙放到地圖邊緣，跨太平洋也不會斷 ----
+function makeProj(pts){
+ let lon0=120;
+ if(pts.length){const L=pts.map(p=>((p.lon%360)+360)%360).sort((a,b)=>a-b);let gap=-1,edge=0;
+  for(let i=0;i<L.length;i++){const a=L[i],b=i+1<L.length?L[i+1]:L[0]+360;if(b-a>gap){gap=b-a;edge=a+gap/2}}
+  lon0=edge+180;}
+ return d3.geoMercator().rotate([-lon0,0]).scale(1000/(2*Math.PI)).translate([500,500]).precision(.2);
+}
+function drawBase(){
+ const gp=d3.geoPath(proj);
+ const cs=topojson.feature(world,world.objects.countries);
+ $('landP').setAttribute('d',gp(cs));
+ $('bordP').setAttribute('d',gp(topojson.mesh(world,world.objects.countries,(a,b)=>a!==b)));
+ $('twP').setAttribute('d',gp(topojson.feature(tw,tw.objects.nation)));
+ $('ctyP').setAttribute('d',gp(topojson.mesh(tw,tw.objects.counties,(a,b)=>a!==b)));
+}
+
+// ---- 建立播放時間表 ----
+function fit(pts,pad){
+ const xs=pts.map(p=>p.x),ys=pts.map(p=>p.y);const x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);
+ return[(x0+x1)/2,(y0+y1)/2,Math.max(Math.max(x1-x0,(y1-y0)*W/H)*pad,4)];
+}
+function build(){
+ const st=data.stops.map(s=>({...s,g:resolve(s)})).filter(s=>s.g);
+ proj=makeProj(st.map(s=>s.g));drawBase();
+ P=st.map(s=>{const[x,y]=proj([s.g.lon,s.g.lat]);return{...s,x,y,yr:yearOf(s.date)}});
+ // 每段路線：二次貝茲曲線
+ let km=0;
+ P.forEach((p,i)=>{p.km0=km;if(!i)return;const a=P[i-1],dx=p.x-a.x,dy=p.y-a.y,d=Math.hypot(dx,dy)||1e-6;
+  const bend=(p.mode==='fly'?.22:.08)*(i%2?1:-1);
+  p.leg={a,c:{x:(a.x+p.x)/2-dy*bend,y:(a.y+p.y)/2+dx*bend},d,km:hav(a.g,p.g)};
+  p.leg.w=clamp(Math.max(Math.abs(dx),Math.abs(dy)*W/H)*1.9,3,900);km+=p.leg.km;p.km1=km});
+ segs=[];let T=0;const add=s=>{s.t0=T;T+=s.dur;segs.push(s)};
+ if(!P.length){total=1;return}
+ const ov=fit(P,1.35);let cam=ov;
+ add({k:'intro',dur:2.2,v:ov,arr:0});
+ const zoom=(v,arr)=>{const iz=d3.interpolateZoom(cam,v);add({k:'zoom',iz,dur:clamp(iz.duration/1000*.75,.45,2.4),arr});cam=v};
+ zoom([P[0].x,P[0].y,4],0);
+ add({k:'hold',i:0,dur:holdDur(P[0]),v:cam,arr:1});
+ for(let i=1;i<P.length;i++){const p=P[i],L=p.leg,a=L.a;
+  zoom([a.x+(p.x-a.x)*.25,a.y+(p.y-a.y)*.25,L.w],i);
+  add({k:'move',i,dur:clamp(1.1+.85*Math.log2(1+L.km/60),1.1,5.5),arr:i});
+  cam=[p.x,p.y,L.w];
+  add({k:'hold',i,dur:holdDur(p),v:cam,arr:i+1});}
+ zoom(fit(P,1.6),P.length);
+ add({k:'end',dur:5,v:cam,arr:P.length});
+ total=T;
+}
+const holdDur=p=>2+Math.min(2,(String(p.note||'').length)/18);
+const bez=(L,p,s)=>{const u=1-s;return{x:u*u*L.a.x+2*u*s*L.c.x+s*s*p.x,y:u*u*L.a.y+2*u*s*L.c.y+s*s*p.y}};
+const legD=p=>`M${p.leg.a.x},${p.leg.a.y}Q${p.leg.c.x},${p.leg.c.y} ${p.x},${p.y}`;
+function partD(p,s){const L=p.leg,a=L.a,c=L.c,q={x:a.x+(c.x-a.x)*s,y:a.y+(c.y-a.y)*s},e=bez(L,p,s);return`M${a.x},${a.y}Q${q.x},${q.y} ${e.x},${e.y}`}
+
+// ---- 依時間算出畫面狀態 ----
+function stateAt(t){
+ let sg=segs[segs.length-1];for(const s of segs){if(t<s.t0+s.dur){sg=s;break}}
+ const u=clamp((t-sg.t0)/sg.dur,0,1);const S={sg,u,arr:sg.arr,part:null};
+ const lastArr=P[Math.max(0,sg.arr-1)];
+ if(sg.k==='zoom'){S.v=sg.iz(ease(u))}else if(sg.k==='move'){
+  const p=P[sg.i],L=p.leg,e=ease(u),m=bez(L,p,e),m2=bez(L,p,Math.min(1,e+.01)),m1=bez(L,p,Math.max(0,e-.01));
+  S.mk={...m,ang:Math.atan2(m2.y-m1.y,m2.x-m1.x),fly:p.mode==='fly'};S.part=[p,e];
+  const la=.25*(1-e);S.v=[m.x+(p.x-L.a.x)*la,m.y+(p.y-L.a.y)*la,L.w];
+  S.km=p.km0+L.km*e;S.yr=L.a.yr!=null&&p.yr!=null?Math.round(L.a.yr+(p.yr-L.a.yr)*e):p.yr;
+ }else S.v=sg.v;
+ if(!S.mk){const p=sg.k==='zoom'&&sg.arr<P.length?P[Math.max(0,sg.arr-1)]:lastArr;S.mk={x:p.x,y:p.y,ang:0,fly:false};if(sg.k==='intro')S.mk=null}
+ if(S.km==null)S.km=sg.arr?P[sg.arr-1].km1??0:0;
+ if(S.yr==null)S.yr=(sg.arr?P[sg.arr-1]:P[0]).yr;
+ if(sg.k==='hold'){S.cap=sg.i;S.capA=Math.min(1,u*sg.dur/.3,(1-u)*sg.dur/.3)}
+ return S;
+}
+
+// ---- 畫一格 ----
+const ctxPool=[],stopEls=[];
+function render(){
+ if(!segs.length)return;
+ const S=stateAt(t);const[cx,cy,w]=S.v;const k=W/w,tx=W/2-cx*k,ty=H/2-cy*k;
+ gW.setAttribute('transform',`translate(${tx},${ty}) scale(${k})`);
+ const sc=p=>[p.x*k+tx,p.y*k+ty];
+ // 路線
+ let d='';const full=S.sg.k==='move'?S.sg.i:S.arr;for(let i=1;i<full&&i<P.length;i++)d+=legD(P[i]);
+ if(S.part)d+=partD(S.part[0],S.part[1]);
+ $('haloP').setAttribute('d',d);$('lineP').setAttribute('d',d);
+ // 站點標籤
+ const occ=[],seen=new Set();
+ for(let i=P.length-1;i>=0;i--){const p=P[i],el=stopEls[i];let on=i<S.arr&&!seen.has(p.place);const[x,y]=sc(p);const b=[x-6,y-11,x+p.place.length*14+24,y+11];
+  if(on&&occ.some(o=>b[0]<o[2]&&b[2]>o[0]&&b[1]<o[3]&&b[3]>o[1]))on=false;
+  if(i<S.arr){seen.add(p.place)}
+  el.style.display=on?'':'none';if(on){occ.push(b);el.style.transform=`translate(${x}px,${y}px) translateY(-50%)`}}
+ // 背景城市名
+ let n=0;const big=w>60;
+ for(const g of GZ){if(g.r===3||(big&&g.r===2))continue;
+  const[px,py]=proj([g.lon,g.lat]);const x=px*k+tx,y=py*k+ty;if(x<8||x>W-60||y<70||y>H-150)continue;
+  if(P.some(p=>Math.hypot(p.x*k+tx-x,p.y*k+ty-y)<24))continue;
+  const b=[x-4,y-9,x+g.n.length*13+10,y+9];if(occ.some(o=>b[0]<o[2]&&b[2]>o[0]&&b[1]<o[3]&&b[3]>o[1]))continue;
+  occ.push(b);let el=ctxPool[n];if(!el){el=document.createElement('div');el.className='ctx';$('ctxL').append(el);ctxPool.push(el)}
+  if(el.textContent!==g.n)el.textContent=g.n;el.style.display='';el.style.transform=`translate(${x-2.5}px,${y}px) translateY(-50%)`;if(++n>=16)break}
+ for(let i=n;i<ctxPool.length;i++)ctxPool[i].style.display='none';
+ // 標記
+ const mk=$('mk');
+ if(S.mk){const[x,y]=sc(S.mk);mk.style.display='';mk.style.transform=`translate(${x}px,${y}px)`;
+  const want=S.mk.fly?'f':'g';if(mk.dataset.m!==want){mk.dataset.m=want;mk.innerHTML=want==='f'?PLANE:'<div class="dot"></div>'}
+  if(want==='f')mk.firstChild.style.transform=`rotate(${S.mk.ang*180/Math.PI+90}deg)`;
+ }else mk.style.display='none';
+ // 字卡
+ const cap=$('cap');
+ if(S.cap!=null){const p=P[S.cap];if(cap.dataset.i!=S.cap){cap.dataset.i=S.cap;cap.innerHTML=`<small>${esc(p.date)}　${esc(p.place)}</small><b>${esc(p.title||p.place)}</b>${p.note?`<p>${esc(p.note)}</p>`:''}`}
+  cap.hidden=false;const[x,y]=sc(p);cap.style.opacity=S.capA;cap.style.transform=`translate(${x}px,${y}px) translate(-50%,calc(-100% - 22px)) scale(${.85+.15*S.capA})`}
+ else{cap.hidden=true;cap.dataset.i=''}
+ // 片頭片尾
+ $('intro').style.opacity=S.sg.k==='intro'?Math.min(1,(1-S.u)*S.sg.dur/.5):0;
+ $('end').style.opacity=S.sg.k==='end'?Math.min(1,S.u*S.sg.dur/.6):0;
+ $('ttl').style.opacity=S.sg.k==='intro'||S.sg.k==='end'?0:1;
+ // 數字
+ $('yr').textContent=S.yr??'—';
+ $('km').textContent=Math.round(S.km).toLocaleString('zh-TW')+' 公里';
+ $('cnt').textContent=`第 ${Math.max(1,S.arr)} / ${P.length} 站`;
+ if(!seeking)$('seek').value=Math.round(t/total*1000);
+ document.querySelectorAll('#list li').forEach((li,i)=>li.classList.toggle('cur',i===Math.max(0,S.arr-1)));
+}
+const PLANE='<svg viewBox="0 0 24 24"><path fill="#fff" stroke="#c81e1e" stroke-width="1.2" stroke-linejoin="round" d="M12 1.5c.9 0 1.5 1 1.5 2.2V9l7.5 4.6v2.1l-7.5-2.4v5l2.3 1.8v1.7L12 20.9l-3.8.9v-1.7l2.3-1.8v-5L3 15.7v-2.1L10.5 9V3.7c0-1.2.6-2.2 1.5-2.2z"/></svg>';
+
+function setupScene(){
+ build();
+ $('stopsL').innerHTML=P.map(p=>`<div class="stop"><i></i><span>${esc(p.place)}</span></div>`).join('');
+ stopEls.length=0;stopEls.push(...$('stopsL').children);
+ $('ttl').textContent=data.title||'我的人生軌跡圖';
+ const y0=P[0]?.yr,y1=P[P.length-1]?.yr,totKm=P.length?P[P.length-1].km1??0:0;
+ $('intro').firstChild.textContent=data.title||'我的人生軌跡圖';
+ $('intro').lastChild.textContent=(y0&&y1?`${y0} – ${y1}　`:'')+`${P.length} 站`;
+ const cities=new Set(P.map(p=>p.place)).size;
+ $('end').firstChild.textContent=y0&&y1?`${y1-y0} 年`:'走過的路';
+ $('end').lastChild.textContent=`${cities} 個地方 · 共 ${Math.round(totKm).toLocaleString('zh-TW')} 公里`;
+ t=0;render();
+}
+
+// ---- 播放控制 ----
+let seeking=false;
+const ICON={p:'<svg viewBox="0 0 24 24"><path fill="currentColor" d="M7 4l13 8-13 8z"/></svg>',s:'<svg viewBox="0 0 24 24"><path fill="currentColor" d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg>'};
+function setPlay(v){playing=v;$('play').innerHTML=v?ICON.s:ICON.p;$('play').setAttribute('aria-label',v?'暫停':'播放');if(v){if(t>=total)t=0;last=performance.now();requestAnimationFrame(tick)}}
+function tick(now){if(!playing)return;t=Math.min(total,t+(now-last)/1000*speed);last=now;render();if(t>=total){setPlay(false);return}requestAnimationFrame(tick)}
+$('play').onclick=()=>setPlay(!playing);
+$('seek').oninput=e=>{seeking=true;t=e.target.value/1000*total;render()};
+$('seek').onchange=()=>{seeking=false};
+$('spd').onchange=e=>{speed=+e.target.value};
+document.addEventListener('keydown',e=>{if(e.code==='Space'&&!/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)){e.preventDefault();setPlay(!playing)}});
+new ResizeObserver(()=>{const r=stage.getBoundingClientRect();if(Math.abs(r.width-W)<1&&Math.abs(r.height-H)<1)return;W=r.width;H=r.height;if(world){const tt=t;build();t=Math.min(tt,total);render()}}).observe(stage);
+
+// ---- 編輯面板 ----
+$('places').innerHTML=GZ.map(g=>`<option value="${esc(g.n)}">`).join('');
+function rowHTML(s,i){const ok=resolve(s);return`<li data-i="${i}"><span class="n">${i+1}</span>
+<input data-k="date" value="${esc(s.date)}" placeholder="年份" aria-label="時間">
+<input data-k="place" value="${esc(s.place)}" list="places" placeholder="地點" aria-label="地點">
+<input data-k="title" value="${esc(s.title)}" placeholder="發生什麼" aria-label="標題">
+<input class="note" data-k="note" value="${esc(s.note)}" placeholder="一句補充（可空白）" aria-label="補充">
+<div class="row"><select data-k="mode" aria-label="怎麼過去">${i?'':'<option value="ground">起點</option>'}<option value="ground"${s.mode!=='fly'?' selected':''}>陸路過去</option><option value="fly"${s.mode==='fly'?' selected':''}>搭飛機過去</option></select>
+<button class="ib" data-a="up" aria-label="上移">↑</button><button class="ib" data-a="down" aria-label="下移">↓</button><button class="ib" data-a="del" aria-label="刪除">✕</button></div>
+${ok?'':'<div class="bad">找不到這個地點，請改打城市名或「緯度,經度」</div>'}</li>`}
+function renderList(){$('list').innerHTML=data.stops.map(rowHTML).join('');$('tIn').value=data.title||'';$('sampleNote').style.display=data.sample?'':'none'}
+$('list').addEventListener('input',e=>{const k=e.target.dataset.k;if(!k)return;const i=+e.target.closest('li').dataset.i;data.stops[i][k]=e.target.value;if(k==='place'){delete data.stops[i].lat;delete data.stops[i].lon}data.sample=false;save()});
+$('list').addEventListener('change',e=>{if(e.target.dataset.k==='place'){renderList()}});
+$('list').addEventListener('click',e=>{const a=e.target.dataset.a;if(!a)return;const i=+e.target.closest('li').dataset.i,s=data.stops;
+ if(a==='up'&&i>0)[s[i-1],s[i]]=[s[i],s[i-1]];if(a==='down'&&i<s.length-1)[s[i+1],s[i]]=[s[i],s[i+1]];if(a==='del'&&s.length>1)s.splice(i,1);save();renderList()});
+$('tIn').oninput=e=>{data.title=e.target.value;save()};
+$('add').onclick=()=>{data.stops.push({date:'',place:'',title:'',note:'',mode:'ground'});renderList();save();const l=$('list').lastElementChild;l.querySelector('input').focus()};
+$('apply').onclick=()=>{const raw=$('paste').value.trim();if(raw){try{const d=JSON.parse(raw);if(!Array.isArray(d.stops))throw 0;data=d;$('paste').value='';$('paste').style.display='none';renderList();save()}catch{msg('貼上的資料格式不對');return}}
+ setupScene();closePanel();setPlay(true);msg('')};
+$('copy').onclick=async()=>{const txt=JSON.stringify(data,null,1);try{await navigator.clipboard.writeText(txt);msg('已複製，可以直接貼給 Claude')}catch{$('paste').style.display='block';$('paste').value=txt;$('paste').select();msg('無法自動複製，請手動複製下面的文字')}};
+$('pasteB').onclick=()=>{$('paste').style.display='block';$('paste').focus()};
+$('reset').onclick=()=>{data=structuredClone(defData);try{localStorage.removeItem(KEY)}catch{}renderList();setupScene();msg('已還原成預設資料')};
+const msg=s=>{$('msg').textContent=s};
+function save(){try{localStorage.setItem(KEY,JSON.stringify(data))}catch{}}
+$('editBtn').onclick=()=>{setPlay(false);$('panel').classList.add('open')};
+const closePanel=()=>$('panel').classList.remove('open');
+$('closeP').onclick=closePanel;
+
+// ---- 載入 ----
+async function getJSON(u,label){const r=await fetch(u);if(!r.ok)throw new Error(u);const rd=r.body.getReader();const ch=[];let n=0;
+ for(;;){const{done,value}=await rd.read();if(done)break;ch.push(value);n+=value.length;$('load').textContent=`載入${label}… ${(n/1024|0)} KB`}
+ return JSON.parse(new TextDecoder().decode(await new Blob(ch).arrayBuffer()))}
+(async()=>{
+ try{world=await getJSON('world.json','世界地圖');tw=await getJSON('taiwan.json','台灣地圖')}catch(e){$('load').textContent='地圖載入失敗，請重新整理';return}
+ try{defData=await getJSON('journey.json','站點')}catch{defData=SAMPLE}
+ let saved=null;try{saved=JSON.parse(localStorage.getItem(KEY)||'null')}catch{}
+ data=saved&&Array.isArray(saved.stops)?saved:structuredClone(defData);
+ if(saved)msg('目前顯示的是你在這台裝置上編輯過的版本');
+ $('load').remove();renderList();setupScene();setPlay(false);
+})();
+}
+</script>
+</body>
+</html>

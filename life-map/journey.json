@@ -1,0 +1,16 @@
+{
+  "title": "我的人生軌跡圖",
+  "sample": true,
+  "stops": [
+    { "date": "1980", "place": "台南", "title": "出生", "note": "在台南出生、長大", "mode": "ground" },
+    { "date": "1992", "place": "台中", "title": "搬到台中", "note": "國中跟著家裡搬家", "mode": "ground" },
+    { "date": "1998", "place": "台北", "title": "北上讀大學", "note": "第一次離家生活", "mode": "ground" },
+    { "date": "2002", "place": "高雄", "title": "當兵", "note": "", "mode": "ground" },
+    { "date": "2004", "place": "新竹", "title": "第一份工作", "note": "進科學園區", "mode": "ground" },
+    { "date": "2009", "place": "上海", "title": "外派上海", "note": "", "mode": "fly" },
+    { "date": "2013", "place": "東京", "title": "調任東京", "note": "", "mode": "fly" },
+    { "date": "2016", "place": "舊金山", "title": "出國進修", "note": "", "mode": "fly" },
+    { "date": "2018", "place": "台北", "title": "回台北成家", "note": "", "mode": "fly" },
+    { "date": "2023", "place": "台中", "title": "自己的事業", "note": "", "mode": "ground" }
+  ]
+}
