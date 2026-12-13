@@ -94,6 +94,14 @@ ol li .bad{grid-column:1/-1;color:var(--route);font-size:13px}
 #pick .bar{position:absolute;left:12px;right:12px;bottom:16px;display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
 #pick .bar button{height:44px;border-radius:12px;border:0;padding:0 16px;font-weight:700;background:rgba(255,255,255,.94);color:#111;cursor:pointer}
 #pick .bar .ok{background:var(--route);color:#fff}
+#lines{position:absolute;inset:0;width:100%;height:100%;display:none;background:#0a0f24}
+.vlines #lines{display:block}.vlines #ov,.vlines #map{visibility:hidden}
+.vlines #ttl{color:#fff;-webkit-text-stroke:0;text-shadow:0 0 14px rgba(140,170,255,.6)}
+#viewBtn{position:absolute;top:10px;left:10px;height:36px;border:0;border-radius:999px;padding:0 14px;background:rgba(255,255,255,.9);color:#111;font-size:14px;font-weight:700;cursor:pointer;z-index:2}
+.picking #viewBtn{visibility:hidden}
+.fm{border:1px solid var(--line);border-radius:12px;padding:10px;margin-bottom:10px;display:grid;grid-template-columns:minmax(0,1fr) 5.5em 5.5em;gap:6px}
+.fm b{grid-column:1/-1;display:flex;align-items:center;gap:8px;font-size:15px}.fm b i{width:14px;height:3px;border-radius:2px;display:inline-block}
+.fm textarea{grid-column:1/-1;min-height:64px;font-size:16px}.fm small{grid-column:1/-1;color:var(--mute);font-size:13px}
 @media(max-width:900px){
  main{display:block;padding:0}
  #stage{height:100dvh;width:100vw;max-width:none;aspect-ratio:auto;border-radius:0}
@@ -108,7 +116,7 @@ ol li .bad{grid-column:1/-1;color:var(--route);font-size:13px}
 <body>
 <main>
 <section id="stage" aria-label="人生軌跡播放畫面">
- <canvas id="map" aria-hidden="true"></canvas>
+ <canvas id="map" aria-hidden="true"></canvas><canvas id="lines" aria-hidden="true"></canvas>
  <div id="ov"><div id="ctxL"></div><div id="stopsL"></div><div id="mk"></div><div id="cap" hidden></div></div>
  <div id="ttl"></div>
  <div id="intro"><b></b><span></span></div>
@@ -118,6 +126,7 @@ ol li .bad{grid-column:1/-1;color:var(--route);font-size:13px}
   <div id="ctl"><button id="restart" aria-label="從頭播放"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M5 4h3v16H5zM20 4v16L9 12z"/></svg></button><button id="play" aria-label="播放"></button><input id="seek" type="range" min="0" max="1000" value="0" step="1" aria-label="播放進度"><select id="spd" aria-label="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.5">1.5×</option><option value="2">2×</option></select></div>
  </div>
  <button id="editBtn">編輯站點</button>
+ <button id="viewBtn">人生線</button>
  <div id="pick"><div class="tip">拖動地圖，把紅色十字對準位置（兩指或按鈕縮放）</div><div class="cx"></div><div class="bar"><button data-p="out">縮小</button><button data-p="in">放大</button><button data-p="no">取消</button><button data-p="ok" class="ok">用這個位置</button></div></div>
  <div id="load">載入地圖…</div>
 </section>
@@ -137,6 +146,9 @@ ol li .bad{grid-column:1/-1;color:var(--route);font-size:13px}
   <button class="btn" id="pasteB">貼上資料</button>
   <button class="btn" id="reset">還原預設</button>
  </div>
+ <h2 style="margin-top:22px">家人（人生線）</h2>
+ <p class="hint">每個家人一條線。兩人住得越近，線就靠得越近。沒填的先照常理推：爸媽住在你的出生地、結婚後老婆跟你住、小孩出生後跟你住。住所一行一筆，例如「1998 台中」。</p>
+ <div id="fam"></div>
  <textarea id="paste" placeholder="把複製的資料貼在這裡，再按「套用並重播」"></textarea>
  <div id="msg" role="status"></div>
  <datalist id="places"></datalist>
@@ -307,6 +319,12 @@ function stateAt(t){
  if(S.km==null)S.km=sg.arr?P[sg.arr-1].km1??0:0;
  if(S.yr==null)S.yr=(sg.arr?P[sg.arr-1]:P[0]).yr;
  if(sg.k==='hold'){S.cap=sg.i;S.capA=Math.min(1,u*sg.dur/.3,(1-u)*sg.dur/.3)}
+ // 人生線用的連續年份：片頭從爸媽相遇前跑到你出生，片尾跑到最後
+ const yOf=p=>p&&p.yr!=null?p.yr:FAM.birth;
+ if(sg.k==='intro')S.yf=FAM.y0+(FAM.birth-FAM.y0)*ease(u);
+ else if(sg.k==='move'){const p=P[sg.i];S.yf=yOf(p.leg.a)+(yOf(p)-yOf(p.leg.a))*ease(u)}
+ else if(sg.k==='end')S.yf=yOf(P[P.length-1])+(FAM.y1-yOf(P[P.length-1]))*ease(u);
+ else S.yf=yOf(sg.arr?P[sg.arr-1]:P[0]);
  return S;
 }
 
@@ -314,7 +332,9 @@ function stateAt(t){
 const ctxPool=[],stopEls=[];let lastCur=-1;
 function render(){
  if(!segs.length)return;
- const S=stateAt(t);if(pick){S.v=pick.v;S.mk=null;S.cap=null}const[cx,cy,w]=S.v;const k=W/w,tx=W/2-cx*k,ty=H/2-cy*k;
+ const S=stateAt(t);if(pick){S.v=pick.v;S.mk=null;S.cap=null}
+ if(VIEW==='lines'&&!pick){drawLines(S);hud(S);return}
+ const[cx,cy,w]=S.v;const k=W/w,tx=W/2-cx*k,ty=H/2-cy*k;
  drawMap(S,k,tx,ty,w);
  $('ctxL').style.visibility=S.sg.k==='intro'&&!pick?'hidden':'';
  const sc=p=>[p.x*k+tx,p.y*k+ty];
@@ -350,6 +370,9 @@ function render(){
  if(S.cap!=null){const p=P[S.cap];if(cap.dataset.i!==String(S.cap)){cap.dataset.i=S.cap;cap.innerHTML=`<small>${esc(p.date)}　${esc(p.place)}</small><b>${esc(p.title||p.place)}</b>${p.note?`<p>${esc(p.note)}</p>`:''}`}
   cap.hidden=false;const[x,y]=sc(p);cap.style.opacity=S.capA;cap.style.transform=`translate(${x}px,${y}px) translate(-50%,calc(-100% - 22px)) scale(${.85+.15*S.capA})`}
  else{cap.hidden=true;cap.dataset.i=''}
+ hud(S);
+}
+function hud(S){
  // 片頭片尾
  $('intro').style.opacity=S.sg.k==='intro'?Math.min(1,(1-S.u)*S.sg.dur/.5):0;
  $('end').style.opacity=S.sg.k==='end'?Math.min(1,S.u*S.sg.dur/.6):0;
@@ -364,7 +387,7 @@ function render(){
 const PLANE='<svg viewBox="0 0 24 24"><path fill="#fff" stroke="#c81e1e" stroke-width="1.2" stroke-linejoin="round" d="M12 1.5c.9 0 1.5 1 1.5 2.2V9l7.5 4.6v2.1l-7.5-2.4v5l2.3 1.8v1.7L12 20.9l-3.8.9v-1.7l2.3-1.8v-5L3 15.7v-2.1L10.5 9V3.7c0-1.2.6-2.2 1.5-2.2z"/></svg>';
 
 function setupScene(){
- build();
+ build();buildFam();
  $('stopsL').innerHTML=P.map(p=>`<div class="stop"><i></i><span>${esc(p.place)}</span></div>`).join('');
  stopEls.length=0;stopEls.push(...$('stopsL').children);
  $('ttl').textContent=data.title||'我的人生軌跡圖';
@@ -402,7 +425,7 @@ function rowHTML(s,i){const ok=resolve(s);return`<li data-i="${i}"><span class="
 <div class="row"><select data-k="mode" aria-label="怎麼過去">${i?'':'<option value="ground">起點</option>'}<option value="ground"${s.mode!=='fly'?' selected':''}>陸路過去</option><option value="fly"${s.mode==='fly'?' selected':''}>搭飛機過去</option></select>
 <button class="ib" data-a="up" aria-label="上移">↑</button><button class="ib" data-a="down" aria-label="下移">↓</button><button class="ib" data-a="del" aria-label="刪除">✕</button><button class="ib" data-a="pick" style="width:auto;padding:0 10px">地圖選點</button></div>
 ${ok&&legNote(s,i)?`<div class="km">${esc(legNote(s,i))}</div>`:''}${ok?'':'<div class="bad">找不到這個地點：換個寫法（城市、鄉鎮、省州、島嶼或國家），或按「地圖選點」直接在地圖上指出來</div>'}</li>`}
-function renderList(){$('list').innerHTML=data.stops.map(rowHTML).join('');$('tIn').value=data.title||'';$('stIn').value=data.style||'arc';$('sampleNote').style.display=data.sample?'':'none'}
+function renderList(){renderFam();$('list').innerHTML=data.stops.map(rowHTML).join('');$('tIn').value=data.title||'';$('stIn').value=data.style||'arc';$('sampleNote').style.display=data.sample?'':'none'}
 $('list').addEventListener('input',e=>{const k=e.target.dataset.k;if(!k)return;const i=+e.target.closest('li').dataset.i;data.stops[i][k]=e.target.value;if(k==='place'){delete data.stops[i].lat;delete data.stops[i].lon}data.sample=false;save()});
 $('list').addEventListener('change',e=>{if(e.target.dataset.k==='place'){renderList()}});
 $('list').addEventListener('click',e=>{const a=e.target.dataset.a;if(!a)return;const i=+e.target.closest('li').dataset.i,s=data.stops;if(a==='pick'){startPick(i);return}
@@ -420,6 +443,77 @@ function save(){try{localStorage.setItem(KEY,JSON.stringify(data))}catch{}}
 $('editBtn').onclick=()=>{setPlay(false);$('panel').classList.add('open')};
 const closePanel=()=>$('panel').classList.remove('open');
 $('closeP').onclick=closePanel;
+
+// ---- 人生線：每個家人一條線，橫軸是時間，離你多近＝住得多近 ----
+let VIEW='map';
+const FAM_DEF=[
+ {key:'dad',name:'爸爸',side:-1,lane:2,color:'#f2b84b'},
+ {key:'kid',name:'小孩',side:-1,lane:1,color:'#63d3c0'},
+ {key:'wife',name:'老婆',side:1,lane:1,color:'#ff7a8a'},
+ {key:'mom',name:'媽媽',side:1,lane:2,color:'#c79bff'}];
+let FAM={birth:1980,y0:1975,y1:2030,people:[]};
+const TRIP=/旅|度假|渡假|蜜月|出差|玩/;
+function famData(){if(!Array.isArray(data.family))data.family=[];return FAM_DEF.map(d=>({...d,...(data.family.find(f=>f.key===d.key)||{})}))}
+function parseHomes(txt){return String(txt||'').split(/\n/).map(l=>l.trim().match(/^(\d{4})\D*?\s+(.+)$/)).filter(Boolean).map(m=>({yr:+m[1],g:resolve({place:m[2].trim()})})).filter(x=>x.g).sort((a,b)=>a.yr-b.yr)}
+function buildFam(){
+ // 你的住所：依年份排；旅遊類（標題或補充有「旅、度假、蜜月、出差」）只算短暫停留
+ const me=data.stops.map((s,i)=>({yr:yearOf(s.date),g:resolve(s),trip:i>0&&TRIP.test((s.title||'')+(s.note||'')),txt:(s.title||'')+(s.note||'')})).filter(x=>x.yr!=null&&x.g).sort((a,b)=>a.yr-b.yr);
+ const birth=me.length?me[0].yr:1980,home0=me.length?me[0].g:null;
+ // 人生線只看「住在哪」：旅遊、度假、蜜月、出差不算搬家
+ const meLoc=y=>{let cur=me[0];for(const s of me){if(s.yr>y)break;if(!s.trip)cur=s}return cur?cur.g:null};
+ const find=re=>{const x=me.slice(1).find(s=>re.test(s.txt));return x?x.yr:null};
+ const auto={dad:birth-2,mom:birth-2,wife:find(/結婚/),kid:find(/出生|誕生/)};
+ const people=famData().map(f=>{const homes=parseHomes(f.homes);const from=+f.from||auto[f.key];const to=+f.to||null;
+  const loc=y=>{if(homes.length){let c=homes[0];for(const h of homes){if(h.yr>y)break;c=h}return c.g}
+   return(f.key==='dad'||f.key==='mom')?home0:meLoc(y)};
+  return{...f,from,to,loc,auto:auto[f.key]}}).filter(f=>f.from);
+ const last=me.length?me[me.length-1].yr:birth+40;
+ FAM={birth,meLoc,people,y0:Math.min(birth-1,...people.map(p=>p.from-3)),y1:Math.max(last,...people.map(p=>p.to||0))+2};
+ // 預先算好每條線的位置（每 0.1 年一點，再平滑）
+ // 距離換成線的間隔：同一區（10 公里內）幾乎貼著；跨縣市拉開一點；出國拉很開
+ const N=Math.ceil((FAM.y1-FAM.y0)*10)+1,f=d=>Math.log10(1+d/30)/Math.log10(1+15000/30);
+ for(const p of people){const raw=new Float32Array(N).fill(NaN);
+  for(let i=0;i<N;i++){const y=FAM.y0+i/10;if(y<p.from-(p.key==='kid'?0:3))continue;if(p.to&&y>p.to)continue;
+   const a=p.loc(y),b=y<birth?home0:meLoc(y);let o=p.lane+ (a&&b?f(hav(a,b))*9:0);
+   if(y<p.from){const k=(p.from-y)/3;o+=k*k*6}           // 從遠處斜斜靠過來（爸媽相遇、老婆出現）
+   if(p.key==='kid'&&y<p.from+1.2){o*=ease(clamp((y-p.from)/1.2,0,1))} // 小孩從你身邊長出來
+   raw[i]=p.side*o}
+  // 高斯平滑（約 ±2 年），線條像影片一樣圓滑
+  const G=[];for(let j=-20;j<=20;j++)G.push(Math.exp(-(j*j)/(2*7*7)));
+  const sm=new Float32Array(N).fill(NaN);for(let i=0;i<N;i++){if(isNaN(raw[i]))continue;let s=0,n=0;for(let j=-20;j<=20;j++){const v=raw[i+j];if(v!=null&&!isNaN(v)){s+=v*G[j+20];n+=G[j+20]}}sm[i]=s/n}
+  p.off=sm}
+}
+function drawLines(S){
+ const cv2=$('lines'),c=cv2.getContext('2d'),dpr=Math.min(devicePixelRatio||1,2);
+ if(cv2.width!==Math.round(W*dpr)||cv2.height!==Math.round(H*dpr)){cv2.width=Math.round(W*dpr);cv2.height=Math.round(H*dpr)}
+ c.setTransform(dpr,0,0,dpr,0,0);c.clearRect(0,0,W,H);
+ const L=18,R=W-64,top=110,bot=H-190,mid=(top+bot)/2,unit=(bot-top)/2/12;
+ const X=y=>L+(y-FAM.y0)/(FAM.y1-FAM.y0)*(R-L),yf=clamp(S.yf??FAM.birth,FAM.y0,FAM.y1);
+ // 十年刻度
+ c.font='12px "Noto Sans TC",sans-serif';c.fillStyle='rgba(200,210,255,.35)';c.strokeStyle='rgba(200,210,255,.08)';c.lineWidth=1;
+ for(let d=Math.ceil(FAM.y0/10)*10;d<=FAM.y1;d+=10){const x=X(d);c.beginPath();c.moveTo(x,top-10);c.lineTo(x,bot+10);c.stroke();c.fillText(d,x-14,bot+28)}
+ const line=(pts,color,w,glow)=>{if(pts.length<2)return;c.beginPath();c.moveTo(pts[0][0],pts[0][1]);for(let i=1;i<pts.length;i++)c.lineTo(pts[i][0],pts[i][1]);
+  c.strokeStyle=color;c.lineWidth=w;c.lineJoin=c.lineCap='round';c.shadowColor=color;c.shadowBlur=glow;c.stroke();c.shadowBlur=0};
+ const heads=[];
+ for(const p of FAM.people){const pts=[];for(let i=0;i<p.off.length;i++){const y=FAM.y0+i/10;if(y>yf)break;if(isNaN(p.off[i]))continue;pts.push([X(y),mid+p.off[i]*unit])}
+  line(pts,p.color,2,8);if(pts.length)heads.push([pts[pts.length-1],p.name,p.color,!!(p.to&&yf>p.to)])}
+ // 你：正中間那條白線
+ if(yf>=FAM.birth){line([[X(FAM.birth),mid],[X(yf),mid]],'#ffffff',3,14);heads.push([[X(yf),mid],'你','#fff',false])}
+ // 線頭：亮點＋名字（名字不重疊）
+ heads.sort((a,b)=>a[0][1]-b[0][1]);let lastY=-99;
+ for(const[[x,y],nm,col,ended]of heads){c.fillStyle=col;c.globalAlpha=ended?.4:1;c.beginPath();c.arc(x,y,ended?2:3.5,0,7);c.fill();
+  const ty=Math.max(y+4,lastY+15);lastY=ty;c.font='bold 13px "Noto Sans TC",sans-serif';c.fillText(nm,x+8,ty);c.globalAlpha=1}
+ // 字卡：到站時在下方顯示
+ if(S.cap!=null){const p=P[S.cap];c.globalAlpha=S.capA;c.textAlign='center';c.fillStyle='#fff';c.font='bold 20px "Noto Sans TC",sans-serif';c.fillText(p.title||p.place,W/2,bot+62);
+  c.font='14px "Noto Sans TC",sans-serif';c.fillStyle='rgba(220,228,255,.75)';c.fillText(`${p.date}　${p.place}`,W/2,bot+84);c.textAlign='start';c.globalAlpha=1}
+}
+function renderFam(){$('fam').innerHTML=famData().map(f=>{const hint={dad:'自動：你出生前 2 年相遇；住你的出生地',mom:'自動：你出生前 2 年相遇；住你的出生地',wife:'自動：站點裡寫「結婚」那年出現；之後跟你住',kid:'自動：站點裡寫「出生」那年出生；之後跟你住'}[f.key];
+ return`<div class="fm" data-k="${f.key}"><b><i style="background:${f.color}"></i>${esc(FAM_DEF.find(d=>d.key===f.key).name)}</b>
+ <input data-f="name" value="${esc(f.name)}" aria-label="名字"><input data-f="from" value="${esc(f.from||'')}" placeholder="從（年）" inputmode="numeric" aria-label="從哪一年"><input data-f="to" value="${esc(f.to||'')}" placeholder="到（年）" inputmode="numeric" aria-label="到哪一年">
+ <textarea data-f="homes" placeholder="住所變化，一行一筆，例如：&#10;1970 台中&#10;2005 桃園" aria-label="住所變化">${esc(f.homes||'')}</textarea><small>${hint}</small></div>`}).join('')}
+$('fam').addEventListener('input',e=>{const k=e.target.closest('.fm').dataset.k,f=e.target.dataset.f;if(!Array.isArray(data.family))data.family=[];let o=data.family.find(x=>x.key===k);if(!o){o={key:k};data.family.push(o)}o[f]=e.target.value;save()});
+$('fam').addEventListener('change',()=>{buildFam();render()});
+$('viewBtn').onclick=()=>{VIEW=VIEW==='map'?'lines':'map';stage.classList.toggle('vlines',VIEW==='lines');$('viewBtn').textContent=VIEW==='map'?'人生線':'地圖';render()};
 
 // ---- 地圖選點：找不到的地點，拖地圖把十字對準 ----
 let pick=null;
