@@ -201,6 +201,7 @@ function guess(u, q){
     if (Object.keys(SETTLE).some(k=>u.ids.includes(SETTLE[k]))) return "股息";
     return "其他收入";
   }
+  if (isAtm(u, a)) return "ATM 提款";
   if (u.owner==="tony" && u.cur==="TWD" && day>=14 && day<=22) return "信用卡費";
   return "其他支出";
 }
@@ -213,9 +214,12 @@ function nearEntries(u, q){
     .sort((a,b)=>Math.abs(Date.parse(a.date)-Date.parse(q.seen))-Math.abs(Date.parse(b.date)-Date.parse(q.seen)));
 }
 const POS = ["股息","利息","折讓","轉帳進來","其他收入"], NEG = ["信用卡費","房貸","轉帳出去","其他支出"];
-const NO_RULE = new Set(["股息","餘額記錯","晚點再說"]);   // 這些只回答這次，不變成規則
+// ATM 提款（Tony 12/13）：只會在 Tony 的中信、國泰世華提，金額是千元整數（容許 15 元跨行手續費）。只當「我猜是」讓 Tony 確認，不自動判定、也不變成規則
+const ATM_ACCTS = ["ctbc-cash","cathay-cash"];
+function isAtm(u, a){ const x = -a; return u.owner==="tony" && x >= 1000 && u.ids.some(id=>ATM_ACCTS.includes(id)) && Math.abs(x - Math.round(x/1000)*1000) <= 15; }
+const NO_RULE = new Set(["股息","餘額記錯","晚點再說","ATM 提款"]);   // 這些只回答這次，不變成規則
 function choices(u, q){
-  const c = q.amt>0 ? (u.owner!=="tony" ? ["本金投入"] : []).concat(POS) : (u.owner==="tony" ? ["轉給小C／小金庫"] : []).concat(NEG);
+  const c = q.amt>0 ? (u.owner!=="tony" ? ["本金投入"] : []).concat(POS) : (u.owner==="tony" ? ["轉給小C／小金庫"] : []).concat(u.owner==="tony" && u.ids.some(id=>ATM_ACCTS.includes(id)) ? ["ATM 提款"] : [], NEG);
   return c.concat(["餘額記錯"]);
 }
 const rng = (a, b) => { const x = Math.abs(a), y = Math.abs(b); return fmt(Math.min(x,y),0) + "～" + fmt(Math.max(x,y),0); };
