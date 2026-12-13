@@ -225,20 +225,24 @@ function build(){
   else{const c={x:(a.x+p.x)/2-dy*bend,y:(a.y+p.y)/2+dx*bend};L.pts=[];for(let j=0;j<=48;j++){const s=j/48,u=1-s;L.pts.push([u*u*a.x+2*u*s*c.x+s*s*p.x,u*u*a.y+2*u*s*c.y+s*s*p.y])}}
   L.cum=[0];for(let j=1;j<L.pts.length;j++)L.cum.push(L.cum[j-1]+Math.hypot(L.pts[j][0]-L.pts[j-1][0],L.pts[j][1]-L.pts[j-1][1]));
   L.len=L.cum[L.cum.length-1]||1e-9;L.dstr='M'+L.pts.map(q=>q[0].toFixed(3)+','+q[1].toFixed(3)).join('L');
-  const xs=L.pts.map(q=>q[0]),ys=L.pts.map(q=>q[1]);
+  const xs=L.pts.map(q=>q[0]),ys=L.pts.map(q=>q[1]);L.mid=[(Math.max(...xs)+Math.min(...xs))/2,(Math.max(...ys)+Math.min(...ys))/2];
   L.w=clamp(Math.max(Math.max(...xs)-Math.min(...xs),(Math.max(...ys)-Math.min(...ys))*W/H)*1.7,MINW,900);km+=L.km;p.km1=km});
  segs=[];let T=0;const add=s=>{s.t0=T;T+=s.dur;segs.push(s)};
  if(!P.length){total=1;return}
  const ov=fit(P,1.35);let cam=ov;
  add({k:'intro',dur:3,v:ov,arr:0});
- const zoom=(v,arr)=>{const iz=d3.interpolateZoom(cam,v);add({k:'zoom',iz,dur:clamp(iz.duration/1000*1.1,.8,3.2),arr});cam=v};
+ // 鏡頭：轉場用 d3.interpolateZoom（先拉遠再拉近，像飛過去）；變化小的轉場就短一點
+ const zoom=(v,arr)=>{const iz=d3.interpolateZoom(cam,v);add({k:'zoom',iz,dur:clamp(iz.duration/1000*1.1,.5,3.2),arr});cam=v};
+ // 到站停留：慢慢往站點推近一點（推近 12%），讓畫面不會死板
+ const hold=(i,p)=>{const v1=[cam[0]+(p.x-cam[0])*.6,cam[1]+(p.y-cam[1])*.6,cam[2]*.88];add({k:'hold',i,dur:holdDur(p),v0:cam,v1,arr:i+1});cam=v1};
  zoom([P[0].x,P[0].y,P[1]?P[1].leg.w:1.5],0);
- add({k:'hold',i:0,dur:holdDur(P[0]),v:cam,arr:1});
+ hold(0,P[0]);
  for(let i=1;i<P.length;i++){const p=P[i],L=p.leg,a=L.a;
-  zoom([a.x+(p.x-a.x)*.25,a.y+(p.y-a.y)*.25,L.w],i);
+  // 每段：畫面框住整段（起點＋終點），移動時鏡頭從整段中心往紅點偏 35%，看得到要去哪裡
+  zoom([L.mid[0]+(a.x-L.mid[0])*.35,L.mid[1]+(a.y-L.mid[1])*.35,L.w],i);
   add({k:'move',i,dur:clamp(1.8+1.25*Math.log2(1+L.km/60),1.8,8),arr:i});
-  cam=[p.x,p.y,L.w];
-  add({k:'hold',i,dur:holdDur(p),v:cam,arr:i+1});}
+  cam=[L.mid[0]+(p.x-L.mid[0])*.35,L.mid[1]+(p.y-L.mid[1])*.35,L.w];
+  hold(i,p);}
  zoom(fit(P,1.6),P.length);
  add({k:'end',dur:6,v:cam,arr:P.length});
  total=T;
@@ -258,9 +262,9 @@ function stateAt(t){
  if(sg.k==='zoom'){S.v=sg.iz(ease(u))}else if(sg.k==='move'){
   const p=P[sg.i],L=p.leg,e=ease(u),m=at(L,e),m2=at(L,e+.01),m1=at(L,e-.01);
   S.mk={...m,ang:Math.atan2(m2.y-m1.y,m2.x-m1.x),fly:p.mode==='fly'};S.part=[p,e];
-  const la=.25*(1-e);S.v=[m.x+(p.x-L.a.x)*la,m.y+(p.y-L.a.y)*la,L.w];
+  S.v=[L.mid[0]+(m.x-L.mid[0])*.35,L.mid[1]+(m.y-L.mid[1])*.35,L.w];
   S.km=p.km0+L.km*e;S.yr=L.a.yr!=null&&p.yr!=null?Math.round(L.a.yr+(p.yr-L.a.yr)*e):p.yr;
- }else S.v=sg.v;
+ }else if(sg.k==='hold'){const e=ease(u);S.v=sg.v0.map((x,j)=>x+(sg.v1[j]-x)*e)}else S.v=sg.v;
  if(!S.mk){const p=sg.k==='zoom'&&sg.arr<P.length?P[Math.max(0,sg.arr-1)]:lastArr;S.mk={x:p.x,y:p.y,ang:0,fly:false};if(sg.k==='intro')S.mk=null}
  if(S.km==null)S.km=sg.arr?P[sg.arr-1].km1??0:0;
  if(S.yr==null)S.yr=(sg.arr?P[sg.arr-1]:P[0]).yr;
