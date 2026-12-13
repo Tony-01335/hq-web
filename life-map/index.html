@@ -54,7 +54,8 @@ main{display:grid;gap:20px;padding:16px;justify-content:center;grid-template-col
 #cnt{font-size:13px;opacity:.9;text-align:right}
 #ctl{display:flex;align-items:center;gap:10px}
 #play{width:44px;height:44px;border-radius:50%;border:0;background:#fff;color:#111;display:grid;place-items:center;cursor:pointer;flex:none}
-#play svg{width:18px;height:18px}
+#play svg,#restart svg{width:18px;height:18px}
+#restart{width:40px;height:40px;border-radius:50%;border:0;background:rgba(255,255,255,.92);color:#111;display:grid;place-items:center;cursor:pointer;flex:none}
 #seek{flex:1;accent-color:var(--route);height:44px;cursor:pointer}
 #spd{height:36px;border-radius:999px;border:0;background:rgba(255,255,255,.92);color:#111;padding:0 10px;font-size:14px;cursor:pointer}
 #editBtn{position:absolute;top:10px;right:10px;height:36px;border:0;border-radius:999px;padding:0 14px;background:rgba(255,255,255,.9);color:#111;font-size:14px;font-weight:700;cursor:pointer;display:none}
@@ -102,7 +103,7 @@ ol li .bad{grid-column:1/-1;color:var(--route);font-size:13px}
  <div id="end"><b></b><span></span></div>
  <div id="hud">
   <div id="nums"><div id="yr">—</div><div><div id="km">0 公里</div><div id="cnt"></div></div></div>
-  <div id="ctl"><button id="play" aria-label="播放"></button><input id="seek" type="range" min="0" max="1000" value="0" step="1" aria-label="播放進度"><select id="spd" aria-label="速度"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="1.5">1.5×</option><option value="2">2×</option></select></div>
+  <div id="ctl"><button id="restart" aria-label="從頭播放"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M5 4h3v16H5zM20 4v16L9 12z"/></svg></button><button id="play" aria-label="播放"></button><input id="seek" type="range" min="0" max="1000" value="0" step="1" aria-label="播放進度"><select id="spd" aria-label="速度"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="1.5">1.5×</option><option value="2">2×</option></select></div>
  </div>
  <button id="editBtn">編輯站點</button>
  <div id="load">載入地圖…</div>
@@ -262,7 +263,7 @@ function render(){
  }else mk.style.display='none';
  // 字卡
  const cap=$('cap');
- if(S.cap!=null){const p=P[S.cap];if(cap.dataset.i!=S.cap){cap.dataset.i=S.cap;cap.innerHTML=`<small>${esc(p.date)}　${esc(p.place)}</small><b>${esc(p.title||p.place)}</b>${p.note?`<p>${esc(p.note)}</p>`:''}`}
+ if(S.cap!=null){const p=P[S.cap];if(cap.dataset.i!==String(S.cap)){cap.dataset.i=S.cap;cap.innerHTML=`<small>${esc(p.date)}　${esc(p.place)}</small><b>${esc(p.title||p.place)}</b>${p.note?`<p>${esc(p.note)}</p>`:''}`}
   cap.hidden=false;const[x,y]=sc(p);cap.style.opacity=S.capA;cap.style.transform=`translate(${x}px,${y}px) translate(-50%,calc(-100% - 22px)) scale(${.85+.15*S.capA})`}
  else{cap.hidden=true;cap.dataset.i=''}
  // 片頭片尾
@@ -298,6 +299,7 @@ const ICON={p:'<svg viewBox="0 0 24 24"><path fill="currentColor" d="M7 4l13 8-1
 function setPlay(v){playing=v;$('play').innerHTML=v?ICON.s:ICON.p;$('play').setAttribute('aria-label',v?'暫停':'播放');if(v){if(t>=total)t=0;last=performance.now();requestAnimationFrame(tick)}}
 function tick(now){if(!playing)return;t=Math.min(total,t+(now-last)/1000*speed);last=now;render();if(t>=total){setPlay(false);return}requestAnimationFrame(tick)}
 $('play').onclick=()=>setPlay(!playing);
+$('restart').onclick=()=>{t=0;render();setPlay(true)};
 $('seek').oninput=e=>{seeking=true;t=e.target.value/1000*total;render()};
 $('seek').onchange=()=>{seeking=false};
 $('spd').onchange=e=>{speed=+e.target.value};
@@ -321,7 +323,7 @@ $('list').addEventListener('click',e=>{const a=e.target.dataset.a;if(!a)return;c
  if(a==='up'&&i>0)[s[i-1],s[i]]=[s[i],s[i-1]];if(a==='down'&&i<s.length-1)[s[i+1],s[i]]=[s[i],s[i+1]];if(a==='del'&&s.length>1)s.splice(i,1);save();renderList()});
 $('tIn').oninput=e=>{data.title=e.target.value;save()};
 $('add').onclick=()=>{data.stops.push({date:'',place:'',title:'',note:'',mode:'ground'});renderList();save();const l=$('list').lastElementChild;l.querySelector('input').focus()};
-$('apply').onclick=()=>{const raw=$('paste').value.trim();if(raw){try{const d=JSON.parse(raw);if(!Array.isArray(d.stops))throw 0;data=d;$('paste').value='';$('paste').style.display='none';renderList();save()}catch{msg('貼上的資料格式不對');return}}
+$('apply').onclick=()=>{setPlay(false);const raw=$('paste').value.trim();if(raw){try{const d=JSON.parse(raw);if(!Array.isArray(d.stops))throw 0;data=d;$('paste').value='';$('paste').style.display='none';renderList();save()}catch{msg('貼上的資料格式不對');return}}
  setupScene();closePanel();setPlay(true);msg('')};
 $('copy').onclick=async()=>{const txt=JSON.stringify(data,null,1);try{await navigator.clipboard.writeText(txt);msg('已複製，可以直接貼給 Claude')}catch{$('paste').style.display='block';$('paste').value=txt;$('paste').select();msg('無法自動複製，請手動複製下面的文字')}};
 $('pasteB').onclick=()=>{$('paste').style.display='block';$('paste').focus()};
