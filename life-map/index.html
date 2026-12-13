@@ -184,8 +184,15 @@ function build(){
  let km=0;
  P.forEach((p,i)=>{p.km0=km;if(!i)return;const a=P[i-1],dx=p.x-a.x,dy=p.y-a.y,d=Math.hypot(dx,dy)||1e-6;
   const bend=(p.mode==='fly'?.22:.08)*(i%2?1:-1);
-  p.leg={a,c:{x:(a.x+p.x)/2-dy*bend,y:(a.y+p.y)/2+dx*bend},d,km:legKm(a,p)};
-  p.leg.w=clamp(Math.max(Math.abs(dx),Math.abs(dy)*W/H)*1.9,3,900);km+=p.leg.km;p.km1=km});
+  const L=p.leg={a,km:legKm(a,p)};
+  // 路線點：陸路有查好的道路路線就沿道路走，否則畫弧線
+  const road=p.mode!=='fly'&&Array.isArray(p.roadPath)&&p.roadKey===roadKey(a,p)&&p.roadPath.length>1;
+  if(road)L.pts=[[a.x,a.y],...p.roadPath.map(q=>proj(q)),[p.x,p.y]];
+  else{const c={x:(a.x+p.x)/2-dy*bend,y:(a.y+p.y)/2+dx*bend};L.pts=[];for(let j=0;j<=48;j++){const s=j/48,u=1-s;L.pts.push([u*u*a.x+2*u*s*c.x+s*s*p.x,u*u*a.y+2*u*s*c.y+s*s*p.y])}}
+  L.cum=[0];for(let j=1;j<L.pts.length;j++)L.cum.push(L.cum[j-1]+Math.hypot(L.pts[j][0]-L.pts[j-1][0],L.pts[j][1]-L.pts[j-1][1]));
+  L.len=L.cum[L.cum.length-1]||1e-9;L.dstr='M'+L.pts.map(q=>q[0].toFixed(3)+','+q[1].toFixed(3)).join('L');
+  const xs=L.pts.map(q=>q[0]),ys=L.pts.map(q=>q[1]);
+  L.w=clamp(Math.max(Math.max(...xs)-Math.min(...xs),(Math.max(...ys)-Math.min(...ys))*W/H)*1.6,3,900);km+=L.km;p.km1=km});
  segs=[];let T=0;const add=s=>{s.t0=T;T+=s.dur;segs.push(s)};
  if(!P.length){total=1;return}
  const ov=fit(P,1.35);let cam=ov;
@@ -203,9 +210,11 @@ function build(){
  total=T;
 }
 const holdDur=p=>3.5+Math.min(2.5,(String(p.note||'').length)/12);
-const bez=(L,p,s)=>{const u=1-s;return{x:u*u*L.a.x+2*u*s*L.c.x+s*s*p.x,y:u*u*L.a.y+2*u*s*L.c.y+s*s*p.y}};
-const legD=p=>`M${p.leg.a.x},${p.leg.a.y}Q${p.leg.c.x},${p.leg.c.y} ${p.x},${p.y}`;
-function partD(p,s){const L=p.leg,a=L.a,c=L.c,q={x:a.x+(c.x-a.x)*s,y:a.y+(c.y-a.y)*s},e=bez(L,p,s);return`M${a.x},${a.y}Q${q.x},${q.y} ${e.x},${e.y}`}
+// 沿路線點走到全長的 e 比例處
+function at(L,e){const d=clamp(e,0,1)*L.len;let lo=0,hi=L.cum.length-1;while(hi-lo>1){const m=(lo+hi)>>1;if(L.cum[m]<=d)lo=m;else hi=m}
+ const seg=(L.cum[hi]-L.cum[lo])||1e-9,f=(d-L.cum[lo])/seg,A=L.pts[lo],B=L.pts[hi];return{x:A[0]+(B[0]-A[0])*f,y:A[1]+(B[1]-A[1])*f,j:lo}}
+const legD=p=>p.leg.dstr;
+function partD(p,e){const L=p.leg,m=at(L,e);let d='M';for(let j=0;j<=m.j;j++)d+=L.pts[j][0].toFixed(3)+','+L.pts[j][1].toFixed(3)+'L';return d+m.x.toFixed(3)+','+m.y.toFixed(3)}
 
 // ---- 依時間算出畫面狀態 ----
 function stateAt(t){
@@ -213,7 +222,7 @@ function stateAt(t){
  const u=clamp((t-sg.t0)/sg.dur,0,1);const S={sg,u,arr:sg.arr,part:null};
  const lastArr=P[Math.max(0,sg.arr-1)];
  if(sg.k==='zoom'){S.v=sg.iz(ease(u))}else if(sg.k==='move'){
-  const p=P[sg.i],L=p.leg,e=ease(u),m=bez(L,p,e),m2=bez(L,p,Math.min(1,e+.01)),m1=bez(L,p,Math.max(0,e-.01));
+  const p=P[sg.i],L=p.leg,e=ease(u),m=at(L,e),m2=at(L,e+.01),m1=at(L,e-.01);
   S.mk={...m,ang:Math.atan2(m2.y-m1.y,m2.x-m1.x),fly:p.mode==='fly'};S.part=[p,e];
   const la=.25*(1-e);S.v=[m.x+(p.x-L.a.x)*la,m.y+(p.y-L.a.y)*la,L.w];
   S.km=p.km0+L.km*e;S.yr=L.a.yr!=null&&p.yr!=null?Math.round(L.a.yr+(p.yr-L.a.yr)*e):p.yr;
