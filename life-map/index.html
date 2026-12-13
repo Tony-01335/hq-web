@@ -115,6 +115,7 @@ ol li .bad{grid-column:1/-1;color:var(--route);font-size:13px}
  <h2>人生站點</h2>
  <p class="hint" id="sampleNote">目前是範例資料，換成你自己的里程碑即可。地點可打城市名，或直接打「緯度,經度」。</p>
  <label class="f">標題<input id="tIn" maxlength="30"></label>
+ <label class="f">路線樣式<select id="stIn" style="display:block;width:100%;margin-top:4px"><option value="arc">全部弧線</option><option value="mix">混合（遠的陸路沿道路，近的和飛機用弧線）</option><option value="road">陸路都沿道路</option></select></label>
  <ol id="list"></ol>
  <div class="btns">
   <button class="btn" id="add">＋ 新增一站</button>
@@ -214,10 +215,12 @@ function build(){
  // 每段路線：二次貝茲曲線
  let km=0;
  P.forEach((p,i)=>{p.km0=km;if(!i)return;const a=P[i-1],dx=p.x-a.x,dy=p.y-a.y,d=Math.hypot(dx,dy)||1e-6;
-  const bend=(p.mode==='fly'?.22:.08)*(i%2?1:-1);
+  const bend=(p.mode==='fly'?.22:.15)*(i%2?1:-1);
   const L=p.leg={a,km:legKm(a,p)};
   // 路線點：陸路有查好的道路路線就沿道路走，否則畫弧線
-  const gr=p.mode!=='fly'?groundRoute(a,p,a.g,p.g):null;
+  // 路線樣式：arc 全弧線（預設）／mix 20 公里以上的陸路沿道路／road 陸路都沿道路；公里數一律用道路距離
+  const st=data.style||'arc',far=hav(a.g,p.g)>=20;
+  const gr=p.mode!=='fly'&&(st==='road'||(st==='mix'&&far))?groundRoute(a,p,a.g,p.g):null;
   if(gr&&gr.path.length>1)L.pts=[[a.x,a.y],...gr.path.map(q=>proj(q)),[p.x,p.y]];
   else{const c={x:(a.x+p.x)/2-dy*bend,y:(a.y+p.y)/2+dx*bend};L.pts=[];for(let j=0;j<=48;j++){const s=j/48,u=1-s;L.pts.push([u*u*a.x+2*u*s*c.x+s*s*p.x,u*u*a.y+2*u*s*c.y+s*s*p.y])}}
   L.cum=[0];for(let j=1;j<L.pts.length;j++)L.cum.push(L.cum[j-1]+Math.hypot(L.pts[j][0]-L.pts[j-1][0],L.pts[j][1]-L.pts[j-1][1]));
@@ -353,12 +356,13 @@ function rowHTML(s,i){const ok=resolve(s);return`<li data-i="${i}"><span class="
 <div class="row"><select data-k="mode" aria-label="怎麼過去">${i?'':'<option value="ground">起點</option>'}<option value="ground"${s.mode!=='fly'?' selected':''}>陸路過去</option><option value="fly"${s.mode==='fly'?' selected':''}>搭飛機過去</option></select>
 <button class="ib" data-a="up" aria-label="上移">↑</button><button class="ib" data-a="down" aria-label="下移">↓</button><button class="ib" data-a="del" aria-label="刪除">✕</button></div>
 ${ok&&legNote(s,i)?`<div class="km">${esc(legNote(s,i))}</div>`:''}${ok?'':'<div class="bad">找不到這個地點，請改打城市、鄉鎮或國家名，或「緯度,經度」</div>'}</li>`}
-function renderList(){$('list').innerHTML=data.stops.map(rowHTML).join('');$('tIn').value=data.title||'';$('sampleNote').style.display=data.sample?'':'none'}
+function renderList(){$('list').innerHTML=data.stops.map(rowHTML).join('');$('tIn').value=data.title||'';$('stIn').value=data.style||'arc';$('sampleNote').style.display=data.sample?'':'none'}
 $('list').addEventListener('input',e=>{const k=e.target.dataset.k;if(!k)return;const i=+e.target.closest('li').dataset.i;data.stops[i][k]=e.target.value;if(k==='place'){delete data.stops[i].lat;delete data.stops[i].lon}data.sample=false;save()});
 $('list').addEventListener('change',e=>{if(e.target.dataset.k==='place'){renderList()}});
 $('list').addEventListener('click',e=>{const a=e.target.dataset.a;if(!a)return;const i=+e.target.closest('li').dataset.i,s=data.stops;
  if(a==='up'&&i>0)[s[i-1],s[i]]=[s[i],s[i-1]];if(a==='down'&&i<s.length-1)[s[i+1],s[i]]=[s[i],s[i+1]];if(a==='del'&&s.length>1)s.splice(i,1);save();renderList()});
 $('tIn').oninput=e=>{data.title=e.target.value;save()};
+$('stIn').onchange=e=>{data.style=e.target.value;save();setPlay(false);const tt=t;setupScene();t=Math.min(tt,total);render()};
 $('add').onclick=()=>{data.stops.push({date:'',place:'',title:'',note:'',mode:'ground'});renderList();save();const l=$('list').lastElementChild;l.querySelector('input').focus()};
 $('apply').onclick=()=>{setPlay(false);const raw=$('paste').value.trim();if(raw){try{const d=JSON.parse(raw);if(!Array.isArray(d.stops))throw 0;data=d;$('paste').value='';$('paste').style.display='none';renderList();save()}catch{msg('貼上的資料格式不對');return}}
  setupScene();closePanel();setPlay(true);msg('')};
