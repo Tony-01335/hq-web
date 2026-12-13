@@ -544,7 +544,7 @@ async function getJSON(u,label){const r=await fetch(u);if(!r.ok)throw new Error(
  try{w110=await getJSON('world-110m.json','世界地圖（簡化）')}catch{}
  try{world=await getJSON('world.json','世界地圖');tw=await getJSON('taiwan.json','台灣地圖')}catch(e){$('load').textContent='地圖載入失敗，請重新整理';return}
  try{twn=await getJSON('towns.json','鄉鎮界線')}catch{}
- try{defData=await getJSON('journey.json','站點')}catch{defData=SAMPLE}
+ try{defData=await getJSON('mine.json','你的站點')}catch{try{defData=await getJSON('journey.json','站點')}catch{defData=SAMPLE}}
  try{setNet(await getJSON('roadnet.json','道路路網'))}catch{}
  try{addWorld(await getJSON('world-places.json','世界地名'))}catch{}
  let saved=null;try{saved=JSON.parse(localStorage.getItem(KEY)||'null')}catch{}
