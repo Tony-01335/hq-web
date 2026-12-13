@@ -166,10 +166,13 @@ function netRoute(ga,gb){
 function groundRoute(a,p,ga,gb){if(p.roadKm!=null&&p.roadKey===roadKey(a,p)&&Array.isArray(p.roadPath))return{km:+p.roadKm,path:p.roadPath,src:'exact'};
  const r=netRoute(ga,gb);return r?{...r,src:'net'}:null}
 function legKm(a,p){if(p.mode==='fly')return hav(a.g,p.g);const r=groundRoute(a,p,a.g,p.g);return r?r.km:hav(a.g,p.g)*1.3}
-function legNote(s,i){if(!i)return'';const a=data.stops[i-1],ga=resolve(a),gb=resolve(s);if(!ga||!gb)return'';
- if(s.mode==='fly')return`飛行約 ${Math.round(hav(ga,gb)).toLocaleString('zh-TW')} 公里`;
- const r=groundRoute(a,s,ga,gb);if(r)return`道路${r.src==='net'?'約':''} ${Math.round(r.km).toLocaleString('zh-TW')} 公里`;
- return`約 ${Math.round(hav(ga,gb)*1.3).toLocaleString('zh-TW')} 公里（估計，這段沒有道路資料）`}
+function legNote(s,i){const gb=resolve(s);if(!gb)return'';const via=gb.via?`以「${gb.via}」定位`:'';
+ if(!i)return via;const a=data.stops[i-1],ga=resolve(a);if(!ga)return via;
+ const d=hav(ga,gb),n=x=>Math.round(x).toLocaleString('zh-TW');let t;
+ if(d<.5)t='跟上一站同一個地方';
+ else if(s.mode==='fly')t=`飛行約 ${n(d)} 公里`;
+ else{const r=groundRoute(a,s,ga,gb);t=r?`道路${r.src==='net'?'約':''} ${n(r.km)} 公里`:d<20?`約 ${n(d*1.3)} 公里（距離很近，直接連過去）`:`約 ${n(d*1.3)} 公里（估計，這段不在台灣道路網內）`}
+ return via?`${t}・${via}`:t}
 function yearOf(d){const m=String(d||'').match(/\d{4}/);return m?+m[0]:null}
 
 // ---- 投影：把站點經度最大空隙放到地圖邊緣，跨太平洋也不會斷 ----
@@ -338,7 +341,7 @@ function rowHTML(s,i){const ok=resolve(s);return`<li data-i="${i}"><span class="
 <input class="note" data-k="note" value="${esc(s.note)}" placeholder="一句補充（可空白）" aria-label="補充">
 <div class="row"><select data-k="mode" aria-label="怎麼過去">${i?'':'<option value="ground">起點</option>'}<option value="ground"${s.mode!=='fly'?' selected':''}>陸路過去</option><option value="fly"${s.mode==='fly'?' selected':''}>搭飛機過去</option></select>
 <button class="ib" data-a="up" aria-label="上移">↑</button><button class="ib" data-a="down" aria-label="下移">↓</button><button class="ib" data-a="del" aria-label="刪除">✕</button></div>
-${ok&&i?`<div class="km">${legNote(s,i)}</div>`:''}${ok?'':'<div class="bad">找不到這個地點，請改打城市名或「緯度,經度」</div>'}</li>`}
+${ok&&legNote(s,i)?`<div class="km">${esc(legNote(s,i))}</div>`:''}${ok?'':'<div class="bad">找不到這個地點，請改打城市、鄉鎮或國家名，或「緯度,經度」</div>'}</li>`}
 function renderList(){$('list').innerHTML=data.stops.map(rowHTML).join('');$('tIn').value=data.title||'';$('sampleNote').style.display=data.sample?'':'none'}
 $('list').addEventListener('input',e=>{const k=e.target.dataset.k;if(!k)return;const i=+e.target.closest('li').dataset.i;data.stops[i][k]=e.target.value;if(k==='place'){delete data.stops[i].lat;delete data.stops[i].lon}data.sample=false;save()});
 $('list').addEventListener('change',e=>{if(e.target.dataset.k==='place'){renderList()}});
