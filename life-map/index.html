@@ -359,7 +359,7 @@ function rowHTML(s,i){const ok=resolve(s);return`<li data-i="${i}"><span class="
 <input class="note" data-k="note" value="${esc(s.note)}" placeholder="一句補充（可空白）" aria-label="補充">
 <div class="row"><select data-k="mode" aria-label="怎麼過去">${i?'':'<option value="ground">起點</option>'}<option value="ground"${s.mode!=='fly'?' selected':''}>陸路過去</option><option value="fly"${s.mode==='fly'?' selected':''}>搭飛機過去</option></select>
 <button class="ib" data-a="up" aria-label="上移">↑</button><button class="ib" data-a="down" aria-label="下移">↓</button><button class="ib" data-a="del" aria-label="刪除">✕</button></div>
-${ok&&legNote(s,i)?`<div class="km">${esc(legNote(s,i))}</div>`:''}${ok?'':'<div class="bad">找不到這個地點，請改打城市、鄉鎮或國家名，或「緯度,經度」</div>'}</li>`}
+${ok&&legNote(s,i)?`<div class="km">${esc(legNote(s,i))}</div>`:''}${ok?'':'<div class="bad">找不到這個地點，請換個寫法（城市、鄉鎮、省州、島嶼或國家），或打「緯度,經度」</div>'}</li>`}
 function renderList(){$('list').innerHTML=data.stops.map(rowHTML).join('');$('tIn').value=data.title||'';$('stIn').value=data.style||'arc';$('sampleNote').style.display=data.sample?'':'none'}
 $('list').addEventListener('input',e=>{const k=e.target.dataset.k;if(!k)return;const i=+e.target.closest('li').dataset.i;data.stops[i][k]=e.target.value;if(k==='place'){delete data.stops[i].lat;delete data.stops[i].lon}data.sample=false;save()});
 $('list').addEventListener('change',e=>{if(e.target.dataset.k==='place'){renderList()}});
@@ -388,6 +388,7 @@ async function getJSON(u,label){const r=await fetch(u);if(!r.ok)throw new Error(
  try{twn=await getJSON('towns.json','鄉鎮界線')}catch{}
  try{defData=await getJSON('journey.json','站點')}catch{defData=SAMPLE}
  try{setNet(await getJSON('roadnet.json','道路路網'))}catch{}
+ try{addWorld(await getJSON('world-places.json','世界地名'))}catch{}
  let saved=null;try{saved=JSON.parse(localStorage.getItem(KEY)||'null')}catch{}
  data=saved&&Array.isArray(saved.stops)?saved:structuredClone(defData);
  if(saved)msg('目前顯示的是你在這台裝置上編輯過的版本');
