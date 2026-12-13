@@ -103,7 +103,7 @@ ol li .bad{grid-column:1/-1;color:var(--route);font-size:13px}
  <div id="end"><b></b><span></span></div>
  <div id="hud">
   <div id="nums"><div id="yr">—</div><div><div id="km">0 公里</div><div id="cnt"></div></div></div>
-  <div id="ctl"><button id="restart" aria-label="從頭播放"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M5 4h3v16H5zM20 4v16L9 12z"/></svg></button><button id="play" aria-label="播放"></button><input id="seek" type="range" min="0" max="1000" value="0" step="1" aria-label="播放進度"><select id="spd" aria-label="速度"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="1.5">1.5×</option><option value="2">2×</option></select></div>
+  <div id="ctl"><button id="restart" aria-label="從頭播放"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M5 4h3v16H5zM20 4v16L9 12z"/></svg></button><button id="play" aria-label="播放"></button><input id="seek" type="range" min="0" max="1000" value="0" step="1" aria-label="播放進度"><select id="spd" aria-label="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.5">1.5×</option><option value="2">2×</option></select></div>
  </div>
  <button id="editBtn">編輯站點</button>
  <div id="load">載入地圖…</div>
@@ -193,20 +193,20 @@ function build(){
  segs=[];let T=0;const add=s=>{s.t0=T;T+=s.dur;segs.push(s)};
  if(!P.length){total=1;return}
  const ov=fit(P,1.35);let cam=ov;
- add({k:'intro',dur:2.2,v:ov,arr:0});
- const zoom=(v,arr)=>{const iz=d3.interpolateZoom(cam,v);add({k:'zoom',iz,dur:clamp(iz.duration/1000*.75,.45,2.4),arr});cam=v};
+ add({k:'intro',dur:3,v:ov,arr:0});
+ const zoom=(v,arr)=>{const iz=d3.interpolateZoom(cam,v);add({k:'zoom',iz,dur:clamp(iz.duration/1000*1.1,.8,3.2),arr});cam=v};
  zoom([P[0].x,P[0].y,4],0);
  add({k:'hold',i:0,dur:holdDur(P[0]),v:cam,arr:1});
  for(let i=1;i<P.length;i++){const p=P[i],L=p.leg,a=L.a;
   zoom([a.x+(p.x-a.x)*.25,a.y+(p.y-a.y)*.25,L.w],i);
-  add({k:'move',i,dur:clamp(1.1+.85*Math.log2(1+L.km/60),1.1,5.5),arr:i});
+  add({k:'move',i,dur:clamp(1.8+1.25*Math.log2(1+L.km/60),1.8,8),arr:i});
   cam=[p.x,p.y,L.w];
   add({k:'hold',i,dur:holdDur(p),v:cam,arr:i+1});}
  zoom(fit(P,1.6),P.length);
- add({k:'end',dur:5,v:cam,arr:P.length});
+ add({k:'end',dur:6,v:cam,arr:P.length});
  total=T;
 }
-const holdDur=p=>2+Math.min(2,(String(p.note||'').length)/18);
+const holdDur=p=>3.5+Math.min(2.5,(String(p.note||'').length)/12);
 const bez=(L,p,s)=>{const u=1-s;return{x:u*u*L.a.x+2*u*s*L.c.x+s*s*p.x,y:u*u*L.a.y+2*u*s*L.c.y+s*s*p.y}};
 const legD=p=>`M${p.leg.a.x},${p.leg.a.y}Q${p.leg.c.x},${p.leg.c.y} ${p.x},${p.y}`;
 function partD(p,s){const L=p.leg,a=L.a,c=L.c,q={x:a.x+(c.x-a.x)*s,y:a.y+(c.y-a.y)*s},e=bez(L,p,s);return`M${a.x},${a.y}Q${q.x},${q.y} ${e.x},${e.y}`}
