@@ -5281,10 +5281,19 @@ setTimeout(divCalLoad, 5000); setInterval(divCalLoad, 60e3);
 const dcDays = (a,b) => Math.round((Date.parse(a+"T12:00:00")-Date.parse(b+"T12:00:00"))/864e5);
 const dcNum = s => { const m = String(s||"").match(/(\d+(?:\.\d+)?)/); return m ? parseFloat(m[1]) : null; };
 // 顧問的一筆除息 vs 日曆：ok＝日期差 0 天且每股金額差 3% 內；diff＝對得上同一次但日期或金額不同；null＝日曆沒有可比的資料（不當成不一致）
-function dcCompare(ev){
+function dcHit(ev){
   const cal = window.divCal, c = cal && cal[ev.sym]; if (!c || !c.events || ev.kind==="split" || ev.vote) return null;
-  const hit = c.events.filter(e=>e.kind===(ev.kind==="stock"?"stock":"cash") && Math.abs(dcDays(e.ex, ev.ex))<=5).sort((x,y)=>Math.abs(dcDays(x.ex,ev.ex))-Math.abs(dcDays(y.ex,ev.ex)))[0];
-  if (!hit) return null;
+  return c.events.filter(e=>e.kind===(ev.kind==="stock"?"stock":"cash") && Math.abs(dcDays(e.ex, ev.ex))<=5).sort((x,y)=>Math.abs(dcDays(x.ex,ev.ex))-Math.abs(dcDays(y.ex,ev.ex)))[0] || null;
+}
+// 12/14 Tony（00981A 期初公告 0.47、實際調降為 0.16）：顧問 12/11 起停寫，留言裡的金額不會再更新 → 現金股利金額一律以除息日曆為準（日曆每天重抓、總部可手動更正）；和留言不同或日曆記過調整時寫「已調整 舊→新」，估算改用新金額
+function dcAmtFix(ev){
+  if (ev.kind!=="cash") return ev; const hit = dcHit(ev); if (!hit || !(hit.amt>0)) return ev;
+  const pa = dcNum(ev.per), was = hit.amtPrev>0 ? hit.amtPrev : (pa!=null && Math.abs(pa-hit.amt)>1e-9 ? pa : null);
+  if (pa!=null && Math.abs(pa-hit.amt)<1e-9 && was==null) return ev;
+  return Object.assign({}, ev, {per:String(hit.amt), est:(pa!=null && Math.abs(pa-hit.amt)<1e-9) ? ev.est : null, adjFrom:was});
+}
+function dcCompare(ev){
+  const hit = dcHit(ev); if (!hit) return null;
   const pa = dcNum(ev.per), dd = dcDays(hit.ex, ev.ex), amtBad = ev.kind==="cash" && pa!=null && hit.amt>0 && Math.abs(pa-hit.amt)/hit.amt>0.03;
   const md = d => d.slice(5).replace("-","/");
   return (dd===0 && !amtBad) ? {st:"ok"} : {st:"diff", text:`日曆：${md(hit.ex)}${hit.amt>0?"・每股 "+hit.amt:""}　留言：${md(ev.ex)}${ev.per?"・每股 "+ev.per:""}`};
@@ -5425,13 +5434,13 @@ function homeToday(o){
   sec("提醒", rRows);
   // 4.5) 除權息（Tony 2026-12-05）：顧問寄給 hq 的「除權息／拆股：代號 名稱」留言，解析出除息日／發放日，各歸屬看自己的
   const dRowsX = [], dTodo = [], dOpen = [], pushX = (r, d, sym) => { r.dataset.sk = (d||"9999")+"|"+sym; dRowsX.push(r); };
-  hDivs().forEach(ev=>{
-    if (ev.owner!==o) return;
+  hDivs().forEach(ev0=>{
+    if (ev0.owner!==o) return; const ev = dcAmtFix(ev0);
     const md = d => d.slice(5).replace("-","/"), shift = (ds, n) => { const d = new Date(ds+"T12:00:00"); d.setDate(d.getDate()+n); return tdYmd(d); };
     const pTW = payTW(ev.pay, ev.acct), usdP = pTW!==ev.pay, usNote = usdP ? `美東 ${md(ev.pay)} 發放` : "";
     const end = pTW || ev.ex; if (end < shift(t,-7) || ev.ex > shift(t,120)) return;   // 發放（生效）後留 7 天；120 天內的才列
     const tag = ev.tent ? `（${ev.tent}）` : "";
-    const perTx = !ev.per ? "" : ev.kind==="split" ? ev.per : ev.per==="未公告" ? "每股金額未公告" : "每股 "+ev.per;
+    const perTx = !ev.per ? "" : ev.kind==="split" ? ev.per : ev.per==="未公告" ? "每股金額未公告" : ev.adjFrom!=null ? "每股 已調整 "+ev.adjFrom+"→"+ev.per : "每股 "+ev.per;
     // 12/08 Tony：不寫證券戶名稱（國泰複委託、富邦證券…），只留每股金額和估計
     // 12/10 Tony：股利行要寫參與除息股數；登錄後預估自動換成實際入帳（實際＝交易頁該帳戶除息日起的股息紀錄）
     let shN = 0;
@@ -5492,7 +5501,7 @@ function homeToday(o){
           const kindLab = e.kind==="split" ? "分割生效" : e.kind==="stock" ? "除權" : "除息";
           const shTx = (e.ex>t ? "持 " : "參與 ")+fmt(shN, shN%1 ? 5 : 0)+" 股";
           const estTx = e.kind==="cash" && e.amt>0 ? (usdA ? "估 US$ "+fmt(shN*e.amt*0.7,2)+"（稅後）" : "估 "+fmt(shN*e.amt,0)+" 元（稅前）") : "";
-          const sub = [[e.kind==="cash" ? (e.amt>0 ? "每股 "+e.amt : "每股金額未公告") : "", shTx].filter(Boolean).join("・"), estTx].filter(Boolean).join("\n");   // 12/14：日曆沒有金額（例：VT 年度日程）寫「每股金額未公告」，和顧問來源同一個字，不估金額
+          const sub = [[e.kind==="cash" ? (e.amt>0 ? (e.amtPrev>0 ? "每股 已調整 "+e.amtPrev+"→"+e.amt : "每股 "+e.amt) : "每股金額未公告") : "", shTx].filter(Boolean).join("・"), estTx].filter(Boolean).join("\n");   // 12/14：日曆沒有金額（例：VT 年度日程）寫「每股金額未公告」，和顧問來源同一個字，不估金額
           const pT = usdA ? payTW(e.pay, ac.id) : e.pay; const LAG = usdA ? 25 : 35; const upcoming = e.ex>=t || (pT ? pT>=t : e.ex>=shift(t,-LAG));   // 沒有發放日（台股、沒金鑰的美股）：除息後 LAG 天內都當「等發放」（美股約 3 週、台股約 3～5 週）
           // 12/14 Tony（總管轉）：日曆來的股息和顧問來源同一套——發放日（美股＝台北入帳日）到了就出現「記帳」按鈕並算件，沒記帳就一直留著提醒；記好當天顯示 ✓ 已登錄
           if (payNow){
