@@ -995,6 +995,7 @@ body.rcopen{overflow:hidden}
 #pg-home .hm-nav button{padding:7px 2px;border-radius:10px}
 #pg-home .hm-nav .ic{font-size:1.4rem}
 #pg-home{touch-action:pan-y}
+.hm-trend svg,#pg-ret svg,#x-trend svg,#trFig svg{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}   /* 12/14 長按看數值：iOS 不要選字／放大鏡 */
 .hm-own{will-change:transform}
 .hm-own.pg-in-l{animation:pgInL .24s cubic-bezier(.2,.8,.2,1)} .hm-own.pg-in-r{animation:pgInR .24s cubic-bezier(.2,.8,.2,1)}
 @keyframes pgInL{from{opacity:0;transform:translateX(70%) rotate(3deg)}to{opacity:1;transform:none}}
@@ -1594,7 +1595,7 @@ body{-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
         <div class="monthbar"><h2 id="x-yTitle">收支趨勢</h2><span class="xstep" id="x-tN"><button type="button" data-d="-1" aria-label="少一期">−</button><input type="number" inputmode="numeric" id="x-tNv" aria-label="要看幾期"><em id="x-tNu"></em><button type="button" data-d="1" aria-label="多一期">+</button></span></div>
         <div class="xseg xseg5" id="x-tG"><button type="button" data-g="day">日</button><button type="button" data-g="week">週</button><button type="button" data-g="month" class="sel">月</button><button type="button" data-g="quarter">季</button><button type="button" data-g="year">年</button></div>
         <div class="xlines" id="x-tLines"></div>
-        <div class="xprobe" id="x-tProbe">點圖上的位置看數字</div>
+        <div class="xprobe" id="x-tProbe">長按圖表再左右滑，看那一期的數字</div>
         <div class="chart" id="x-trend"></div>
         <div class="sum" id="x-ySum"></div>
       </div>
@@ -3178,7 +3179,7 @@ function renderTradeTrend(){
   trS = trBuild(filterSym);
   const s = $("trSvg"); if (!trS || trS.pts.length<2){ s.innerHTML=""; $("trProbe").textContent="這一檔的交易或收盤價還不夠畫走勢。"; return; }
   if (!trSel || !trS.pts.some(p=>p.d===trSel.d)) trSel = null; else trSel = trS.pts.find(p=>p.d===trSel.d);
-  trProbe(trSel || trS.pts[trS.pts.length-1]); if (!trSel) $("trProbe").lastChild.textContent = "按住圖左右滑，看當時的股價、均價、市值與未實現報酬率；點到有動作的那天，再點一下看那筆紀錄";
+  trProbe(trSel || trS.pts[trS.pts.length-1]); if (!trSel) $("trProbe").lastChild.textContent = "長按圖再左右滑，看當時的股價、均價、市值與未實現報酬率；選到有動作的那天後，放開再輕點圖上那一點看那筆紀錄";
   const L = $("trLeg"); L.innerHTML = `<span><svg viewBox="0 0 12 12"><path d="M1 6h10" stroke="var(--fg)" stroke-width="2"/></svg>股價</span><span><svg viewBox="0 0 12 12"><path d="M1 6h10" stroke="var(--warn)" stroke-width="1.6" stroke-dasharray="3 2"/></svg>我的均價</span><span><svg viewBox="0 0 12 12"><rect x="1" y="2" width="10" height="8" fill="var(--buy)" opacity=".25"/></svg>賺</span><span><svg viewBox="0 0 12 12"><rect x="1" y="2" width="10" height="8" fill="var(--sell)" opacity=".25"/></svg>賠</span><span data-k="buy" role="button"><svg viewBox="0 0 12 12"><circle cx="6" cy="6" r="5.5" fill="var(--buy)"/><text x="6" y="8.6" text-anchor="middle" style="font-size:7px;font-weight:700;fill:#fff">B</text></svg>加碼</span><span data-k="dca" role="button"><svg viewBox="0 0 12 12"><circle cx="6" cy="6" r="3" fill="var(--panel)" stroke="var(--buy)" stroke-width="1.5"/></svg>定期定額</span><span data-k="sell" role="button"><svg viewBox="0 0 12 12"><circle cx="6" cy="6" r="5.5" fill="var(--sell)"/><text x="6" y="8.6" text-anchor="middle" style="font-size:7px;font-weight:700;fill:#fff">S</text></svg>賣出</span>`; trLegMark();
   trDraw();
 }
@@ -3225,14 +3226,12 @@ function trDraw(){
   s.innerHTML = g+body+mk+sp;
   trS.X = X;
 }
-{ const fig = $("trFig"); let down = false, moved = false, x0 = 0, prev = null;
-  const pick = ev=>{ if (!trS?.X) return; const r=fig.getBoundingClientRect(), x=ev.clientX-r.left; let b=null, bd=1e9; (trS.vis||trS.pts).forEach(p=>{ const d=Math.abs(trS.X(p.d)-x); if (d<bd){ bd=d; b=p; } }); if (b && b!==trSel){ trSel=b; trProbe(b); trDraw(); } };
-  fig.addEventListener("pointerdown", e=>{ down=true; moved=false; x0=e.clientX; prev=trSel; try{ fig.setPointerCapture(e.pointerId); }catch(_){} pick(e); });
-  fig.addEventListener("pointermove", e=>{ if (!down) return; if (Math.abs(e.clientX-x0)>6) moved=true; pick(e); });
-  fig.addEventListener("pointerup", ()=>{ if (!down) return; down=false;
-    // 同一個有動作的點再點一次 → 切回紀錄，打開那一筆
-    if (!moved && prev && trSel===prev && trSel.ev.length){ const t=trSel.ev[trSel.ev.length-1].t; trView="list"; openTx=t.id; render(); requestAnimationFrame(()=>{ const el=[...document.querySelectorAll("#list .tx.open")][0]; el?.scrollIntoView({block:"center"}); }); } });
-  fig.addEventListener("pointercancel", ()=>{ down=false; });
+{ const fig = $("trFig");
+  const near = x=>{ let b=null, bd=1e9; (trS?.vis||trS?.pts||[]).forEach(p=>{ const d=Math.abs(trS.X(p.d)-x); if (d<bd){ bd=d; b=p; } }); return b; };
+  const pick = cx=>{ if (!trS?.X) return; const b=near(cx-fig.getBoundingClientRect().left); if (b && b!==trSel){ trSel=b; trProbe(b); trDraw(); } };
+  // 12/14 統一：長按（0.4 秒）才選點、滑動跟著走；放開後那一點留著，輕點那一點＝切回紀錄打開那一筆
+  holdProbe(fig, {start:x=>pick(x), move:x=>pick(x),
+    tap:e=>{ if (!trS?.X || !trSel) return; const b=near(e.clientX-fig.getBoundingClientRect().left); if (b===trSel && trSel.ev.length){ const t=trSel.ev[trSel.ev.length-1].t; trView="list"; openTx=t.id; render(); requestAnimationFrame(()=>{ const el=[...document.querySelectorAll("#list .tx.open")][0]; el?.scrollIntoView({block:"center"}); }); } }});
   new ResizeObserver(()=>{ if (trView==="trend" && trS) trDraw(); }).observe(fig);
 }
 // 返回：從持股明細進來的回到股票頁同一個帳戶的「持股明細」；從總覽今日進來的回總覽（見 goTrade 的 tradeFrom）
@@ -4142,6 +4141,25 @@ function idxApply(usd){
     $("bDistTog").setAttribute("aria-expanded", !$("bDist").classList.contains("collapsed"));
   }
 }
+// ===== 圖表「看數值」統一規則（Tony 12/14）：按住約 0.4 秒、手指幾乎不動（8px 內），才進入看數值（出現虛線／數值框）；之後左右滑動移動；放開就收起。
+// 沒有長按的橫滑＝原本的翻頁／切帳戶，縱滑＝捲頁，圖上不會出任何東西。滑鼠（電腦）按下就進入。總覽走勢、退休路徑、記帳趨勢、交易頁個股走勢、大盤走勢都用這一條。
+const HOLD_MS = 400, HOLD_SLOP = 8;
+function holdProbe(el, o){
+  let timer = null, guard = null, x0 = 0, y0 = 0, lx = 0, pid = null, on = false, ev0 = null;
+  const stop = ()=>{ clearTimeout(timer); timer = null; clearTimeout(guard); guard = null; if (on){ on = false; try{ o.setHold && o.setHold(false); }catch(_){} try{ o.end && o.end(); }catch(_){} } };
+  const enter = ()=>{ timer = null; if (!el.isConnected){ return; } on = true; try{ o.setHold && o.setHold(true); }catch(_){}
+    try{ el.setPointerCapture(pid); }catch(_){} if (typeof haptic==="function") haptic();
+    guard = setTimeout(stop, 60000);   // 保險：觸控結束事件萬一沒收到，最多撐 60 秒就自己收起
+    try{ o.start(lx, ev0); }catch(_){} };
+  el.addEventListener("pointerdown", e=>{ if (e.button) return; stop(); x0 = lx = e.clientX; y0 = e.clientY; pid = e.pointerId; ev0 = e;
+    if (e.pointerType==="mouse") enter(); else timer = setTimeout(enter, HOLD_MS); });
+  el.addEventListener("pointermove", e=>{ lx = e.clientX; ev0 = e; if (on){ try{ o.move(e.clientX, e); }catch(_){} return; }
+    if (timer && Math.hypot(e.clientX-x0, e.clientY-y0) > HOLD_SLOP){ clearTimeout(timer); timer = null; } });
+  el.addEventListener("pointerup", e=>{ const tap = !on && !!timer && Math.hypot(e.clientX-x0, e.clientY-y0) <= HOLD_SLOP; stop(); if (tap && o.tap) o.tap(e); });
+  el.addEventListener("pointercancel", stop); el.addEventListener("lostpointercapture", stop);
+  el.addEventListener("touchmove", e=>{ if (on && e.cancelable) e.preventDefault(); }, {passive:false});   // 進入看數值後，手指滑動不捲頁
+  el.addEventListener("contextmenu", e=>e.preventDefault());   // iOS 長按不要跳出選單／放大鏡
+}
 function idxEnsure(){
   const b = $("bIdx"); if (b.firstChild) return b;
   b.innerHTML = '<div class="ix-head"></div><div class="ix-fig" id="ixFig"><svg viewBox="0 0 340 214" aria-hidden="true"></svg></div><div class="ix-foot"></div>';
@@ -4153,7 +4171,7 @@ function idxEnsure(){
   const pick = ev=>{ if (!idxGeo) return; const r=fig.getBoundingClientRect(); idxHoldX = (ev.clientX - r.left) / r.width * 340; idxRender(true); };
   const end = ()=>{ if (timer){ clearTimeout(timer); timer=null; } if (idxHolding){ idxHolding=false; idxHoldX=null; idxHeldAt=Date.now(); idxRender(true); } };
   fig.addEventListener("pointerdown", e=>{ if (e.button) return; x0=e.clientX; y0=e.clientY; const pe=e;
-    timer=setTimeout(()=>{ timer=null; idxHolding=true; try{ fig.setPointerCapture(pe.pointerId); }catch(_){} haptic(); pick(pe); }, 350); });
+    timer=setTimeout(()=>{ timer=null; idxHolding=true; try{ fig.setPointerCapture(pe.pointerId); }catch(_){} haptic(); pick(pe); }, HOLD_MS); });
   fig.addEventListener("pointermove", e=>{ if (timer){ if (Math.hypot(e.clientX-x0, e.clientY-y0)>8){ clearTimeout(timer); timer=null; } return; } if (idxHolding) pick(e); });
   fig.addEventListener("pointerup", end); fig.addEventListener("pointercancel", end); fig.addEventListener("lostpointercapture", end);
   fig.addEventListener("touchmove", e=>{ if (idxHolding) e.preventDefault(); }, {passive:false});
@@ -5023,7 +5041,7 @@ function renderTrend(){
     if(n<=16) l.arr.forEach((v,i)=>svg.appendChild(svgEl("circle",{cx:X(i),cy:Y(v),r:"2.6",fill:l.col}))) });
   const probe=$("tProbe"), ov=svgEl("g",{}); ov.style.pointerEvents="none"; svg.appendChild(ov);
   const mark=i=>{ ov.textContent="";
-    if(i==null||i<0||i>=n){probe.textContent="點一下或按住左右滑，看那一期的數字"; return}
+    if(i==null||i<0||i>=n){probe.textContent="長按圖表再左右滑，看那一期的數字"; return}
     ov.appendChild(svgEl("line",{x1:X(i),x2:X(i),y1:T,y2:T+ph,stroke:css("--fg"),"stroke-width":"1","stroke-opacity":".35"}));
     act.forEach(l=>ov.appendChild(svgEl("circle",{cx:X(i),cy:Y(l.arr[i]),r:"4",fill:l.col,stroke:css("--panel"),"stroke-width":"1.5"})));
     const lab=g==="week"?per[i].l+" 起該週":g==="quarter"?per[i].k.replace("-Q"," 第")+"季":g==="month"?per[i].k.replace("-"," 年 ")+" 月":g==="day"?per[i].k:per[i].l+" 年";
@@ -5032,15 +5050,8 @@ function renderTrend(){
   const nearest=cx=>{const r=svg.getBoundingClientRect(), vx=(cx-r.left)/r.width*W; let best=0,bd=1e9; for(let i=0;i<n;i++){const d=Math.abs(X(i)-vx); if(d<bd){bd=d;best=i}} return best};
   // 手指按住左右滑：跟著顯示每一期的數字（和總覽走勢圖同一種做法）；輕點＝固定／取消；上下滑仍是捲頁
   svg.style.touchAction="pan-y"; svg.style.userSelect="none"; svg.style.webkitUserSelect="none"; svg.style.webkitTouchCallout="none";
-  let down=null;
-  svg.addEventListener("pointerdown",e=>{down={x:e.clientX,y:e.clientY,moved:false}});
-  svg.addEventListener("pointermove",e=>{ if(!down)return; const dx=Math.abs(e.clientX-down.x), dy=Math.abs(e.clientY-down.y);
-    if(!down.moved&&dx>6&&dx>dy){down.moved=true; tDrag=Date.now(); try{svg.setPointerCapture(e.pointerId)}catch(_){}}
-    if(down.moved){const b=nearest(e.clientX); tSel=per[b].k; mark(b)} });
-  const end=e=>{ if(!down)return; const d=down; down=null; tDrag=0;
-    if(!d.moved&&e.type==="pointerup"){const b=nearest(e.clientX); tSel=per[b].k===tSel?null:per[b].k; mark(tSel?b:null)}
-    if(tPend){tPend=false; renderTrend()} };
-  svg.addEventListener("pointerup",end); svg.addEventListener("pointercancel",end);
+  holdProbe(svg, {setHold:v=>{ tDrag = v ? Date.now() : 0; }, start:x=>{ const b=nearest(x); tSel=per[b].k; mark(b); }, move:x=>{ const b=nearest(x); tSel=per[b].k; mark(b); },
+    end:()=>{ tSel=null; mark(null); if(tPend){ tPend=false; renderTrend(); } }});   // 12/14 統一：長按才出現、放開收起
   const box=$("trend"); box.textContent=""; box.appendChild(svg);
   const te=exp.reduce((a,b)=>a+b,0), ti=inc.reduce((a,b)=>a+b,0);
   sumBox($("ySum"),{e:te,i:ti,n:ti-te});
@@ -5083,11 +5094,12 @@ $("subnav").onclick=e=>{const v=e.target.dataset.v;if(!v||v===xCur||(v==="chart"
 (()=>{
   const pg=document.getElementById("pg-exp"); let sx=0,sy=0,dx=0,mode=null,el=null;
   pg.addEventListener("touchstart",e=>{
-    const ch=e.target.closest(".chart"); if(e.touches.length!==1||e.target.closest(".xtop,.sheet,input,select,textarea,#x-trend")||(ch&&ch.scrollWidth>ch.clientWidth+2)){mode="off";return}   // 圖表本身能橫向捲才讓給它，否則照樣可滑換頁
+    const ch=e.target.closest(".chart"); if(e.touches.length!==1||e.target.closest(".xtop,.sheet,input,select,textarea")||(ch&&ch.scrollWidth>ch.clientWidth+2)){mode="off";return}   // 圖表本身能橫向捲才讓給它，否則照樣可滑換頁
     el=$("v-"+xCur); sx=e.touches[0].clientX; sy=e.touches[0].clientY; dx=0; mode=null;
   },{passive:true});
   pg.addEventListener("touchmove",e=>{
     if(mode==="off"||!el) return;
+    if(tDrag){ mode="off"; el.style.transition="transform .18s ease-out"; el.style.transform=""; return; }   // 長按看圖表數值中：不換頁
     const x=e.touches[0].clientX-sx, y=e.touches[0].clientY-sy;
     if(!mode){ if(Math.abs(x)<8&&Math.abs(y)<8) return; mode=Math.abs(x)>Math.abs(y)*1.2?"h":"off"; if(mode==="off") return; }
     const i=XV.indexOf(xCur), edge=(x>0&&i===0)||(x<0&&i===XV.length-1);
@@ -5774,14 +5786,8 @@ function renderHomeTrend(box, list, now, keys, o){
       shown = true; hProbe = ms; };
     const show = clientX => { const r = svg.getBoundingClientRect(), vx = (clientX - r.left) / r.width * W, xx = Math.min(W-Rr, Math.max(L, vx)); draw(t0 + (xx-L)/pw*(t1-t0)); };
     if (hProbe!=null && hProbe>=t0 && hProbe<=t1) draw(hProbe); else hProbe = null;   // 重畫後還原數值框；換了區間、時間點跑出圖外就算了
-    // 觸控：輕點＝在那一天顯示（再點一下收起）；橫向滑動＝跟著手指走；縱向捲動交給瀏覽器、不留下數值框
-    let down = null;
-    svg.addEventListener("pointerdown", e=>{ down = {x:e.clientX, y:e.clientY, was:g.childNodes.length>0, moved:false}; });
-    svg.addEventListener("pointermove", e=>{ if (!down) return; const dx = Math.abs(e.clientX-down.x), dy = Math.abs(e.clientY-down.y);
-      if (!down.moved && dx>6 && dx>dy){ down.moved = true; hDrag = Date.now(); try{ svg.setPointerCapture(e.pointerId); }catch(_){} }
-      if (down.moved) show(e.clientX); });
-    const end = e=>{ if (down && !down.moved && e.type==="pointerup"){ if (down.was) hide(); else show(e.clientX); } down = null; hDrag = false; };
-    svg.addEventListener("pointerup", end); svg.addEventListener("pointercancel", end);
+    // 12/14 Tony：長按（0.4 秒）才出現虛線和數值框，之後橫滑移動、放開收起；沒長按的橫滑交給翻頁切帳戶、縱滑捲頁
+    holdProbe(svg, {setHold:v=>{ hDrag = v ? Date.now() : false; }, start:x=>show(x), move:x=>show(x), end:()=>hide()});
     if (!window.__hTrendOutside){ window.__hTrendOutside = true; document.addEventListener("pointerdown", e=>{ if (e.target.closest && e.target.closest(".hm-trend svg")) return; if (hProbe!=null){ hProbe = null; document.querySelectorAll(".hm-probe").forEach(n=>n.replaceChildren()); } }, true); }
   }
   const lg = hEl("div", "hm-lg");
@@ -5816,9 +5822,11 @@ let hSwipe = null;
 (function(){
   const el = $("pg-home"); let x0=null, y0=0, card=null, dir=0;
   const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  el.addEventListener("touchstart",e=>{ if (e.target.closest && e.target.closest(".hm-trend svg")){ x0=null; card=null; return; }   // 在走勢圖上滑動看數值時不翻頁（Tony 12/05）
+  el.addEventListener("touchstart",e=>{   // 12/14：走勢圖上沒長按的橫滑＝切帳戶；長按進入看數值後才不翻頁（見 touchmove 的 hDrag）
     const t=e.touches[0]; x0=t.clientX; y0=t.clientY; dir=0; card=el.querySelector(".hm-own"); if (card){ card.style.transition="none"; } },{passive:true});
-  el.addEventListener("touchmove",e=>{ if (x0==null || !card) return; const t=e.touches[0], dx=t.clientX-x0, dy=t.clientY-y0;
+  el.addEventListener("touchmove",e=>{ if (x0==null || !card) return;
+    if (hDrag){ x0=null; if (card){ card.style.transition="transform .2s ease-out, opacity .2s"; card.style.transform=""; card.style.opacity=""; } return; }   // 長按看數值中：不翻頁
+    const t=e.touches[0], dx=t.clientX-x0, dy=t.clientY-y0;
     if (!dir){ if (Math.abs(dx)>8 && Math.abs(dx)>Math.abs(dy)*1.5) dir=1; else if (Math.abs(dy)>8) { dir=-1; } }
     if (dir===1 && !reduce){ card.style.transform=`translateX(${dx}px) rotate(${dx/60}deg)`; card.style.opacity=String(1-Math.min(Math.abs(dx)/600,.4)); }
   },{passive:true});
@@ -6210,13 +6218,7 @@ if (page==="home") homeSoon();
         rProbe = y; };
       const show = cx => { const r = svg.getBoundingClientRect(), vx = (cx - r.left) / r.width * Wd, xx = Math.min(Wd-R, Math.max(L, vx)); draw(y0 + (xx-L)/(Wd-L-R)*(y1-y0)); };
       if (rProbe!=null && rProbe>=y0 && rProbe<=y1) draw(rProbe); else rProbe = null;   // 重畫後還原；時間點跑出圖外就算了
-      let down = null;
-      svg.addEventListener("pointerdown", e=>{ down = {x:e.clientX, y:e.clientY, was:g2.childNodes.length>0, moved:false}; });
-      svg.addEventListener("pointermove", e=>{ if (!down) return; const dx = Math.abs(e.clientX-down.x), dy = Math.abs(e.clientY-down.y);
-        if (!down.moved && dx>6 && dx>dy){ down.moved = true; rHoldSet(true); try{ svg.setPointerCapture(e.pointerId); }catch(_){} }
-        if (down.moved) show(e.clientX); });
-      const end = e=>{ if (down && !down.moved && e.type==="pointerup"){ if (down.was){ g2.replaceChildren(); rProbe = null; } else show(e.clientX); } down = null; rHoldSet(false); };
-      svg.addEventListener("pointerup", end); svg.addEventListener("pointercancel", end);
+      holdProbe(svg, {setHold:v=>rHoldSet(v), start:x=>show(x), move:x=>show(x), end:()=>{ g2.replaceChildren(); rProbe = null; }});   // 12/14 統一：長按才出現、放開收起
       if (!window.__rProbeOutside){ window.__rProbeOutside = true; document.addEventListener("pointerdown", e=>{ if (e.target.closest && e.target.closest("#pg-ret svg")) return; if (rProbe!=null){ rProbe = null; document.querySelectorAll(".ret-probe").forEach(n=>n.replaceChildren()); } }, true); }
     }
     return svg;
