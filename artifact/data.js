@@ -146,6 +146,13 @@
     try { const v = await valuesOf("'價格歷史'!A2:B300"); const r = v.find(x=>String(x[0]).trim()===sym); return r ? JSON.parse(r[1]||"{}") : {}; }
     catch(e){ return {}; }
   };
+  // 12/14 除息日曆（「除息日曆」工作表 A 代號｜B JSON）：網頁版走 Apps Script ?divcal=1，這一版沒有 → 用連接器直接讀同一張表（原本 artifact 版完全沒有日曆，00981A 已調整金額看不到）
+  window.hqDivCal = async () => {
+    try { const v = await valuesOf("'除息日曆'!A2:B300"), cal = {};
+      v.forEach(r=>{ const s = String(r[0]||"").trim(); if (!s || !r[1]) return; try { cal[s] = JSON.parse(r[1]); } catch(e){} });
+      return Object.keys(cal).length ? {ok:true, cal} : null; }
+    catch(e){ return null; }
+  };
   // 頁面的 claude.use(...) 在這一版會被改寫成 __hq.use(...)
   window.__hq = { async use(name){ if (name === "db") return db; if (name === "mcp") return mcpShim; if (name === "dictation" && real && real.use) return real.use("dictation").catch(()=>null); return null; } };
 
