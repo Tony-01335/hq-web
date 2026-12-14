@@ -2761,6 +2761,8 @@ function mergeLive(){
 function mktOpen(tz, from, to){
   const p = new Intl.DateTimeFormat("en-US",{timeZone:tz, weekday:"short", hour:"2-digit", minute:"2-digit", hourCycle:"h23"}).formatToParts(new Date()), g = k => p.find(x=>x.type===k)?.value;
   if (g("weekday")==="Sat" || g("weekday")==="Sun") return false;
+  // 12/15 平行展開：平日休市（國定假日、颱風假）也算沒開——以前只看週六日，休市日盤中時段會照樣每 9 秒抓報價、今日損益標「即時」
+  if (mktHol(tz==="America/New_York" ? "US" : "TW").includes(new Intl.DateTimeFormat("en-CA",{timeZone:tz, year:"numeric", month:"2-digit", day:"2-digit"}).format(new Date()))) return false;
   const m = (+g("hour"))*60 + (+g("minute")); return m>=from && m<to;
 }
 function liveSyms(){
@@ -3310,7 +3312,7 @@ function renderToday(rows, usd){
     const lf = liveFlash[r.s], lfOn = lf && Date.now()-lf.at < 2500;   // 即時價剛跳動（12/09 Tony：像券商一樣閃紅綠）   // 只有現價有底色；漲跌、漲跌幅照一般文字（Tony 12/08）
     const c3=document.createElement("span"); c3.className="tpl"; const c=document.createElement("b"); c.className=sg(pl??0);
     c.textContent = pl!=null ? (pl>0?"+":"")+money(pl,usd) : "—";
-    const sp=document.createElementNS("http://www.w3.org/2000/svg","svg"); sp.setAttribute("class","tspark"); sp.setAttribute("aria-hidden","true"); sp.dataset.s=r.s; sp.dataset.d=r.lc.date; sp.dataset.px=r.lc.close;   // 12/14 Tony：今日走勢小圖，資料等大盤分時回來再畫（drawSparks）
+    const sp=document.createElementNS("http://www.w3.org/2000/svg","svg"); sp.setAttribute("class","tspark"); sp.setAttribute("aria-hidden","true"); sp.dataset.s=r.s; sp.dataset.d=r.lc.date; sp.dataset.px=r.lc.close; sp.dataset.pv=pv??"";   // 12/14 Tony：今日走勢小圖，資料等大盤分時回來再畫（drawSparks）
     c3.append(sp, c);
     if (lfOn){ b.classList.add(lf.up?"fl-up":"fl-dn"); c.classList.add(lf.up?"fl-up":"fl-dn"); }
     row.append(c1,c2,c3); box.append(row, det);
@@ -4150,7 +4152,9 @@ function drawSparks(){
   const S = (idxData[key]?.j?.stk) || {}, tz = us ? "America/New_York" : "Asia/Taipei", sMin = us ? 570 : 540, eMin = us ? 960 : 810;
   const ymd = new Intl.DateTimeFormat("en-CA",{timeZone:tz, year:"numeric", month:"2-digit", day:"2-digit"}), hm = new Intl.DateTimeFormat("en-GB",{timeZone:tz, hour:"2-digit", minute:"2-digit", hourCycle:"h23"});
   const W = 48, H = 22, p = 2;
-  els.forEach(el=>{ const s = S[el.dataset.s]; el.textContent = "";
+  els.forEach(el=>{ const s0 = S[el.dataset.s]; el.textContent = "";
+    // 12/15 根因：台股個股分時（奇摩）沒有附昨收 → 以前要求 s.prev 就整排不畫。昨收改用跟這列漲跌同一個來源（prevOf），分時的昨收只當備用（藍線本來就這樣）
+    const s = s0 && Object.assign({}, s0, {prev: +el.dataset.pv || s0.prev});
     if (!s || !s.t || s.t.length<2 || !(s.prev>0) || ymd.format(new Date(s.t[0]*1000))!==el.dataset.d){ el.classList.remove("on"); return; }
     const c = s.c.slice(), px = +el.dataset.px; if (px>0) c[c.length-1] = px;   // 線尾＝畫面上的現價
     const h = hm.format(new Date(s.t[0]*1000)).split(":"), tS = s.t[0] - ((+h[0])*60 + (+h[1]) - sMin)*60, tE = tS + (eMin-sMin)*60;
@@ -4248,9 +4252,11 @@ function idxRender(onlyFig){
       `<div class="ix-row"><button type="button" class="ix-name" data-ixnext aria-label="換下一個指數">${esc(name)}<i>⇆</i></button>`+
       `<span class="ix-y">昨收 ${f2(prev)}</span>`+   // 12/10 Tony：昨量移到下方「成交」和「比昨日」中間
       `<span class="ix-st"><b>${live?"即時":"收盤"}</b> ${live ? hm(Date.now()/1000,"Asia/Taipei") : md(x.t[n-1])}</span></div>`;
-    const am = amtS(x.amt), ratio = x.amt>0 && x.prevAmt>0 ? (x.amt/x.prevAmt-1)*100 : null;
+    // 12/15 Tony 回報：半夜「昨量」＝今天的量（伺服器用「現在日期」找前一天，過了午夜就找到當天）。伺服器已改用交易日；這裡再擋一次：昨量和今量一模一樣就當沒有
+    const pAmt = x.prevAmt>0 && x.prevAmt!==x.amt ? x.prevAmt : null;
+    const am = amtS(x.amt), ratio = x.amt>0 && pAmt>0 ? (x.amt/pAmt-1)*100 : null;
     foot.innerHTML = `<span>最高 ${f2(x.hi ?? Math.max(...x.c))}</span><span class="r">最低 ${f2(x.lo ?? Math.min(...x.c))}</span>`+
-      (am ? `<div class="ix-vr"><span class="ix-v">${us?"今日量":"成交"} <b>${am.replace(" ","")}</b></span><span class="ix-v">昨量 <b>${amtS(x.prevAmt) ? amtS(x.prevAmt).replace(" ","") : "—"}</b></span><span class="ix-v">比昨日 ${ratio!=null?`<b class="${ratio>=0?"up":"down"}">${pS(ratio)}</b>`:"—"}</span></div>` : "");   // 12/14 Tony：拿掉「預估全天」（不需要這個資訊）；成交／昨量／比昨日保留
+      (am ? `<div class="ix-vr"><span class="ix-v">${us?"今日量":"成交"} <b>${am.replace(" ","")}</b></span><span class="ix-v">昨量 <b>${pAmt && amtS(pAmt) ? amtS(pAmt).replace(" ","") : "—"}</b></span><span class="ix-v">比昨日 ${ratio!=null?`<b class="${ratio>=0?"up":"down"}">${pS(ratio)}</b>`:"—"}</span></div>` : "");   // 12/14 Tony：拿掉「預估全天」（不需要這個資訊）；成交／昨量／比昨日保留
   }
   // ---- 圖 ----
   const W=340, H=214, pL=4, pR=46, pT=8, hasV = x.v && x.v.some(v=>v>0), pB = hasV ? 56 : 22, vb=H-20, vh=24, yB=H-pB;
