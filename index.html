@@ -5430,7 +5430,7 @@ function homeToday(o){
           const kindLab = e.kind==="split" ? "分割生效" : e.kind==="stock" ? "除權" : "除息";
           const shTx = (e.ex>t ? "持 " : "參與 ")+fmt(shN, shN%1 ? 5 : 0)+" 股";
           const estTx = e.kind==="cash" && e.amt>0 ? (usdA ? "估 US$ "+fmt(shN*e.amt*0.7,2)+"（稅後）" : "估 "+fmt(shN*e.amt,0)+" 元（稅前）") : "";
-          const sub = [[e.kind==="cash" && e.amt>0 ? "每股 "+e.amt : "", shTx].filter(Boolean).join("・"), estTx].filter(Boolean).join("\n");
+          const sub = [[e.kind==="cash" ? (e.amt>0 ? "每股 "+e.amt : "每股金額未公告") : "", shTx].filter(Boolean).join("・"), estTx].filter(Boolean).join("\n");   // 12/14：日曆沒有金額（例：VT 年度日程）寫「每股金額未公告」，和顧問來源同一個字，不估金額
           const pT = usdA ? payTW(e.pay, ac.id) : e.pay; const LAG = usdA ? 25 : 35; const upcoming = e.ex>=t || (pT ? pT>=t : e.ex>=shift(t,-LAG));   // 沒有發放日（台股、沒金鑰的美股）：除息後 LAG 天內都當「等發放」（美股約 3 週、台股約 3～5 週）
           // 12/14 Tony（總管轉）：日曆來的股息和顧問來源同一套——發放日（美股＝台北入帳日）到了就出現「記帳」按鈕並算件，沒記帳就一直留著提醒；記好當天顯示 ✓ 已登錄
           if (payNow){
