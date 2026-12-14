@@ -5187,6 +5187,8 @@ function dcCompare(ev){
   const md = d => d.slice(5).replace("-","/");
   return (dd===0 && !amtBad) ? {st:"ok"} : {st:"diff", text:`日曆：${md(hit.ex)}${hit.amt>0?"・每股 "+hit.amt:""}　留言：${md(ev.ex)}${ev.per?"・每股 "+ev.per:""}`};
 }
+// 12/14 Tony：美股發放日是美東日期，錢台北時間最快隔天才入帳 → 美股（USD 帳戶）的「發放」一律用台北日期 ＝ 發放日 ＋ 1 天來判斷何時出現、算不算件、怎麼排序；畫面上寫台北日期，第二行註明美東原日期。台股不變。
+const payTW = (pay, acct) => { if (!pay || acctById(acct)?.currency!=="USD") return pay; const d = new Date(pay+"T12:00:00"); d.setDate(d.getDate()+1); return tdYmd(d); };
 function hDivs(){
   const out = [], D = "(\\d{4})[-\\/](\\d{1,2})[-\\/](\\d{1,2})", iso = (y,m,d) => `${y}-${String(m).padStart(2,"0")}-${String(d).padStart(2,"0")}`;
   const TENT = /預估|暫估|推估|試算|尚未正式|未正式公告|待.{0,6}公告/;
@@ -5323,7 +5325,8 @@ function homeToday(o){
   hDivs().forEach(ev=>{
     if (ev.owner!==o) return;
     const md = d => d.slice(5).replace("-","/"), shift = (ds, n) => { const d = new Date(ds+"T12:00:00"); d.setDate(d.getDate()+n); return tdYmd(d); };
-    const end = ev.pay || ev.ex; if (end < shift(t,-7) || ev.ex > shift(t,120)) return;   // 發放（生效）後留 7 天；120 天內的才列
+    const pTW = payTW(ev.pay, ev.acct), usdP = pTW!==ev.pay, usNote = usdP ? `美東 ${md(ev.pay)} 發放` : "";
+    const end = pTW || ev.ex; if (end < shift(t,-7) || ev.ex > shift(t,120)) return;   // 發放（生效）後留 7 天；120 天內的才列
     const tag = ev.tent ? `（${ev.tent}）` : "";
     const perTx = !ev.per ? "" : ev.kind==="split" ? ev.per : ev.per==="未公告" ? "每股金額未公告" : "每股 "+ev.per;
     // 12/08 Tony：不寫證券戶名稱（國泰複委託、富邦證券…），只留每股金額和估計
@@ -5352,15 +5355,15 @@ function homeToday(o){
     if (cc && cc.st==="ok") sub = sub ? sub+"・日曆✓" : "日曆✓";
     else if (cc){ sub = [sub, "⚠ "+cc.text].filter(Boolean).join("\n"); ccWn = true; }   // 兩邊對不上：照顧問顯示，日曆只提醒
     if (ev.vote) dRowsX.push(row("🗳️", `${ev.sym} ${day(ev.ex)} 受益人會議表決分割`, sub, null, "wn"));
-    else if (ev.pay && ev.pay<=t){
+    else if (pTW && pTW<=t){
       const got = allTrades.some(x=>x.symbol===ev.sym && (x.type==="div"||x.type==="sdiv") && x.date>=ev.ex && (!ev.acct || acctOf(x)===ev.acct));   // 要比對帳戶：Tony 和小C 都持有 00878，不能互相算成已登錄
-      if (got && ev.pay<t) return;   // 12/11 Tony：發放日已過又記好帳的，隔天就不要再出現（今日只放今天的事）；沒記帳的照留著提醒
-      { const rr = row("💰", `${ev.sym} ${day(ev.pay)} 發放`, [sub, got?"":"入帳後記一筆"].filter(Boolean).join("・"), got ? hEl("span", "td-ok", "✓ 已登錄") : (ev.acct ? (b=>{ b.addEventListener("click", ()=>{ setType(ev.kind==="stock"?"sdiv":"div");
+      if (got && pTW<t) return;   // 12/11 Tony：發放日已過又記好帳的，隔天就不要再出現（今日只放今天的事）；沒記帳的照留著提醒
+      { const rr = row("💰", `${ev.sym} ${day(pTW)} 發放`, [sub, usNote, got?"":"入帳後記一筆"].filter(Boolean).join("・"), got ? hEl("span", "td-ok", "✓ 已登錄") : (ev.acct ? (b=>{ b.addEventListener("click", ()=>{ setType(ev.kind==="stock"?"sdiv":"div");
         // 12/10 Tony：帳戶、代號帶好，日期＝發放日，股數預填參與股數，他只填實際入帳金額（股票股利不預填）
         if (ev.kind!=="stock"){ const set = (id, v) => { const el = $(id); if (!el) return; el.value = v; el.dispatchEvent(new Event("input", {bubbles:true})); el.dispatchEvent(new Event("change", {bubbles:true})); };
-          if (ev.pay && ev.pay<=t) set("f-date", ev.pay); if (shN>0) set("f-shares", String(shN)); } }); return b; })(goBtn("記帳", ev.acct, ev.sym)) : null), got?"":"wn"); dTodo.push(rr); if (!got) dOpen.push(rr); }
-    } else if (ev.ex>=t) pushX(row("🗓️", `${ev.sym} ${day(ev.ex)} ${lab}`, (ev.pay?`${md(ev.pay)} 發放`+(sub?"・":""):"")+sub+(ev.tent?"・"+ev.tent:""), null, (ev.tent||ccWn)?"wn":""), ev.ex, ev.sym);   // 12/11 Tony：標題一律「代號 日期 事件」，另一個日期、預估／日曆註記放第二行；全部按下一件事的日期排
-    else if (ev.pay) pushX(row("🗓️", `${ev.sym} ${md(ev.pay)} 發放`, `${md(ev.ex)} 已${lab}`+(sub?"・"+sub:"")+(ev.tent?"・"+ev.tent:""), null, ccWn?"wn":""), ev.pay, ev.sym);
+          if (pTW && pTW<=t) set("f-date", pTW);   /* 記實際入帳那天（美股＝台北日期＝美東發放日＋1），和畫面上的發放日一致 */ if (shN>0) set("f-shares", String(shN)); } }); return b; })(goBtn("記帳", ev.acct, ev.sym)) : null), got?"":"wn"); dTodo.push(rr); if (!got) dOpen.push(rr); }
+    } else if (ev.ex>=t) pushX(row("🗓️", `${ev.sym} ${day(ev.ex)} ${lab}`, (pTW?`${md(pTW)} 發放`+(usdP?`（美東 ${md(ev.pay)}）`:"")+(sub?"・":""):"")+sub+(ev.tent?"・"+ev.tent:""), null, (ev.tent||ccWn)?"wn":""), ev.ex, ev.sym);   // 12/11 Tony：標題一律「代號 日期 事件」，另一個日期、預估／日曆註記放第二行；全部按下一件事的日期排
+    else if (ev.pay) pushX(row("🗓️", `${ev.sym} ${md(pTW)} 發放`, `${md(ev.ex)} 已${lab}`+(usdP?`・${usNote}`:"")+(sub?"・"+sub:"")+(ev.tent?"・"+ev.tent:""), null, ccWn?"wn":""), pTW, ev.sym);
     else pushX(row("🗓️", `${ev.sym} ${md(ev.ex)} 已${lab}`, sub+(ev.tent?"・"+ev.tent:""), null, ccWn?"wn":""), ev.ex, ev.sym);
   });
   // 4.6) 日曆補漏（Tony 12/10）：日曆有、顧問沒寄的除息（帳戶有持股才算），列在「即將」；已除息、該入帳了、交易頁沒紀錄的列「股息待確認」。日曆只補不蓋
@@ -5385,12 +5388,12 @@ function homeToday(o){
           const shTx = (e.ex>t ? "持 " : "參與 ")+fmt(shN, shN%1 ? 5 : 0)+" 股";
           const estTx = e.kind==="cash" && e.amt>0 ? (usdA ? "估 US$ "+fmt(shN*e.amt*0.7,2)+"（稅後）" : "估 "+fmt(shN*e.amt,0)+" 元（稅前）") : "";
           const sub = [[e.kind==="cash" && e.amt>0 ? "每股 "+e.amt : "", shTx].filter(Boolean).join("・"), estTx].filter(Boolean).join("\n");
-          const LAG = usdA ? 25 : 35; const upcoming = e.ex>=t || (e.pay ? e.pay>=t : e.ex>=shift(t,-LAG));   // 沒有發放日（台股、沒金鑰的美股）：除息後 LAG 天內都當「等發放」（美股約 3 週、台股約 3～5 週）
+          const pT = usdA ? payTW(e.pay, ac.id) : e.pay; const LAG = usdA ? 25 : 35; const upcoming = e.ex>=t || (pT ? pT>=t : e.ex>=shift(t,-LAG));   // 沒有發放日（台股、沒金鑰的美股）：除息後 LAG 天內都當「等發放」（美股約 3 週、台股約 3～5 週）
           if (upcoming){
-            const past = e.ex<t, ttl = !past ? `${sym} ${e.ex===t?"今天":md(e.ex)} ${kindLab}` : e.pay ? `${sym} ${md(e.pay)} 發放` : `${sym} ${md(e.ex)} 已${kindLab}`;
-            const pre = !past ? (e.pay ? `${md(e.pay)} 發放` : "") : e.pay ? `${md(e.ex)} 已${kindLab}` : "等發放";
-            const r = row("🗓️", ttl, (pre ? pre+(sub?"・":"") : "")+sub+"・日曆", null, past?"":"wn"); r.classList.add("td-wrap"); pushX(r, past ? (e.pay||e.ex) : e.ex, sym);
-          } else if (e.kind==="cash" && e.ex>=FLOOR && (e.pay ? shift(e.pay,3)<=t : shift(e.ex,LAG)<=t)){
+            const past = e.ex<t, ttl = !past ? `${sym} ${e.ex===t?"今天":md(e.ex)} ${kindLab}` : pT ? `${sym} ${md(pT)} 發放` : `${sym} ${md(e.ex)} 已${kindLab}`;
+            const usN = usdA && e.pay ? `美東 ${md(e.pay)} 發放` : "", pre = !past ? (pT ? `${md(pT)} 發放`+(usN?`（${usN}）`:"") : "") : pT ? `${md(e.ex)} 已${kindLab}`+(usN?`・${usN}`:"") : "等發放";
+            const r = row("🗓️", ttl, (pre ? pre+(sub?"・":"") : "")+sub+"・日曆", null, past?"":"wn"); r.classList.add("td-wrap"); pushX(r, past ? (pT||e.ex) : e.ex, sym);
+          } else if (e.kind==="cash" && e.ex>=FLOOR && (pT ? shift(pT,3)<=t : shift(e.ex,LAG)<=t)){
             const key = "cal|"+ac.id+"|"+sym+"|"+e.ex; if (okSet.includes(key)) return;
             const btn = hEl("button", "td-go", "知道了"); btn.type = "button";
             const r = row("❔", `${sym} 股息待確認`, `日曆：${md(e.ex)} 已除息${e.amt>0?"，每股 "+e.amt:""}${e.pay?"，"+md(e.pay)+" 發放":""}\n${shTx.replace("參與","參與")}・交易頁沒有紀錄`, btn, "wn");
