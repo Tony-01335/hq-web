@@ -4125,7 +4125,7 @@ $("bDistTog").addEventListener("click", ()=>{
 // 藍色虛線＝這個帳戶今天的漲跌%（自己的比例尺，0% 對齊昨收虛線，線尾標 ±x.x%）。按住圖看那一刻的數字，放開消失。
 // 只顯示，不寫試算表。伺服器沒裝 Index.gs 時照舊顯示圓環。
 var IDX_LIST = {tw:[["TWII","加權指數"],["TWOII","櫃買指數"]], us:[["GSPC","S&P 500"],["SOX","費城半導體"],["DJI","道瓊"],["IXIC","那斯達克"]]};
-var idxData = {}, idxOff = 0, idxBusy = false, idxHolding = false, idxHoldX = null, idxHeldAt = 0, idxGeo = null;   // var：上面的滑動換帳戶也會讀
+var idxData = {}, idxMissN = {}, idxOff = 0, idxBusy = false, idxHolding = false, idxHoldX = null, idxHeldAt = 0, idxGeo = null;   // var：上面的滑動換帳戶也會讀
 function idxMkt(){ return curOf(bAcct)==="USD" ? "us" : "tw"; }
 function idxOn(){ return bView===1 && !!window.hqIdx && Date.now()>=idxOff; }
 function idxSel(m){ let v=null; try{ v=localStorage.getItem("idx-sel-"+m); }catch(e){} return IDX_LIST[m].some(x=>x[0]===v) ? v : IDX_LIST[m][0][0]; }
@@ -4135,12 +4135,19 @@ async function idxFetch(force){
   if (!idxOn() || idxBusy || document.hidden || $("pg-board").hidden) return;
   const m = idxMkt(), hs = idxHold().map(x=>x.s).filter(s=> m==="tw" ? /^\d/.test(s) : !/^\d/.test(s)).sort(), key = m+":"+hs.join(",");
   const d = idxData[key], age = d ? Date.now()-d.at : 1e12;
-  if (!force && age < (idxOpenNow(m) ? 9e3 : 10*60e3)) return;
+  // 12/15 根因查證：收盤後一筆資料留 10 分鐘；但伺服器那次若少回某幾檔個股分時（奇摩逐檔抓，偶爾抓不到），小圖就整排空 10 分鐘。少檔時 30 秒後再抓
+  //   連續少回最多重抓 3 次，之後照舊 10 分鐘（某檔一直抓不到時不會無限重抓、吃額度）
+  const miss = d && hs.some(s=>!d.j?.stk?.[s]) && (idxMissN[key]||0) <= 3;
+  if (!force && age < (idxOpenNow(m) ? 9e3 : miss ? 30e3 : 10*60e3)) return;
   idxBusy = true;
   try {
     const j = await window.hqIdx(m, hs);
     if (j && j.noIdx){ idxOff = Date.now()+30*60e3; renderBoard(); return; }
-    if (j && j.idx && Object.keys(j.idx).length){ idxData[key] = {j, at:Date.now()}; if (idxMkt()===m){ idxRender(); drawSparks(); } }
+    if (j && j.idx && Object.keys(j.idx).length){ idxData[key] = {j, at:Date.now()};
+      const lack = hs.filter(s=>!j.stk?.[s]); idxMissN[key] = lack.length ? (idxMissN[key]||0)+1 : 0;
+      // 12/15 總管：伺服器回報問題（err 不是空的）或少回個股時留紀錄，下次抓得到現行犯。console＋localStorage「idx-err-log」留最近 30 筆
+      if (lack.length || (j.err && Object.keys(j.err).length)){ const rec = {at:new Date().toISOString(), key, lack, err:j.err||{}}; console.warn("[idx]", rec);
+        try{ const L = JSON.parse(localStorage.getItem("idx-err-log")||"[]"); L.push(rec); localStorage.setItem("idx-err-log", JSON.stringify(L.slice(-30))); }catch(e){} } if (idxMkt()===m){ idxRender(); drawSparks(); } }
   } finally { idxBusy = false; }
 }
 setInterval(()=>idxFetch(false), 10e3);
@@ -4149,7 +4156,8 @@ setInterval(()=>idxFetch(false), 10e3);
 function drawSparks(){
   const els = document.querySelectorAll("#bToday svg.tspark"); if (!els.length) return;
   const m = idxMkt(), us = m==="us", hs = idxHold().filter(x=> us ? !/^\d/.test(x.s) : /^\d/.test(x.s)), key = m+":"+hs.map(x=>x.s).sort().join(",");
-  const S = (idxData[key]?.j?.stk) || {}, tz = us ? "America/New_York" : "Asia/Taipei", sMin = us ? 570 : 540, eMin = us ? 960 : 810;
+  // 12/15：跟大盤圖一樣，這個帳戶自己的那包還沒回來時，先用同一市場其他帳戶已抓到的個股分時（0050、0056、00685L 等多個帳戶共用），自己的回來再蓋過
+  const S = Object.assign({}, ...Object.entries(idxData).filter(([k])=>k.startsWith(m+":") && k!==key).sort((a,b)=>a[1].at-b[1].at).map(([,v])=>v.j?.stk||{}), idxData[key]?.j?.stk||{}), tz = us ? "America/New_York" : "Asia/Taipei", sMin = us ? 570 : 540, eMin = us ? 960 : 810;
   const ymd = new Intl.DateTimeFormat("en-CA",{timeZone:tz, year:"numeric", month:"2-digit", day:"2-digit"}), hm = new Intl.DateTimeFormat("en-GB",{timeZone:tz, hour:"2-digit", minute:"2-digit", hourCycle:"h23"});
   const W = 48, H = 22, p = 2;
   els.forEach(el=>{ const s0 = S[el.dataset.s]; el.textContent = "";
