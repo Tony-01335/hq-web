@@ -5145,20 +5145,23 @@ function acctMV(id){
   Object.keys(H).forEach(k=>{ const h=H[k]; if (!(h.shares>1e-9)) return; cost+=h.cost; const lc=lastClose(k); if (lc) mv+=h.shares*lc.close; else miss.push(k); });
   return {mv, cost, miss};
 }
-// 12/14 美股時差 A（Tony 全修）：美股帳戶「最近一個美東交易日」的市值變化（美元）。
-// ＝ 現在股數×現價 − 收盤前一天就有的股數×昨收；當天新買的照市值算進來（和台股日增「含新買進」同一口徑，12/9）。
-// 回傳 {v, D}：D＝報價的美東日期（多檔取最新）。缺報價或缺昨收的那檔不算（回傳 miss）。
+// 12/14 美股時差 A（Tony 全修；和賈維斯「淨值」v42 同一條公式）：美股「今日漲跌」（美元）
+// ＝ 最新一個美東交易日 D（報價日期，多檔取最新）：現在股數 ×（收盤−前收）；D 那天成交的（記帳日＝D＋1）買進改從成交價算、賣出算前收到賣價（＝股票頁今日損益）。
+// 報價日期不是 D 的那檔不算（列在 miss）。
 function usSessDelta(id){
-  const tr = allTrades.filter(t=>acctOf(t)===id).map(t=>Object.assign({}, t, {date:tradeNy(t, true)}));
-  const Hn = holdings(tr); let v = 0, D = "", miss = [];
-  Object.keys(Hn).forEach(s=>{ const lc = lastClose(s); const nowSh = Hn[s].shares>1e-9 ? Hn[s].shares : 0;
-    if (!lc){ if (nowSh) miss.push(s); return; }
-    const pv = prevOf(lc), before = holdings(tr.filter(t=>t.symbol===s && t.date<lc.date))[s]?.shares || 0;
-    if (!nowSh && !(before>1e-9)) return;
-    if (pv==null){ miss.push(s); return; }
-    v += nowSh*lc.close - before*pv; if (lc.date>D) D = lc.date; });
+  const tr = allTrades.filter(t=>acctOf(t)===id), H = holdings(tr), syms = new Set(tr.map(t=>t.symbol));
+  let D = ""; syms.forEach(s=>{ if (!(H[s]?.shares>1e-9)) return; const lc = lastClose(s); if (lc && lc.date>D) D = lc.date; });
+  if (!D) return {v:0, D:"", miss:[]};
+  const rec = ymdAdd(D, 1), miss = []; let v = 0;
+  syms.forEach(s=>{ const lc = lastClose(s), pv = lc && lc.date===D ? prevOf(lc) : null, sh = H[s]?.shares>1e-9 ? H[s].shares : 0;
+    if (pv==null){ if (sh) miss.push(s); return; }
+    v += sh*(lc.close - pv);
+    tr.forEach(t=>{ if (t.symbol!==s || t.date!==rec || !(t.shares>0) || !(t.amount>0)) return; const p = t.amount/t.shares;
+      if (t.type==="buy") v += t.shares*(pv - p); else if (t.type==="sell") v += t.shares*(p - pv); }); });
   return {v, D, miss};
 }
+// 兩次存檔之間（快照日 < 記帳日 ≤ 今天）美股買賣淨額（美元）：買＋、賣－。買股是錢換股票，不是虧
+function usFlow(id, from, to){ let v = 0; allTrades.forEach(t=>{ if (acctOf(t)!==id || !(t.date>from && t.date<=to)) return; if (t.type==="buy") v += +t.amount||0; else if (t.type==="sell") v -= +t.amount||0; }); return v; }
 function hGroupOf(a){
   if (a.type==="trust" || a.type==="sec") return "stock";
   if (a.type==="pension") return "pension";
@@ -5516,15 +5519,15 @@ function renderHome(){
     }
     sec.appendChild(bigRow);
     const prev = offi.slice().sort((a,b)=>b.date.localeCompare(a.date))[0];
-    // 12/14 美股時差 A：快照裡的美股已經是「美東同一天」收盤（06:30 存前一天，那時美東那天剛收），所以「現在−快照」的美股部分只剩匯率。
-    // 規則：日增＝台股、現金、勞退照「現在−上一筆正式收盤淨值」；美股改成「最近一個美東交易日的漲跌×現在匯率」，
-    // 而且那個美東交易日要不早於快照日（快照日＝台北日期，美東同日收盤已在快照裡）——週末、美國休市日美股算 0，每個美東交易日只算一次。
+    // 12/14 美股時差 A：快照裡的美股已經是「美東同一天」收盤（06:30 存前一天，那時美東那天剛收），「現在−快照」的美股部分只剩匯率。
+    // 規則（和賈維斯「淨值」同一條）：日增＝（台股、現金、勞退：現在−上一筆正式收盤淨值）＋（快照之後的美股買賣淨額×匯率）＋（最新一個美東交易日的漲跌×股數×匯率）。
+    // 週末、週一白天看到的美股部分是上週五美東那天的漲跌。缺這天報價的那檔不算。
     const usAdj = {}; let usAdjT = 0;
     if (prev && me.total>0 && rate && prev.byAcct){
       acctList().filter(a=>a.owner===o && isTradeAcct(a) && a.active!==false && a.currency==="USD").forEach(a=>{
         const nowT = me.byAcct?.[a.id], prevT = prev.byAcct[a.id]; if (nowT==null || prevT==null) return;
-        const sd = usSessDelta(a.id); if (sd.miss.length) return;
-        const adj = (sd.D && sd.D>=prev.date ? sd.v*rate : 0) - (nowT - prevT), g = hGroupOf(a);
+        const sd = usSessDelta(a.id); if (!sd.D) return;
+        const adj = (usFlow(a.id, prev.date, today()) + sd.v)*rate - (nowT - prevT), g = hGroupOf(a);
         usAdj[g] = (usAdj[g]||0) + adj; usAdjT += adj; });
     }
     const sub = hEl("span", "hm-sub");
