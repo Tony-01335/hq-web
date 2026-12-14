@@ -1830,7 +1830,7 @@ function setAcct(a){
   if (editingId) resetForm();
   trades = allTrades.filter(t=>acctOf(t)===acct);
   $("f-sym").placeholder = isUS() ? "VT" : "0050";
-  render(); ratioHint();
+  render(); ratioHint(); if (typeof applyDefDate==="function") applyDefDate();
   if (parsed.length){ parsed.forEach(r=>{ r.dup=isDup(r); }); renderPreview(); }
 }
 const BOARD_TABS = [
@@ -1871,6 +1871,14 @@ const fmt = (n, d=2) => Number(n).toLocaleString("en-US",{minimumFractionDigits:
 const pxDp = (sym, v) => { sym = String(sym||""); return !/^\d/.test(sym) || /^00/.test(sym) ? 2 : v<50 ? 2 : v<500 ? 1 : 0; };
 const fmtPx = (sym, v) => fmt(v, pxDp(sym, v));
 const fmtSh = n => Number(n).toLocaleString("en-US",{maximumFractionDigits:5});
+const tdYmd = d => new Date(d.getTime()-d.getTimezoneOffset()*6e4).toISOString().slice(0,10);
+// 12/14 美股時差（Tony 全修）：休市表依市場選——美股（USD 帳戶）用 holidays.US、台股用 holidays.TW；定期定額扣款日是美東日期，就照美國休市順延（和計算核心同一條）
+const ymdAdd = (ds, n) => { const d = new Date(ds+"T12:00:00"); d.setDate(d.getDate()+n); return tdYmd(d); };
+const mktHol = mkt => { const H = window.engineSt?.holidays?.[mkt]; return Array.isArray(H) ? H : []; };
+const isBizDay = (ds, mkt) => { const w = new Date(ds+"T12:00:00").getDay(); return w!==0 && w!==6 && !mktHol(mkt).includes(ds); };
+const nextBiz = (ds, mkt) => { let d = ds; for (let i=0; i<20 && !isBizDay(d, mkt); i++) d = ymdAdd(d, 1); return d; };
+// 美股帳戶的交易日期規則：記帳日＝美東成交日＋1（台北隔天早上記）。比對美東報價日、除息日時先換回美東日期
+const tradeNy = (t, usd) => usd ? ymdAdd(t.date, -1) : t.date;
 const today = () => { const d=new Date(); return new Date(d.getTime()-d.getTimezoneOffset()*6e4).toISOString().slice(0,10); };
 const esc = s => String(s ?? "").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const num = id => parseFloat($(id).value);
@@ -1887,6 +1895,7 @@ function setType(t){
   $("ratioLabel").textContent = t==="split" ? "分割比例（例：1 股 → 10 股）" : "合併比例（例：10 股 → 1 股）";
   ratioHint();
   autoPrice();
+  if (typeof applyDefDate==="function") applyDefDate();
 }
 function ratioHint(){
   const f=num("f-rfrom"), to=num("f-rto"), s=$("f-sym").value.trim().toUpperCase();
@@ -1944,12 +1953,24 @@ $("f-symSel").addEventListener("change",()=>{
 });
 $("f-sym").addEventListener("input",()=>{
   const v=$("f-sym").value.trim().toUpperCase(); const f = trades.some(t=>t.symbol===v) ? v : ""; if (f!==filterSym){ filterSym=f; render(); } });
-$("f-date").value = today();
+// 12/14 美股時差 F（Tony 全修）：美股帳戶的買進／賣出，日期預填「最近一個已開盤的美東交易日＋1」（記帳日＝美東成交日＋1，和歷史紀錄、收盤報告同一條）；
+// 股息、台股照台北今天。使用者自己改過日期就不再自動換（dateAuto）；換帳戶、換類型時才依新組合重填。
+function usTradeDay(){
+  const p = {}; new Intl.DateTimeFormat("en-CA", {timeZone:"America/New_York", year:"numeric", month:"2-digit", day:"2-digit", hour:"2-digit", minute:"2-digit", hourCycle:"h23"}).formatToParts(new Date()).forEach(x=>p[x.type]=x.value);
+  let d = `${p.year}-${p.month}-${p.day}`; const mins = (+p.hour%24)*60 + (+p.minute);
+  if (!(isBizDay(d, "US") && mins>=570)){ d = ymdAdd(d, -1); for (let i=0; i<20 && !isBizDay(d, "US"); i++) d = ymdAdd(d, -1); }
+  return ymdAdd(d, 1);
+}
+const defDate = () => (isUS() && (type==="buy" || type==="sell")) ? usTradeDay() : today();
+let dateAuto = true;
+function applyDefDate(){ if (dateAuto && !editingId){ $("f-date").value = defDate(); refreshTicket(); } }
+$("f-date").addEventListener("input", ()=>{ dateAuto = false; });
+$("f-date").value = defDate();
 
 function resetForm(){
   editingId=null; recent=["f-shares","f-amt"];
   ["f-shares","f-price","f-amt","f-note","f-rfrom","f-rto"].forEach(i=>$(i).value="");
-  $("f-date").value=today();
+  dateAuto = true; $("f-date").value=defDate();
   $("submitBtn").textContent="儲存"; $("cancelEdit").hidden=true; $("formTitle").textContent=`新增交易・${acctName(acct)}`;
   ratioHint();
 }
@@ -1962,7 +1983,8 @@ function refreshTicket(){
   $("symCode").parentNode.classList.toggle("new", !!newSym);
   $("symNm").textContent = symName(s);
   const d = $("f-date").value, td = today();
-  $("dateTxt").innerHTML = d ? `${esc(d.slice(5).replace("-","/"))}${d===td ? "<small>今天</small>" : d.slice(0,4)!==td.slice(0,4) ? `<small>${esc(d.slice(0,4))}</small>` : ""}` : "選日期";
+  const usTx = d && isUS() && (type==="buy" || type==="sell");   // 12/14：美股買賣標美東成交日（記帳日−1）
+  $("dateTxt").innerHTML = d ? `${esc(d.slice(5).replace("-","/"))}${usTx ? `<small>美東 ${esc(ymdAdd(d,-1).slice(5).replace("-","/"))} 成交</small>` : d===td ? "<small>今天</small>" : d.slice(0,4)!==td.slice(0,4) ? `<small>${esc(d.slice(0,4))}</small>` : ""}` : "選日期";
   const H = editingId ? holdingsExcluding(editingId) : holdings(), h = H[s], have = h && h.shares>1e-9 ? h.shares : 0;
   let lc = null; try { lc = lastClose(s); } catch(e){}
   const px = lc && lc.close>0 ? `現價 <b>${fmtPx(s, lc.close)}</b>` : "";
@@ -2056,7 +2078,7 @@ $("form").addEventListener("submit", async e=>{
   }
   // 自查 #25（12/11）：日期在今天之後、或 2 分鐘內剛存過同帳戶同代號同類型同股數的一筆 → 先提醒，再按一次儲存才存
   { const warn = [];
-    if (rec.date > today()) warn.push(`日期 ${rec.date} 在今天之後`);
+    if (rec.date > today() && !(isUS() && (rec.type==="buy"||rec.type==="sell") && rec.date<=usTradeDay())) warn.push(`日期 ${rec.date} 在今天之後`);   // 美股買賣記成「美東成交日＋1」可能是台北明天，不算未來
     if (!editingId){ const nowT = Date.now(); if (trades.some(t=>acctOf(t)===rec.account && t.symbol===rec.symbol && t.type===rec.type && Math.abs((t.shares||0)-(rec.shares||0))<1e-9 && nowT-Date.parse(t.updatedAt||0)<120000)) warn.push(`2 分鐘內剛存過一樣的 ${rec.symbol} ${TYPE_NAME[rec.type]} ${fmtSh(rec.shares||0)} 股`); }
     const wk = JSON.stringify([rec.account, rec.date, rec.symbol, rec.type, rec.shares, rec.amount, editingId||""]);
     if (warn.length && window.__trOk!==wk){ window.__trOk = wk; say(warn.join("；")+"。確定要存請再按一次儲存。", true); return; }
@@ -2393,6 +2415,7 @@ function showPage(p){
   ["trade","acct","exp","board","home","ret"].forEach(k=>{ $("pg-"+k).hidden = p!==k; });
   if (p==="home" && typeof homeSoon==="function") homeSoon();
   if (p==="board") renderBoard();
+  if (p==="trade" && typeof applyDefDate==="function") applyDefDate();   // 12/14：進交易頁時預填日期跟著時間更新（美股跨過美東開盤、隔夜沒關 APP）
   $("accts").hidden = p!=="trade";
   if (p==="acct") renderAcctPage();
 }
@@ -3096,10 +3119,10 @@ function isDcaBuy(t, cfg){
   const per = +(cfg?.amount||0); if (!(per>0)) return false;
   const amt = +(t.amount||0), days = Array.isArray(cfg?.days) ? cfg.days : [];
   if (days.length && amt <= per*2 && /^\d{4}-\d\d-\d\d$/.test(t.date||"")){
-    const y = +t.date.slice(0,4), m = +t.date.slice(5,7)-1, H = window.engineSt?.holidays?.TW, hs = Array.isArray(H) ? H : [];
-    const biz = d => { const w = d.getDay(); return w!==0 && w!==6 && !hs.includes(tdYmd(d)); };
-    for (const mm of [m-1, m]) for (const day of days){ const b0 = new Date(y, mm, 1), e = tdEff(b0.getFullYear(), b0.getMonth(), day); if (!e) continue;
-      const d = new Date(e+"T00:00:00"); let n = 0; while (n<=2){ if (tdYmd(d)===t.date) return true; d.setDate(d.getDate()+1); if (biz(d)) n++; } }
+    const usd = acctById(acctOf(t))?.currency==="USD", mkt = usd ? "US" : "TW", td = tradeNy(t, usd);   // 12/14：美股用美東成交日（記帳日−1）和美國休市表
+    const y = +td.slice(0,4), m = +td.slice(5,7)-1;
+    for (const mm of [m-1, m]) for (const day of days){ const b0 = new Date(y, mm, 1), e = tdEff(b0.getFullYear(), b0.getMonth(), day, mkt); if (!e) continue;
+      const d = new Date(e+"T00:00:00"); let n = 0; while (n<=2){ if (tdYmd(d)===td) return true; d.setDate(d.getDate()+1); if (isBizDay(tdYmd(d), mkt)) n++; } }
   }
   return amt <= per*1.05;
 }
@@ -3230,7 +3253,8 @@ function renderToday(rows, usd){
   let tot=0, base=0, any=false, day="";
   // 自查 #2（12/11）：今天買的股數昨天還沒有 → 用 (收盤−實付均價)；今天賣的 → 用 (實收均價−昨收)；昨天就有、今天還在的才用 (收盤−昨收)。
   // 報價日之後才記的交易（例如開盤前先記）不算進這一天。分母＝昨收×留著的股數＋今天買進實付＋昨收×今天賣出股數。
-  const tdT = allTrades.filter(t=>acctOf(t)===bAcct && (t.type==="buy"||t.type==="sell") && t.shares>0);
+  // 12/14：美股報價日是美東日期、記帳日是美東成交日＋1 → 美股帳戶比對前把交易日期換回美東（tradeNy）
+  const tdT = allTrades.filter(t=>acctOf(t)===bAcct && (t.type==="buy"||t.type==="sell") && t.shares>0).map(t=>Object.assign({}, t, {date:tradeNy(t, usd)}));
   const sold0 = [...new Set(tdT.filter(t=>t.type==="sell").map(t=>t.symbol))].filter(s=>!rows.some(r=>r.s===s)).map(s=>({s, h:{shares:0}, lc:lastClose(s), mv:0})).filter(r=>r.lc && tdT.some(t=>t.symbol===r.s && t.type==="sell" && t.date===r.lc.date));
   const list = rows.concat(sold0).filter(r=>r.lc).map(r=>{ const pv=prevOf(r.lc), d = pv!=null ? r.lc.close-pv : null, D=r.lc.date;
     let held=r.h.shares, pl=null, bs=null;
@@ -5121,6 +5145,20 @@ function acctMV(id){
   Object.keys(H).forEach(k=>{ const h=H[k]; if (!(h.shares>1e-9)) return; cost+=h.cost; const lc=lastClose(k); if (lc) mv+=h.shares*lc.close; else miss.push(k); });
   return {mv, cost, miss};
 }
+// 12/14 美股時差 A（Tony 全修）：美股帳戶「最近一個美東交易日」的市值變化（美元）。
+// ＝ 現在股數×現價 − 收盤前一天就有的股數×昨收；當天新買的照市值算進來（和台股日增「含新買進」同一口徑，12/9）。
+// 回傳 {v, D}：D＝報價的美東日期（多檔取最新）。缺報價或缺昨收的那檔不算（回傳 miss）。
+function usSessDelta(id){
+  const tr = allTrades.filter(t=>acctOf(t)===id).map(t=>Object.assign({}, t, {date:tradeNy(t, true)}));
+  const Hn = holdings(tr); let v = 0, D = "", miss = [];
+  Object.keys(Hn).forEach(s=>{ const lc = lastClose(s); const nowSh = Hn[s].shares>1e-9 ? Hn[s].shares : 0;
+    if (!lc){ if (nowSh) miss.push(s); return; }
+    const pv = prevOf(lc), before = holdings(tr.filter(t=>t.symbol===s && t.date<lc.date))[s]?.shares || 0;
+    if (!nowSh && !(before>1e-9)) return;
+    if (pv==null){ miss.push(s); return; }
+    v += nowSh*lc.close - before*pv; if (lc.date>D) D = lc.date; });
+  return {v, D, miss};
+}
 function hGroupOf(a){
   if (a.type==="trust" || a.type==="sec") return "stock";
   if (a.type==="pension") return "pension";
@@ -5153,9 +5191,8 @@ function hEl(tag, cls, text){ const e=document.createElement(tag); if (cls) e.cl
 // ===== 今日（Tony 2026-12-03）：放在淨值走勢下方；Tony／小C／小金庫各看各的 =====
 // 內容：今買賣的單（orders）、今天的定期定額（playbooks 的 dca.days，遇週末順延到週一）、扣款日過了沒登錄的、固定提醒
 const TD_START = "2026-12-04";   // 這天以前的定期定額不追「沒登錄」
-const tdYmd = d => new Date(d.getTime()-d.getTimezoneOffset()*6e4).toISOString().slice(0,10);
-// 定期定額扣款日遇週六日或台股休市日，順延到下一個交易日；休市日讀計算核心的 引擎設定 holidays（engineState.holidays），和 LINE、計算核心同一份（12/11 稽核第 5 項）
-function tdEff(y, m, day){ const d = new Date(y, m, day); if (d.getMonth()!==m) return null; const H = window.engineSt?.holidays?.TW; const hs = Array.isArray(H) ? H : []; for (let i=0; i<20; i++){ const w = d.getDay(); if (w!==0 && w!==6 && !hs.includes(tdYmd(d))) break; d.setDate(d.getDate()+1); } return tdYmd(d); }
+// 定期定額扣款日遇週六日或休市日（美股看美國、台股看台灣），順延到下一個交易日；休市日讀計算核心的 引擎設定 holidays（engineState.holidays），和 LINE、計算核心同一份（12/11 稽核第 5 項）
+function tdEff(y, m, day, mkt){ const d = new Date(y, m, day); if (d.getMonth()!==m) return null; const hs = mktHol(mkt||"TW"); for (let i=0; i<20; i++){ const w = d.getDay(); if (w!==0 && w!==6 && !hs.includes(tdYmd(d))) break; d.setDate(d.getDate()+1); } return tdYmd(d); }
 function tdBooks(o){ const l = books.filter(b=>b.symbols && (b.owner||"tony")===o); if (usBook && (usBook.owner||"tony")===o) l.push({id:"tony-us", ...usBook}); return l; }
 function tdAcctFor(bk, sym){
   const as = (bk.accounts||[]).filter(a=>acctById(a));
@@ -5188,7 +5225,8 @@ function dcCompare(ev){
   return (dd===0 && !amtBad) ? {st:"ok"} : {st:"diff", text:`日曆：${md(hit.ex)}${hit.amt>0?"・每股 "+hit.amt:""}　留言：${md(ev.ex)}${ev.per?"・每股 "+ev.per:""}`};
 }
 // 12/14 Tony：美股發放日是美東日期，錢台北時間最快隔天才入帳 → 美股（USD 帳戶）的「發放」一律用台北日期 ＝ 發放日 ＋ 1 天來判斷何時出現、算不算件、怎麼排序；畫面上寫台北日期，第二行註明美東原日期。台股不變。
-const payTW = (pay, acct) => { if (!pay || acctById(acct)?.currency!=="USD") return pay; const d = new Date(pay+"T12:00:00"); d.setDate(d.getDate()+1); return tdYmd(d); };
+// 12/14 全修 G：＋1 天後再順延到台灣營業日（週五美東發放 → 台北週一；遇台灣休市再往後）
+const payTW = (pay, acct) => { if (!pay || acctById(acct)?.currency!=="USD") return pay; return nextBiz(ymdAdd(pay, 1), "TW"); };
 function hDivs(){
   const out = [], D = "(\\d{4})[-\\/](\\d{1,2})[-\\/](\\d{1,2})", iso = (y,m,d) => `${y}-${String(m).padStart(2,"0")}-${String(d).padStart(2,"0")}`;
   const TENT = /預估|暫估|推估|試算|尚未正式|未正式公告|待.{0,6}公告/;
@@ -5289,7 +5327,7 @@ function homeToday(o){
     const bought = (from, to) => allTrades.some(x=>x.symbol===sym && x.type==="buy" && (bk.accounts||[]).includes(acctOf(x)) && x.date>=from && x.date<=to);
     const shift = (ds, n) => { const d = new Date(ds+"T12:00:00"); d.setDate(d.getDate()+n); return tdYmd(d); };
     [-1, 0].forEach(mo=>{ const y = now.getFullYear(), m = now.getMonth()+mo; dca.days.forEach(day=>{
-      let e = tdEff(y, m, day); if (!e) return;
+      let e = tdEff(y, m, day, usd ? "US" : "TW"); if (!e) return;
       // 美股複委託：扣款日是美東那天，成交在台北半夜到清晨，Tony 隔天早上才記；提醒順延一天到台北隔天 00:00 以後（Tony 12/07）
       const lo = usd ? -2 : -1; if (usd) e = shift(e, 1);
       if (e===t){
@@ -5335,7 +5373,7 @@ function homeToday(o){
     let sub = [perTx, ev.est && (ev.kind==="split" ? "分割後約 " : "估 ")+ev.est].filter(Boolean).join("・");
     if (ev.kind!=="split" && !ev.vote && ev.acct){
       const mine = allTrades.filter(x=>x.symbol===ev.sym && acctOf(x)===ev.acct), usdA = acctById(ev.acct)?.currency==="USD";
-      shN = Math.round((holdings(mine.filter(x=>x.date<ev.ex))[ev.sym]?.shares||0)*1e5)/1e5;
+      shN = Math.round((holdings(mine.filter(x=>tradeNy(x, usdA)<ev.ex))[ev.sym]?.shares||0)*1e5)/1e5;   // 12/14：參與除息＝除息日前一天以前成交（美股用美東成交日＝記帳日−1）
       const recd = mine.filter(x=>(x.type==="div"||x.type==="sdiv") && x.date>=ev.ex && (!ev.pay || x.date<=shift(ev.pay,10)));
       // 12/11 稽核第 3 項：估算金額由程式算（參與／持有股數 × 每股），不再抄顧問留言裡舊股數算的數字；美股稅後（×0.7）、台股稅前
       let estC = null; if (shN>0){ const sp = String(ev.per||"").match(/(\d+)\s*拆\s*(\d+)/);
@@ -5380,7 +5418,7 @@ function homeToday(o){
         c.events.forEach(e=>{
           if (e.kind==="split" && e.ex<t) return;
           if (e.ex < shift(t,-45) || e.ex > shift(t,120)) return;
-          const mine = mineAll.filter(x=>x.symbol===sym), shN = Math.round((holdings(mine.filter(x=>x.date<e.ex))[sym]?.shares||0)*1e5)/1e5;
+          const mine = mineAll.filter(x=>x.symbol===sym), shN = Math.round((holdings(mine.filter(x=>tradeNy(x, usdA)<e.ex))[sym]?.shares||0)*1e5)/1e5;
           if (!(shN>0)) return;
           if (evs.some(v=>v.owner===o && v.sym===sym && (!v.acct||v.acct===ac.id) && !v.vote && Math.abs(dcDays(v.ex,e.ex))<=5)) return;   // 顧問已經報了（比對在顧問那一列上做）
           const recd = mine.some(x=>(x.type==="div"||x.type==="sdiv") && x.date>=e.ex && x.date<=shift(e.ex,60)); if (recd) return;
@@ -5477,9 +5515,20 @@ function renderHome(){
     }
     sec.appendChild(bigRow);
     const prev = offi.slice().sort((a,b)=>b.date.localeCompare(a.date))[0];
+    // 12/14 美股時差 A：快照裡的美股已經是「美東同一天」收盤（06:30 存前一天，那時美東那天剛收），所以「現在−快照」的美股部分只剩匯率。
+    // 規則：日增＝台股、現金、勞退照「現在−上一筆正式收盤淨值」；美股改成「最近一個美東交易日的漲跌×現在匯率」，
+    // 而且那個美東交易日要不早於快照日（快照日＝台北日期，美東同日收盤已在快照裡）——週末、美國休市日美股算 0，每個美東交易日只算一次。
+    const usAdj = {}; let usAdjT = 0;
+    if (prev && me.total>0 && rate && prev.byAcct){
+      acctList().filter(a=>a.owner===o && isTradeAcct(a) && a.active!==false && a.currency==="USD").forEach(a=>{
+        const nowT = me.byAcct?.[a.id], prevT = prev.byAcct[a.id]; if (nowT==null || prevT==null) return;
+        const sd = usSessDelta(a.id); if (sd.miss.length) return;
+        const adj = (sd.D && sd.D>=prev.date ? sd.v*rate : 0) - (nowT - prevT), g = hGroupOf(a);
+        usAdj[g] = (usAdj[g]||0) + adj; usAdjT += adj; });
+    }
     const sub = hEl("span", "hm-sub");
     if (prev && me.total>0){
-      const d = me.total-prev.total, b = hEl("b", d>0?"up":d<0?"down":"", `${d>=0?"+":""}${hMoney(d)}（${pctS(d/prev.total,1)}）`);
+      const d = me.total-prev.total+usAdjT, b = hEl("b", d>0?"up":d<0?"down":"", `${d>=0?"+":""}${hMoney(d)}（${pctS(d/prev.total,1)}）`);
       sub.append("日增 ", b);   // Tony 12/04：原「較 MM/DD」改叫日增值
       if (o==="tony" && rate){ sub.append("・"); sub.append(hEl("span", "bkfx"+(rate<31.5?" fxlo":rate>33.5?" fxhi":""), `匯率 ${fmt(rate,2)}`)); }
     } else if (o==="tony" && rate) sub.append(hEl("span", "bkfx"+(rate<31.5?" fxlo":rate>33.5?" fxhi":""), `美元匯率 ${fmt(rate,2)}`));   /* 匯率門檻同銀行頁（Tony 12/04） */
@@ -5493,7 +5542,7 @@ function renderHome(){
       const x = me.g[k], r = hEl("button", "hm-row"); r.type="button";
       const dot = hEl("span", "dot"); dot.style.background = H_COLS[k];
       // 日增（Tony 12/08）：這一組現值 − 前一筆快照的同一組，放在名稱和金額中間，小字紅綠
-      const pp = prev ? hPartsOf(prev)[k] : null, dv = pp!=null ? Math.round(x.v - pp) : null;
+      const pp = prev ? hPartsOf(prev)[k] : null, dv = pp!=null ? Math.round(x.v - pp + (usAdj[k]||0)) : null;
       const dd = hEl("span", "dlt"+(dv>0?" up":dv<0?" down":""), dv==null ? "" : (dv>0?"+":dv<0?"-":"±")+"$ "+fmt(Math.abs(dv),0));
       r.append(dot, hEl("span", "lab", H_LAB[k]), dd, hEl("span", "amt", hMoney(x.v)), hEl("span", "pct", me.total>0 ? Math.round(x.v/me.total*100)+"%" : ""));
       r.addEventListener("click", ()=>{
