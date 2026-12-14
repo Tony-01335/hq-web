@@ -5424,12 +5424,24 @@ function homeToday(o){
           const mine = mineAll.filter(x=>x.symbol===sym), shN = Math.round((holdings(mine.filter(x=>tradeNy(x, usdA)<e.ex))[sym]?.shares||0)*1e5)/1e5;
           if (!(shN>0)) return;
           if (evs.some(v=>v.owner===o && v.sym===sym && (!v.acct||v.acct===ac.id) && !v.vote && Math.abs(dcDays(v.ex,e.ex))<=5)) return;   // 顧問已經報了（比對在顧問那一列上做）
-          const recd = mine.some(x=>(x.type==="div"||x.type==="sdiv") && x.date>=e.ex && x.date<=shift(e.ex,60)); if (recd) return;
+          const recd = mine.some(x=>(x.type==="div"||x.type==="sdiv") && x.date>=e.ex && x.date<=shift(e.ex,60));
+          const pT0 = usdA ? payTW(e.pay, ac.id) : e.pay, payNow = e.kind!=="split" && pT0 && pT0<=t && e.ex>=FLOOR;
+          if (recd && !(payNow && pT0===t)) return;   // 已記帳：發放當天留一列「✓ 已登錄」，隔天就不列（和顧問來源的列同一條）
           const kindLab = e.kind==="split" ? "分割生效" : e.kind==="stock" ? "除權" : "除息";
           const shTx = (e.ex>t ? "持 " : "參與 ")+fmt(shN, shN%1 ? 5 : 0)+" 股";
           const estTx = e.kind==="cash" && e.amt>0 ? (usdA ? "估 US$ "+fmt(shN*e.amt*0.7,2)+"（稅後）" : "估 "+fmt(shN*e.amt,0)+" 元（稅前）") : "";
           const sub = [[e.kind==="cash" && e.amt>0 ? "每股 "+e.amt : "", shTx].filter(Boolean).join("・"), estTx].filter(Boolean).join("\n");
           const pT = usdA ? payTW(e.pay, ac.id) : e.pay; const LAG = usdA ? 25 : 35; const upcoming = e.ex>=t || (pT ? pT>=t : e.ex>=shift(t,-LAG));   // 沒有發放日（台股、沒金鑰的美股）：除息後 LAG 天內都當「等發放」（美股約 3 週、台股約 3～5 週）
+          // 12/14 Tony（總管轉）：日曆來的股息和顧問來源同一套——發放日（美股＝台北入帳日）到了就出現「記帳」按鈕並算件，沒記帳就一直留著提醒；記好當天顯示 ✓ 已登錄
+          if (payNow){
+            const ttl2 = `${sym} ${pT===t ? "今天" : md(pT)} 發放`, usN2 = usdA && e.pay ? `美東 ${md(e.pay)} 發放` : "";
+            const b = recd ? hEl("span", "td-ok", "✓ 已登錄") : goBtn("記帳", ac.id, sym);
+            if (!recd) b.addEventListener("click", ()=>{ setType(e.kind==="stock" ? "sdiv" : "div");
+              if (e.kind!=="stock"){ const set = (id, v) => { const el = $(id); if (!el) return; el.value = v; el.dispatchEvent(new Event("input", {bubbles:true})); el.dispatchEvent(new Event("change", {bubbles:true})); };
+                set("f-date", pT); if (shN>0) set("f-shares", String(shN)); } });
+            const rr = row("💰", ttl2, [sub+"・日曆"+(e.note?"・"+e.note:""), usN2, recd ? "" : "入帳後記一筆"].filter(Boolean).join("・"), b, recd ? "" : "wn");
+            rr.classList.add("td-wrap"); dTodo.push(rr); if (!recd) dOpen.push(rr); return;
+          }
           if (upcoming){
             const past = e.ex<t, ttl = !past ? `${sym} ${e.ex===t?"今天":md(e.ex)} ${kindLab}` : pT ? `${sym} ${md(pT)} 發放` : `${sym} ${md(e.ex)} 已${kindLab}`;
             const usN = usdA && e.pay ? `美東 ${md(e.pay)} 發放` : "", pre = !past ? (pT ? `${md(pT)} 發放`+(usN?`（${usN}）`:"") : "") : pT ? `${md(e.ex)} 已${kindLab}`+(usN?`・${usN}`:"") : "等發放";
