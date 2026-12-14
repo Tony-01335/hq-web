@@ -4670,7 +4670,7 @@ function toTrad(t){
 // 一句講好幾筆（例：香煙一百三 和朋友午餐兩百五 老婆零用三萬五）→ 拆成每筆「品項＋金額」
 // 規則：金額＝阿拉伯數字（後面不是杯瓶個…量詞）或含 十百千萬 的中文數字；每段要有品項字才算一筆，否則併到下一段；有日期（12/5）就不拆
 function splitMulti(text){
-  const t=toTrad(text).trim();
+  const t=exClean(toTrad(text)).trim();
   if(/(\d{1,2})\s*[月\/]\s*(\d{1,2})/.test(t)) return [t];
   const re=/(\d[\d,]*(?:\.\d+)?\s*(?:萬|千|k|K)?|[零〇一二兩三四五六七八九十百千萬]*[一二兩三四五六七八九][零〇一二兩三四五六七八九]*[十百千萬][零〇一二兩三四五六七八九十百千萬]*|[十百千萬][一二兩三四五六七八九][零〇一二兩三四五六七八九十百千萬]*)\s*(?:元|塊錢|塊)?/g;
   const cuts=[]; let m;
@@ -4687,8 +4687,33 @@ function splitMulti(text){
   if(carry){ if(segs.length) segs[segs.length-1]+=carry; else segs.push(carry.trim()); }
   return segs.length?segs:[t];
 }
+/* 12/14 和賈維斯 v48 同一套：網址、股票代號、時間、電話、型號、人數這類數字不是金額——先換成全形數字讓金額判斷看不到，備註再換回半形 */
+const FW="０１２３４５６７８９";
+const URL_RE=/(https?:\/\/|www\.)\S+|\b[a-z0-9-]+(\.[a-z0-9-]+)*\.(com|tw|net|org|io|ai|app|google|ly|gl|me|cc|co)(\/\S*)?(?=\s|$)/i;
+const fwProtect=x=>String(x).replace(/\d/g,d=>FW[+d]);
+const fwUnprotect=x=>String(x||"").replace(/[０-９]/g,d=>String(FW.indexOf(d)));
+function exClean(t){
+  let o=String(t||"");
+  o=o.replace(/(\d{4})\s*[-\/.年]\s*(\d{1,2})\s*[-\/.月]\s*(\d{1,2})\s*[日號]?/g,(m,y,mo,d)=>" "+(+mo)+"/"+(+d)+" ");
+  o=o.replace(new RegExp(URL_RE.source,"gi"),fwProtect);
+  o=o.replace(/\d{1,2}\s*[:：]\s*\d{2}|\d{1,2}\s*(?:點半|點鐘|點)(?!\d)/g,fwProtect);
+  o=o.replace(/(^|[^\d.])(0\d+)/g,(m,a,n)=>a+fwProtect(n));
+  o=o.replace(/[A-Za-z]+\d[A-Za-z0-9]*|\d+[A-Za-z][A-Za-z0-9]*/g,m=>/^\d+(\.\d+)?[kK]$/.test(m)?m:fwProtect(m));
+  o=o.replace(/\d+(?=\s?(?:人|位)|(?:次|天|晚(?!餐|飯|上)|夜(?!市|宵)|間|輛|公斤|斤|公克|歲|樓|個月|週|周))/g,fwProtect);
+  if((o.match(/\d+(?:\.\d+)?/g)||[]).length>=2) o=o.replace(/([A-Za-z]{2,}\s+)(\d{1,3})(?=\s*[^\d\s])/g,(m,a,n)=>a+fwProtect(n));
+  return o;
+}
+// 網址或股票訊息不是記帳：有持股代號（美股大小寫都算）、0 開頭台股代號、或台股代號加股票字
+function notLedger(text){
+  const t=String(text||"");
+  if(URL_RE.test(t)) return "這是網址，不是記帳。";
+  let codes={}; try{ (typeof allTrades!=="undefined"?allTrades:[]).forEach(x=>{if(x&&x.symbol)codes[String(x.symbol).toUpperCase()]=1}); Object.keys(typeof strategy!=="undefined"?strategy:{}).forEach(k=>codes[k.toUpperCase()]=1) }catch(_){}
+  const STOCKW=/買進|賣出|賣掉|買回|加碼|減碼|掛|成交|除息|除權|配息|股利|停利|停損|現價|漲|跌|\d\s*股(?!東)|\d\s*張/;
+  const hit=(t.match(/[A-Za-z]{1,5}|\d{4,6}[A-Z]?/g)||[]).some(w=>{const u=w.toUpperCase(); if(!codes[u])return false; if(/^[A-Z]/.test(u))return true; return /^0/.test(u)||STOCKW.test(t)});
+  return hit?"這像是股票訊息，不是記帳。":"";
+}
 function localParse(text){
-  const t=toTrad(text).trim(), low=t.toLowerCase();
+  const t=exClean(toTrad(text)).trim(), low=t.toLowerCase();
   const DATE_RE=/(\d{1,2})\s*[月\/]\s*(\d{1,2})\s*[日號]?/;
   const md=t.match(DATE_RE), rest=t.replace(DATE_RE," ");
   let amount=null;
@@ -4703,6 +4728,7 @@ function localParse(text){
   const k=INCOME_WORDS.some(w=>t.includes(w))&&!EXPENSE_FORCE.some(w=>t.includes(w))?"income":"expense";
 
   let note=rest.replace(/NT\s*[$＄]|[$＄]/gi,"").replace(/[零〇一二兩三四五六七八九十百千萬]{2,}|[一二兩三四五六七八九十][百千萬]/g,"").replace(/(\d+(?:\.\d+)?)\s*(萬|千|k|元|塊|塊錢)?/gi,"").replace(/今天|昨天|昨晚|前天|花了|花|元|塊錢|塊/g,"").replace(/\s+/g," ").trim();
+  note=fwUnprotect(note);
   let w="自己";
   if(k==="expense") for(const [name,words] of Object.entries(WHO_WORDS)){ if(words.some(x=>t.includes(x))){w=name;break} }
   const c=pickCat(low,k,w);
@@ -4710,6 +4736,7 @@ function localParse(text){
 }
 async function parseSentence(text){
   const local=localParse(text);
+  const nl=notLedger(text); if(nl){local.amount=null;local.__not=nl;return local}
   if(!sample) return local;
   try{
     const prompt=`你是記帳助手。把使用者這句話轉成一筆記帳 JSON。今天是 ${today()}（星期${WD[new Date().getDay()]}）。
@@ -4734,6 +4761,7 @@ async function doParse(){
   releaseMic();
   const text=$("say").value.trim(); if(!text) return;
   $("sayHint").className="hint"; $("sayHint").textContent="解析中…"; $("multi").hidden=true;
+  const nl0=notLedger(text); if(nl0){ $("sayHint").className="hint err"; $("sayHint").textContent=nl0+"沒有填入表單。"; return }
   const segs=splitMulti(text);
   if(segs.length>1){ showMulti(segs.map(localParse)); return; }
   const r=await parseSentence(text);
