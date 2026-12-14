@@ -4217,7 +4217,7 @@ function idxRender(onlyFig){
   g += `<g clip-path="url(#ixU)"><path d="${area}" fill="var(--buy)" opacity=".13"/><path d="${line}" fill="none" stroke="var(--buy)" stroke-width="1.8" stroke-linejoin="round"/></g>`;
   g += `<g clip-path="url(#ixD)"><path d="${area}" fill="var(--sell)" opacity=".13"/><path d="${line}" fill="none" stroke="var(--sell)" stroke-width="1.8" stroke-linejoin="round"/></g>`;
   g += `<line x1="${pL}" x2="${W-pR}" y1="${y0}" y2="${y0}" stroke="currentColor" stroke-opacity=".45" stroke-dasharray="3 3"/><text x="${W-pR+4}" y="${y0+4}">昨收</text>`;
-  const hi = Math.max(...cs), lo = Math.min(...cs);
+  const hi = Math.max(...cs, ...apIdx), lo = Math.min(...cs, ...apIdx);   // 右側刻度＝圖上最高／最低的位置（含藍線），數字用大盤點數
   if (Math.abs(Y(hi)-y0) > 14) g += `<text x="${W-pR+4}" y="${Y(hi)+4}">${Math.round(hi).toLocaleString()}</text>`;
   if (Math.abs(Y(lo)-y0) > 14) g += `<text x="${W-pR+4}" y="${Y(lo)+4}">${Math.round(lo).toLocaleString()}</text>`;
   // 量：台股每分鐘 → 每 5 分鐘一根；美股本來就是 5 分鐘
