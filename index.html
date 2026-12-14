@@ -739,9 +739,15 @@ a.oside{padding:6px 12px}
 .oamt{font-weight:700}
 .oempty{color:var(--muted);font-size:.88rem;text-align:center;padding:4px 0}
 #bToday .hrow{padding:9px 2px;line-height:1.3}
+#bToday .tpl{display:flex;align-items:center;justify-content:space-between;gap:4px}
+#bToday .tpl > b{white-space:nowrap;margin-left:auto}
+#bToday .tspark{display:none;flex:0 1 40px;min-width:24px;height:22px;color:var(--muted);pointer-events:none}
+#bToday .tspark.on{display:block}
 .tdg{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr) minmax(0,1.1fr);gap:8px;align-items:end;margin:0 -11px;padding:0 2px}
 .tdc1{padding-left:9px} .tdc3{padding-right:9px}
 .tdc2{text-align:right}
+/* 12/14 今日損益加走勢小圖：第 3 欄放大一點（名稱、現價欄各讓一點），總表三欄跟著同比例才對得齊 */
+.pane[data-v="1"] .hrow,.pane[data-v="1"] .tdg{grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr) minmax(0,1.3fr)}
 .tdg > div{display:flex;flex-direction:column;min-width:0}
 .tdg b{font-family:var(--font-num);font-weight:800;white-space:nowrap}
 .tdg small{font-size:.78rem;font-weight:600;color:var(--muted);white-space:nowrap}
@@ -3302,12 +3308,14 @@ function renderToday(rows, usd){
     // 漲跌到或接近 ±10%（≥9.5%）：現價和漲跌% 亮燈，台股漲跌停、美股大漲大跌都看得到（Tony 2026-12-03）
     if (d!=null && pv>0 && Math.abs(d/pv)>=0.095) b.classList.add("lim");
     const lf = liveFlash[r.s], lfOn = lf && Date.now()-lf.at < 2500;   // 即時價剛跳動（12/09 Tony：像券商一樣閃紅綠）   // 只有現價有底色；漲跌、漲跌幅照一般文字（Tony 12/08）
-    const c3=document.createElement("span"); const c=document.createElement("b"); c.className=sg(pl??0);
-    c.textContent = pl!=null ? (pl>0?"+":"")+money(pl,usd) : "—"; c3.append(c);
+    const c3=document.createElement("span"); c3.className="tpl"; const c=document.createElement("b"); c.className=sg(pl??0);
+    c.textContent = pl!=null ? (pl>0?"+":"")+money(pl,usd) : "—";
+    const sp=document.createElementNS("http://www.w3.org/2000/svg","svg"); sp.setAttribute("class","tspark"); sp.setAttribute("aria-hidden","true"); sp.dataset.s=r.s; sp.dataset.d=r.lc.date; sp.dataset.px=r.lc.close;   // 12/14 Tony：今日走勢小圖，資料等大盤分時回來再畫（drawSparks）
+    c3.append(sp, c);
     if (lfOn){ b.classList.add(lf.up?"fl-up":"fl-dn"); c.classList.add(lf.up?"fl-up":"fl-dn"); }
     row.append(c1,c2,c3); box.append(row, det);
   });
-  if (!list.length) box.innerHTML='<div class="empty">還沒有今日報價。</div>';
+  if (!list.length) box.innerHTML='<div class="empty">還沒有今日報價。</div>'; else drawSparks();
 }
 // ---------- 股息年度總表（Tony 12/08）：本帳戶每月領多少（依個股堆疊），過去年份照實際入帳；明年預估＝過去 12 個月每股股息 × 現在股數，月份照去年同月 ----------
 let dvYear = null;
@@ -4130,10 +4138,29 @@ async function idxFetch(force){
   try {
     const j = await window.hqIdx(m, hs);
     if (j && j.noIdx){ idxOff = Date.now()+30*60e3; renderBoard(); return; }
-    if (j && j.idx && Object.keys(j.idx).length){ idxData[key] = {j, at:Date.now()}; if (idxMkt()===m) idxRender(); }
+    if (j && j.idx && Object.keys(j.idx).length){ idxData[key] = {j, at:Date.now()}; if (idxMkt()===m){ idxRender(); drawSparks(); } }
   } finally { idxBusy = false; }
 }
 setInterval(()=>idxFetch(false), 10e3);
+// 今日損益每檔的走勢小圖（Tony 12/14）：資料＝大盤分時同一次回傳的個股分時（J.stk，不多抓）。橫軸＝整個交易時段（台股 09:00–13:30、美股 09:30–16:00 當地），
+// 縱軸含昨收；昨收虛線；顏色看最後價比昨收（漲紅跌綠）。只畫跟這列報價同一天的分時，拿不到就留白。不能點（pointer-events:none），不影響左右滑換帳戶、長按。
+function drawSparks(){
+  const els = document.querySelectorAll("#bToday svg.tspark"); if (!els.length) return;
+  const m = idxMkt(), us = m==="us", hs = idxHold().filter(x=> us ? !/^\d/.test(x.s) : /^\d/.test(x.s)), key = m+":"+hs.map(x=>x.s).sort().join(",");
+  const S = (idxData[key]?.j?.stk) || {}, tz = us ? "America/New_York" : "Asia/Taipei", sMin = us ? 570 : 540, eMin = us ? 960 : 810;
+  const ymd = new Intl.DateTimeFormat("en-CA",{timeZone:tz, year:"numeric", month:"2-digit", day:"2-digit"}), hm = new Intl.DateTimeFormat("en-GB",{timeZone:tz, hour:"2-digit", minute:"2-digit", hourCycle:"h23"});
+  const W = 48, H = 22, p = 2;
+  els.forEach(el=>{ const s = S[el.dataset.s]; el.textContent = "";
+    if (!s || !s.t || s.t.length<2 || !(s.prev>0) || ymd.format(new Date(s.t[0]*1000))!==el.dataset.d){ el.classList.remove("on"); return; }
+    const c = s.c.slice(), px = +el.dataset.px; if (px>0) c[c.length-1] = px;   // 線尾＝畫面上的現價
+    const h = hm.format(new Date(s.t[0]*1000)).split(":"), tS = s.t[0] - ((+h[0])*60 + (+h[1]) - sMin)*60, tE = tS + (eMin-sMin)*60;
+    let mn = Math.min(s.prev, ...c), mx = Math.max(s.prev, ...c); if (mx-mn < s.prev*0.004){ const k = (s.prev*0.004-(mx-mn))/2; mn-=k; mx+=k; }   // 幾乎沒動時不放大雜訊
+    const X = t => p + (W-2*p) * Math.max(0, Math.min(1, (t-tS)/(tE-tS))), Y = v => p + (H-2*p) * (1-(v-mn)/(mx-mn));
+    const d = c.map((v,i)=>(i?"L":"M")+X(s.t[i]).toFixed(1)+" "+Y(v).toFixed(1)).join(""), last = c[c.length-1], col = last>s.prev ? "var(--buy)" : last<s.prev ? "var(--sell)" : "var(--muted)";
+    el.setAttribute("viewBox", `0 0 ${W} ${H}`);
+    el.innerHTML = `<line x1="${p}" x2="${W-p}" y1="${Y(s.prev).toFixed(1)}" y2="${Y(s.prev).toFixed(1)}" stroke="currentColor" stroke-opacity=".35" stroke-width="1" stroke-dasharray="2 2"/><path d="${d}" fill="none" stroke="${col}" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>`;
+    el.classList.add("on"); });
+}
 document.addEventListener("visibilitychange", ()=>{ if (!document.hidden) idxFetch(false); });
 // renderDist 之後呼叫：決定這一格顯示圓環還是大盤
 function idxApply(usd){
