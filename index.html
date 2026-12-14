@@ -5430,7 +5430,7 @@ function homeToday(o){
           if (upcoming){
             const past = e.ex<t, ttl = !past ? `${sym} ${e.ex===t?"今天":md(e.ex)} ${kindLab}` : pT ? `${sym} ${md(pT)} 發放` : `${sym} ${md(e.ex)} 已${kindLab}`;
             const usN = usdA && e.pay ? `美東 ${md(e.pay)} 發放` : "", pre = !past ? (pT ? `${md(pT)} 發放`+(usN?`（${usN}）`:"") : "") : pT ? `${md(e.ex)} 已${kindLab}`+(usN?`・${usN}`:"") : "等發放";
-            const r = row("🗓️", ttl, (pre ? pre+(sub?"・":"") : "")+sub+"・日曆", null, past?"":"wn"); r.classList.add("td-wrap"); pushX(r, past ? (pT||e.ex) : e.ex, sym);
+            const r = row("🗓️", ttl, (pre ? pre+(sub?"・":"") : "")+sub+"・日曆"+(e.note?"・"+e.note:""), null, past?"":"wn"); r.classList.add("td-wrap"); pushX(r, past ? (pT||e.ex) : e.ex, sym);   // 12/14：日程備註（例：VT 年底補充配息，多半沒有）
           } else if (e.kind==="cash" && e.ex>=FLOOR && (pT ? shift(pT,3)<=t : shift(e.ex,LAG)<=t)){
             const key = "cal|"+ac.id+"|"+sym+"|"+e.ex; if (okSet.includes(key)) return;
             const btn = hEl("button", "td-go", "知道了"); btn.type = "button";
@@ -5442,7 +5442,8 @@ function homeToday(o){
     const fa = Object.values(cal).map(c=>c&&c.fetchedAt||"").sort().pop(), bad = Object.keys(cal).filter(k=>cal[k] && (cal[k].status==="stale" || cal[k].status==="fail"));
     const heldNow = holdings(allTrades.filter(x=>acctById(acctOf(x))?.owner===o)), nd = Object.keys(cal).filter(k=>cal[k] && cal[k].status==="nodata" && (heldNow[k]?.shares||0)>0);   // 只列這個人目前還持有的（12/11 稽核第 14 項）
     if (fa){ const age = (Date.now()-Date.parse(fa))/36e5, ft = new Date(Date.parse(fa)+8*36e5).toISOString().slice(5,16).replace("T"," ").replace("-","/");
-      dcFoot = age>36 ? `日曆沒更新（上次 ${ft}）` : `日曆更新 ${ft}`; if (bad.length) dcFoot += `・${bad.length} 檔沿用舊資料`; if (nd.length) dcFoot += `・查無資料：${nd.join("、")}`; }
+      dcFoot = age>36 ? `日曆沒更新（上次 ${ft}）` : `日曆更新 ${ft}`; if (bad.length) dcFoot += `・${bad.length} 檔沿用舊資料`; if (nd.length) dcFoot += `・查無資料：${nd.join("、")}`;
+      const sg = Object.keys(cal).filter(k=>cal[k] && cal[k].schedGap && (heldNow[k]?.shares||0)>0); if (sg.length) dcFoot += `・${sg.join("、")} 之後的除息日程還沒公布`; }   // 12/14 美股時差 E：ETF 年度日程用完了要看得到，不可靜默漏掉
   } }
   dTodo.concat(dRowsX).forEach(r=>r.classList.add("td-wrap"));   // 除權息行不截斷、可換行
   sec("除權息・發放了記得記帳", dTodo, true); sec("股息待確認", dcPend, true); items.push(...dOpen); dRowsX.sort((a,b)=>(a.dataset.sk||"").localeCompare(b.dataset.sk||"")); sec("即將除權息／發放", dRowsX, true);
