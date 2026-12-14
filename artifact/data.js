@@ -3,7 +3,7 @@
 // 介面和網頁版 data.js 一樣（db 集合、報價），index.html 不用分兩套。不需要存取碼。
 (function(){
   const SID = "__HQ_SID__", SERVER = "Google Sheets";
-  const COLS = ["trades","accounts","prices","strategy","settings","playbooks","orders","balances","networth","entries","messages","holdings"];
+  const COLS = ["trades","accounts","prices","strategy","settings","playbooks","orders","balances","networth","entries","messages","holdings","recon","strategylog"];   // 12/14：和網頁版一樣讀全部 db_ 分頁（原本少了銀行對帳 recon、策略改動紀錄 strategylog）
   const QUOTES = "工作表1!A2:F200";
   const LS_CACHE = "hq-cache", LS_QUEUE = "hq-queue-art";
   const POLL_MS = 300000;
@@ -142,9 +142,10 @@
     }
   };
   // 個股歷史收盤（「價格歷史」工作表 A 代號｜B JSON），交易頁點「走勢」才讀
+  let histP = null, histAt = 0;
   window.hqHist = async sym => {
-    try { const v = await valuesOf("'價格歷史'!A2:B300"); const r = v.find(x=>String(x[0]).trim()===sym); return r ? JSON.parse(r[1]||"{}") : {}; }
-    catch(e){ return {}; }
+    if (!histP || Date.now()-histAt > 5*60e3){ histAt = Date.now(); histP = valuesOf("'價格歷史'!A2:B1000"); histP.catch(()=>{ histP = null; }); }   // 年化一次要問二十幾檔：整張表 5 分鐘內只讀一次
+    const v = await histP; const r = v.find(x=>String(x[0]).trim()===sym); return r ? JSON.parse(r[1]||"{}") : {};   // 12/14：讀不到要丟錯（同網頁版 12/08），不然年化會把「缺期初股價」寫進 settings/xirr
   };
   // 12/14 除息日曆（「除息日曆」工作表 A 代號｜B JSON）：網頁版走 Apps Script ?divcal=1，這一版沒有 → 用連接器直接讀同一張表（原本 artifact 版完全沒有日曆，00981A 已調整金額看不到）
   window.hqDivCal = async () => {
