@@ -4593,10 +4593,12 @@ const whoOf=x=>x.who||"自己";
 const INCOME_WORDS=["中獎","發票中","薪水","薪資","獎金","年終","退稅","理賠","收入","入帳","進帳","分紅","分到","收紅包","收到紅包","收到錢","收到款","合夥","退款","拿回"];
 // 有這些詞一定是支出（「外勞薪水」「給女兒獎金」是付出去的錢）
 const EXPENSE_FORCE=["給","外勞","外傭","外佣","看護"];
+const STORE_RE=/[7７]\s*[-－]\s*(?:[1１]{2}|eleven)|[7７][1１]{2}|小七|統一超商|全家|萊爾富|ok\s*(?:超商|mart)|hi-?life/i;
 function pickCat(text,k,w){
   if(k==="expense"&&w==="父母") return "孝親費";
   const low=(text||"").toLowerCase(); let best=null, bl=0;
   CATS[k].forEach(c=>(KEYWORDS[c]||[]).forEach(x=>{ if(x.length>bl&&low.includes(x)){best=c;bl=x.length} }));
+  if(!best&&k==="expense"&&STORE_RE.test(low)) best="居家";   // 只寫超商名、沒有品項＝居家（同「超商」）
   if(!best&&k==="expense"&&w!=="自己"&&low.includes("給")) best="零用紅包";   // 「給老婆 5000」沒說用途＝零用紅包
   if(best==="旅遊"&&w==="朋友") best="零用紅包";   // Tony 12/11：朋友的機票住宿＝送錢給朋友；自己老婆小孩的才是旅遊
   return best;
@@ -4696,10 +4698,11 @@ function exClean(t){
   let o=String(t||"");
   o=o.replace(/(\d{4})\s*[-\/.年]\s*(\d{1,2})\s*[-\/.月]\s*(\d{1,2})\s*[日號]?/g,(m,y,mo,d)=>" "+(+mo)+"/"+(+d)+" ");
   o=o.replace(new RegExp(URL_RE.source,"gi"),fwProtect);
+  o=o.replace(/7\s*[-－]\s*(?:11|eleven)/gi,fwProtect).replace(/(^|[^\d])(711)(?=\D+\d)/g,(m,a,n)=>a+fwProtect(n));   // 7-11 是商店名
   o=o.replace(/\d{1,2}\s*[:：]\s*\d{2}|\d{1,2}\s*(?:點半|點鐘|點)(?!\d)/g,fwProtect);
   o=o.replace(/(^|[^\d.])(0\d+)/g,(m,a,n)=>a+fwProtect(n));
   o=o.replace(/[A-Za-z]+\d[A-Za-z0-9]*|\d+[A-Za-z][A-Za-z0-9]*/g,m=>/^\d+(\.\d+)?[kK]$/.test(m)?m:fwProtect(m));
-  o=o.replace(/\d+(?=\s?(?:人|位)|(?:次|天|晚(?!餐|飯|上)|夜(?!市|宵)|間|輛|公斤|斤|公克|歲|樓|個月|週|周))/g,fwProtect);
+  o=o.replace(/\d+(?=\s?(?:人|位)|(?:次|天|晚(?!餐|飯|上)|夜(?!市|宵)|間|輛|公斤|斤|公克|歲|樓|個月|週|周|個?小時|個?鐘頭|分鐘|秒|分(?!期|紅|店|享|之)))/g,fwProtect);
   if((o.match(/\d+(?:\.\d+)?/g)||[]).length>=2) o=o.replace(/([A-Za-z]{2,}\s+)(\d{1,3})(?=\s*[^\d\s])/g,(m,a,n)=>a+fwProtect(n));
   return o;
 }
