@@ -70,6 +70,8 @@ html.st-lock,html.st-lock body{overflow:hidden}
 .st-prow{display:flex;align-items:center;gap:6px;padding:3px 0;font-size:.82rem}
 .st-prow .st-in{width:auto;flex:1}
 .st-prow .st-to{text-align:left}
+.st-phint{margin:0 0 6px 52px}
+.st-phd{font-size:.74rem;color:var(--muted);padding-bottom:0}.st-phd>span:nth-child(2),.st-phd>span:nth-child(3){flex:1;text-align:right;padding-right:12px}.st-phd .st-x{visibility:hidden}
 #bStrat .st-acct > .st-k{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .st-aedit{font-weight:700;flex:0 0 auto}
 .st-apar{border-top:1px solid var(--fg);border-radius:12px}
@@ -3424,9 +3426,9 @@ function renderAllSum(){
 // P、目前階段、佔比這些狀態只顯示不改（之後由計算核心維護）。今天已出的單不變，到價推播照舊讀 orders。
 const ST_BUY = [
   ["dca","定期定額","每月幾號、每期多少錢"],
-  ["dailyDrop","單日跌幅","跌超過幾 % 買多少"],
+  ["dailyDrop","單日跌幅","跌超過幾 %，買幾股、幾張或多少錢"],
   ["ladder","回檔階梯","從 60 日高點 P 跌幾 % 分批買，A／B／C 或自訂"],
-  ["priceTiers","價位加碼","跌到指定價格買指定金額，每檔一次"],
+  ["priceTiers","價位加碼","跌到幾元買幾股，每檔一次"],
   ["none","不再買",""]];
 const ST_SELL = [
   ["tpA","五階停利","未實現報酬率到幾 % 賣 N 股，跌破回上一階"],
@@ -3441,6 +3443,10 @@ let stLogs = [], stEd = null, stBusy = false;
 const stClone = o => o==null ? o : JSON.parse(JSON.stringify(o));
 const stNum = v => (v===""||v==null||isNaN(+v)) ? null : +v;
 const stR = v => Math.round(v*1000)/1000;
+// 價位加碼的掛單價（同計算核心 engBuyPx_：×(1−0.08%)，台股向下取跳動、美股捨去到 0.01）
+const stTierPx = (p, usd, sym) => { if (!(p>0)) return null; const v = p*(1-FEE_B); if (usd) return Math.floor(v*100+1e-7)/100; const t = twTick(String(sym||""), v); return Math.round(Math.floor(v/t+1e-7)*t*100)/100; };
+// 12/14 Tony：價位加碼改填「跌到幾元＋買幾股」；舊資料只有金額的，用掛單價換算成股數（無條件捨去）
+const stTierSh = (x, usd, sym) => x.shares!=null ? x.shares : (x.amount>0 && stTierPx(x.price, usd, sym) ? Math.floor(x.amount/stTierPx(x.price, usd, sym)+1e-9) : null);
 function stBookOf(acct){
   if (usBook && (usBook.accounts||[]).includes(acct)) return {id:"tony-us", ...usBook};
   const b = books.find(b=>(b.accounts||[]).includes(acct)); return b || null;
@@ -3479,7 +3485,7 @@ function stModel(book, s, sym){
   if (s.dca) m.buy = {type:"dca", days:[...(s.dca.days||[])], amount:s.dca.amount ?? null, stopWeightPct:s.dca.stopWeightPct ?? null};
   else if (b.type==="dailyDrop") m.buy = {type:"dailyDrop", dropPct:b.dropPct ?? null, unit: b.lots!=null ? "lots" : b.amount!=null ? "amount" : "shares", qty: b.lots ?? b.amount ?? b.shares ?? null,
     stopBuyWeightPct:b.stopBuyWeightPct ?? null, requireWeightBelowPct:b.requireWeightBelowPct ?? null, stopBuyPrice:b.stopBuyPrice ?? null};
-  else if (b.type==="priceTiers") m.buy = {type:"priceTiers", tiers:(b.tiers||[]).map(x=>({price:x.price, amount:x.amount}))};
+  else if (b.type==="priceTiers") m.buy = {type:"priceTiers", tiers:(b.tiers||[]).map(x=>{ const t = {price:x.price, shares:stTierSh(x, us, sym)}; if (x.shares==null && x.amount!=null) t.was = x.amount; return t; })};
   else if (b.type==="ladder") m.buy = {type:"ladder", preset:b.ladder||"custom", drops:[...(b.dropPct||ST_LADDER[b.ladder]||[])], N:b.N ?? 1, stopBuyWeightPct:b.stopBuyWeightPct ?? null};
   else if (us && s.ladder) m.buy = {type:"ladder", preset: s.ladderCustom ? "custom" : s.ladder, drops:[...((s.ladderCustom||{}).dropPct || (book.ladders||{})[s.ladder]?.dropPct || ST_LADDER[s.ladder] || [])], N:s.N ?? 1, stopBuyWeightPct:s.stopBuyAbovePct ?? null};
   if (sl.type==="stageLadder") m.sell = {type:"stageLadder", stages:(sl.stages||[]).map(x=>({t:x.targetPct, r:x.resetBelowPct ?? null})), frac: sl.sellFraction!=null ? stR(sl.sellFraction*100) : null,
@@ -3538,8 +3544,9 @@ function stApply(book, s0, m, sym){
         (b.stopBuyWeightPct!=null ? `；市值佔比 >${stPct(b.stopBuyWeightPct)}` : "")+(b.stopBuyPrice!=null ? `${b.stopBuyWeightPct!=null?"或":"；"}股價 >${b.stopBuyPrice}` : "")+
         (b.stopBuyWeightPct!=null || b.stopBuyPrice!=null ? " 停止買入" : "");
     } else if (b.type==="priceTiers"){
-      o.tiers = b.tiers.map((x,i)=>({tier:i+1, price:x.price, amount:x.amount})); o.onePerTrigger = true;
-      o.note = "股價跌到各檔價位買入對應金額：" + b.tiers.map(x=>`${x.price} 買 ${stAmt(x.amount, usd)}`).join("、") + "；同一天跌破多檔只執行最低一檔，每檔只觸發一次";
+      // amount 只為相容舊版計算核心（它用 金額÷掛單價 取整算股數）：取略大於 股數×掛單價，換回來剛好是同一個股數
+      o.tiers = b.tiers.map((x,i)=>{ const px = stTierPx(x.price, usd, sym); return {tier:i+1, price:x.price, shares:x.shares, amount: px ? (usd ? Math.floor(x.shares*px*100+1e-6)/100+0.01 : Math.floor(x.shares*px+1e-6)+1) : null}; }); o.onePerTrigger = true;
+      o.note = "股價跌到各檔價位買入對應股數：" + b.tiers.map(x=>`${x.price} 買 ${x.shares} 股`).join("、") + "；同一天跌破多檔只執行最低一檔，每檔只觸發一次";
     } else if (b.type==="ladder"){
       o.ladder = b.preset; o.dropPct = [...b.drops]; o.N = b.N; o.lastTierMultiplier = 2;
       if (b.stopBuyWeightPct!=null) o.stopBuyWeightPct = b.stopBuyWeightPct;
@@ -3592,7 +3599,7 @@ function stLines(m, usd){
   if (b.type==="dailyDrop"){ L.push(["跌幅超過", stPct(b.dropPct)]); L.push(["每次買", b.unit==="amount" ? stAmt(b.qty, usd) : (b.qty??"")+(b.unit==="lots"?" 張":" 股")]);
     L.push(["佔比超過停買", b.stopBuyWeightPct!=null ? stPct(b.stopBuyWeightPct) : "不設"]); L.push(["佔比低於才買", b.requireWeightBelowPct!=null ? stPct(b.requireWeightBelowPct) : "不設"]); L.push(["股價高於停買", b.stopBuyPrice!=null ? String(b.stopBuyPrice) : "不設"]); }
   if (b.type==="ladder"){ L.push(["階梯", (b.preset==="custom"?"自訂 ":b.preset+" ")+b.drops.join("／")+"%"]); L.push(["每階股數 N", String(b.N)]); L.push(["佔比超過停買", b.stopBuyWeightPct!=null ? stPct(b.stopBuyWeightPct) : "不設"]); }
-  if (b.type==="priceTiers") L.push(["價位", b.tiers.map(x=>`${x.price} 買 ${stAmt(x.amount, usd)}`).join("、")]);
+  if (b.type==="priceTiers") L.push(["價位", b.tiers.map(x=>`跌到 ${x.price} 買 ${x.shares??""} 股`).join("、")]);
   if (m.div) L.push(["股息去處", stDivText(m.div)]);
   if (m.stage!=null || (s && (s.type==="tpA"||s.type==="stageLadder"))) L.push(["目前停利階段", m.stage!=null ? `第 ${m.stage} 階` : "計算核心自己算"]);
   L.push(["賣出方式", nm(ST_SELL,s.type)]);
@@ -3614,7 +3621,7 @@ function stCheck(m){
   if (b.type==="dca"){ if (!b.days.length) e.push("買入：定期定額至少選一天"); if (!pos(b.amount)) e.push("買入：每期金額要大於 0"); }
   if (b.type==="dailyDrop"){ if (!pos(b.dropPct)) e.push("買入：跌幅要大於 0"); if (!pos(b.qty)) e.push("買入：每次買的數量要大於 0"); }
   if (b.type==="ladder"){ if (!b.drops.length || !asc(b.drops)) e.push("買入：回檔階梯要由小到大"); if (!(b.N>=1)) e.push("買入：每階股數至少 1"); }
-  if (b.type==="priceTiers"){ if (!b.tiers.length) e.push("買入：至少一個價位"); if (b.tiers.some(x=>!pos(x.price)||!pos(x.amount))) e.push("買入：價位和金額都要大於 0"); if (!b.tiers.every((x,i)=>!i||x.price<b.tiers[i-1].price)) e.push("買入：價位要由高到低"); }
+  if (b.type==="priceTiers"){ if (!b.tiers.length) e.push("買入：至少一個價位"); if (b.tiers.some(x=>!pos(x.price)||!pos(x.shares)||x.shares%1)) e.push("買入：每檔的價格要大於 0、股數要是 1 以上的整數"); if (!b.tiers.every((x,i)=>!i||x.price<b.tiers[i-1].price)) e.push("買入：價位要由高到低"); }
   if (s.type==="tpA"||s.type==="stageLadder"){ const t = s.stages.map(x=>x.t); if (!t.length || t.some(x=>!pos(x)) || !asc(t)) e.push("賣出：停利階梯要由小到大"); if (s.stages.some(x=>x.r!=null && x.r>=x.t)) e.push("賣出：回上一階的 % 要小於該階門檻"); }
   if (s.type==="tpA" && !(s.n>=1)) e.push("賣出：每次賣出至少 1 股");
   if (s.type==="stageLadder" && !(s.frac>0 && s.frac<=100)) e.push("賣出：每階賣出比例要在 1%～100%");
@@ -3759,7 +3766,7 @@ function stDefault(k, old, E){
   if (k==="dca") Object.assign(t, {days:[5,15,25], amount:null, stopWeightPct:null});
   if (k==="dailyDrop") Object.assign(t, {dropPct:3, unit: E.usd ? "shares" : "shares", qty:1, stopBuyWeightPct: old.stopBuyWeightPct ?? null, requireWeightBelowPct:null, stopBuyPrice:null});
   if (k==="ladder") Object.assign(t, {preset:"A", drops:[...ST_LADDER.A], N:1, stopBuyWeightPct: old.stopBuyWeightPct ?? null});
-  if (k==="priceTiers") Object.assign(t, {tiers:[{price:null, amount:null}]});
+  if (k==="priceTiers") Object.assign(t, {tiers:[{price:null, shares:null}]});
   if (k==="tpA") Object.assign(t, {stages:stClone(ST_TPA), n:1, minWeightPct: old.minWeightPct ?? null});
   if (k==="stageLadder") Object.assign(t, {stages:[{t:10,r:null},{t:18,r:5},{t:26,r:13},{t:34,r:21}], frac:25, minWeightPct: old.minWeightPct ?? null, wholeLots:false, minLots:null, proceeds: old.proceeds ? stClone(old.proceeds) : []});
   if (k==="targetPrice") Object.assign(t, {price:null, frac:20, minWeightPct: old.minWeightPct ?? null, stopSellBelowWeightPct:null, proceeds: old.proceeds ? stClone(old.proceeds) : []});
@@ -3827,9 +3834,13 @@ function stParams(x, E, mk){
     w.append(g, stInput("每期金額"+U, ()=>x.amount, v=>x.amount=v, "必填"), stStep("佔比超過就停扣", ()=>x.stopWeightPct, v=>x.stopWeightPct=v, {unit:"%", optional:true, start:15}));
   }
   if (x.type==="dailyDrop"){
-    w.append(stStep("單日跌幅超過", ()=>x.dropPct, v=>x.dropPct=v, {unit:"%", step:0.5, min:0.5}));
+    w.append(stStep("單日跌幅超過", ()=>x.dropPct, v=>{ x.dropPct=v; ddHint(); }, {unit:"%", step:0.5, min:0.5}));
     const sg = mk("div","st-seg st-seg2"); [["shares","股"],["lots","張"],["amount","金額"]].forEach(([k,t])=>{ if (E.usd && k==="lots") return; const b=mk("button",null,"買 "+t); b.type="button"; b.setAttribute("aria-pressed", x.unit===k); b.addEventListener("click",()=>{ x.unit=k; x.qty = k==="amount" ? null : 1; stDraw(); }); sg.append(b); });
-    w.append(sg, x.unit==="amount" ? stInput("每次買"+U, ()=>x.qty, v=>x.qty=v, "必填") : stStep("每次買", ()=>x.qty, v=>x.qty=v, {unit: x.unit==="lots"?" 張":" 股", min:1}));
+    w.append(sg, x.unit==="amount" ? stInput("每次買"+U, ()=>x.qty, v=>{ x.qty=v; ddHint(); }, "必填") : stStep("每次買", ()=>x.qty, v=>{ x.qty=v; ddHint(); }, {unit: x.unit==="lots"?" 張":" 股", min:1}));
+    // 12/14：旁邊即時估算另一個單位（以最新收盤×(1−跌幅) 當觸發價估；實際以下單當天昨收算）
+    const dh = mk("div","st-note"), lc = lastClose(String(stEd?.sym||"")), ddHint = ()=>{ const c = lc?.close, px = c && x.dropPct>0 ? stTierPx(c*(1-x.dropPct/100), E.usd, stEd?.sym) : null;
+      dh.textContent = !px || !(x.qty>0) ? "" : x.unit==="amount" ? `以最新收盤 ${c} 估：觸發價約 ${px}，約買 ${fmt(Math.floor(x.qty/px),0)} 股` : `以最新收盤 ${c} 估：觸發價約 ${px}，約 ${stAmt(Math.round(px*x.qty*(x.unit==="lots"?1000:1)), E.usd)}`; dh.hidden = !dh.textContent; };
+    ddHint(); w.append(dh);
     w.append(stStep("佔比超過就停買", ()=>x.stopBuyWeightPct, v=>x.stopBuyWeightPct=v, {unit:"%", optional:true, start:8}),
       stStep("佔比低於才買", ()=>x.requireWeightBelowPct, v=>x.requireWeightBelowPct=v, {unit:"%", optional:true, start:5}),
       stInput("股價高於就停買", ()=>x.stopBuyPrice, v=>x.stopBuyPrice=v));
@@ -3845,11 +3856,18 @@ function stParams(x, E, mk){
     w.append(stStep("每階股數 N", ()=>x.N, v=>{ x.N=v; }, {min:1}), stStep("佔比超過就停買", ()=>x.stopBuyWeightPct, v=>x.stopBuyWeightPct=v, {unit:"%", optional:true, start:8}));
   }
   if (x.type==="priceTiers"){
+    const sym = stEd?.sym, usd = !!E.usd;
+    if (x.tiers.length){ const h = mk("div","st-prow st-phd"); h.append(mk("span","q","　　　"), mk("span",null, usd ? "跌到（美元）" : "跌到（元）"), mk("span",null,"買幾股"), mk("span","st-x")); w.append(h); }   // 欄名常駐：填了數字後 placeholder 會消失
     x.tiers.forEach((t,i)=>{ const r = mk("div","st-prow"); r.append(mk("span","q",`第 ${i+1} 檔`));
-      const p = document.createElement("input"), a = document.createElement("input"); [p,a].forEach(e=>{ e.type="number"; e.inputMode="decimal"; e.step="any"; e.className="st-in"; });
-      p.placeholder="價格"; a.placeholder="金額"; p.value=t.price??""; a.value=t.amount??""; p.addEventListener("input",()=>t.price=stNum(p.value)); a.addEventListener("input",()=>t.amount=stNum(a.value));
-      const x2 = mk("button","st-x","×"); x2.type="button"; x2.addEventListener("click",()=>{ x.tiers.splice(i,1); stDraw(); }); r.append(p, a, x2); w.append(r); });
-    const a = mk("button","st-add","＋ 加一檔"); a.type="button"; a.addEventListener("click",()=>{ x.tiers.push({price:null, amount:null}); stDraw(); }); w.append(a, mk("div","st-note","價格由高到低；同一天跌破多檔只買最低一檔，每檔只觸發一次。"));
+      const p = document.createElement("input"), a = document.createElement("input"); [p,a].forEach(e=>{ e.type="number"; e.step="any"; e.className="st-in"; }); p.inputMode="decimal"; a.inputMode="numeric"; a.step="1";
+      p.placeholder = usd ? "跌到（美元）" : "跌到（元）"; a.placeholder = "買幾股"; p.value=t.price??""; a.value=t.shares??"";
+      p.setAttribute("aria-label", `第 ${i+1} 檔 跌到多少`+(usd?"美元":"元")); a.setAttribute("aria-label", `第 ${i+1} 檔 買幾股`);
+      const hint = mk("div","st-note st-phint");
+      const upd = ()=>{ const px = stTierPx(t.price, usd, sym), sh = t.shares;
+        hint.textContent = px && sh>0 ? `掛 ${px} 買 ${fmt(sh,0)} 股，約 ${stAmt(Math.round(px*sh*(usd?100:1))/(usd?100:1), usd)}` + (t.was!=null ? `（原本寫 ${stAmt(t.was, usd)}，已換算成股數）` : "") : (t.was!=null ? `原本寫 ${stAmt(t.was, usd)}，請填股數` : ""); hint.hidden = !hint.textContent; };
+      p.addEventListener("input",()=>{ t.price=stNum(p.value); upd(); }); a.addEventListener("input",()=>{ t.shares=stNum(a.value); delete t.was; upd(); });
+      const x2 = mk("button","st-x","×"); x2.type="button"; x2.setAttribute("aria-label", `刪除第 ${i+1} 檔`); x2.addEventListener("click",()=>{ x.tiers.splice(i,1); stDraw(); }); r.append(p, a, x2); w.append(r, hint); upd(); });
+    const a = mk("button","st-add","＋ 加一檔"); a.type="button"; a.addEventListener("click",()=>{ x.tiers.push({price:null, shares:null}); stDraw(); }); w.append(a, mk("div","st-note","左邊填跌到幾"+(usd?"美元":"元")+"、右邊填買幾股；價格由高到低，同一天跌破多檔只買最低一檔，每檔只觸發一次。掛單價已內扣手續費。"));
   }
   if (x.type==="tpA"){ w.append(stStages(x, mk, true), stStep("每次賣出", ()=>x.n, v=>x.n=v, {unit:" 股", min:1}), stStep("佔比低於就停賣", ()=>x.minWeightPct, v=>x.minWeightPct=v, {unit:"%", optional:true, start:3})); }
   if (x.type==="stageLadder"){
