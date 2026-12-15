@@ -46,6 +46,17 @@ function series(u, from){
   const dates = [...new Set(bs.map(b=>b.date))].filter(d=>d>=from).sort();
   return dates.map(d=>{ let s = 0; u.ids.forEach(id=>{ let x=null; bs.forEach(b=>{ if (b.account===id && b.date<=d && (!x||b.date>x.date)) x=b; }); if (x) s+=x.amount; }); return {date:d, amt:Math.round(s*100)/100}; });
 }
+// 賣出款留在券商、要手動轉回的證券戶（db_settings reconRules.holdSell:[證券戶 id]，holdFrom:"YYYY-MM-DD" 起算）：
+// 賣出不預期銀行入帳；之後交割銀行多出的錢，若不超過「券商還留著的賣出款」，先猜「券商賣出款轉回」並馬上問
+const RET = "券商賣出款轉回";
+const holdSell = () => Array.isArray(RULES.holdSell) ? RULES.holdSell : [];
+function heldOf(u){
+  const hs = holdSell().filter(a=>u.ids.includes(SETTLE[a])); if (!hs.length) return 0;
+  const from = RULES.holdFrom || "9999-12-31";
+  const sold = allTrades.filter(t=>t.type==="sell" && t.date >= from && hs.includes(acctOf(t))).reduce((s,t)=>s+(+t.amount||0),0);
+  const back = rcAns.filter(a=>a.unit===u.id && a.label===RET).reduce((s,a)=>s+(+a.amt||0),0);
+  return Math.round((sold - back)*100)/100;
+}
 const SYMNAME = t => t.symbol + (t.type==="div" ? " 股息" : t.type==="sell" ? " 賣出" : " 買進");
 function flows(from){
   const out = [];
@@ -53,6 +64,7 @@ function flows(from){
     const sa = SETTLE[acctOf(t)]; if (!sa || !t.date || t.date < addD(from,-7)) return;
     let amt; if (t.type==="buy") amt = -t.amount; else if (t.type==="sell"||t.type==="div") amt = +t.amount; else return;
     if (!amt || !isFinite(amt)) return;
+    if (t.type==="sell" && holdSell().includes(acctOf(t))) return;   // 賣出款留在券商，不會進銀行
     // 台股一般買賣 T+2 扣／入帳，定期定額扣款日前後；美股 T+1；股息發放日前後
     const lo = addD(t.date, t.type==="div" ? -2 : -1), hi = addBiz(t.date, 3);
     out.push({id:"t:"+t.id, acct:sa, amt, lo, hi, date:t.date, label:SYMNAME(t)+(t.type!=="div"&&t.shares?` ${fmt(t.shares,0)} 股`:""), t});
@@ -136,7 +148,7 @@ function compute(){
       }
     }
     if (carry){ const last = S[S.length-1].date;
-      if (bizBetween(seen, td) >= ASK_BIZ || isAtm(u, carry)) r.asks.push({from:carryFrom, to:last, seen, amt:carry});
+      if (bizBetween(seen, td) >= ASK_BIZ || isAtm(u, carry) || (carry > 0 && heldOf(u) >= carry - 1) || answerFor(u, seen, carry)) r.asks.push({from:carryFrom, to:last, seen, amt:carry});
       else r.waits.push({from:carryFrom, to:last, seen, amt:carry}); }
     // 帳上有、銀行沒動：交易的入帳／扣款期限已過，卻沒被任何一段對到
     const last = S[S.length-1].date;
@@ -194,6 +206,7 @@ const rid = () => "r" + Date.now().toString(36) + Math.random().toString(36).sli
 // 猜原因（Tony 12/11：每個「?」先寫我猜是什麼，一鍵確認或更正）
 function guess(u, q){
   const day = +q.seen.slice(8), a = q.amt;
+  if (a>0 && !q.hint && heldOf(u) >= a - 1) return RET;
   if (q.hint) return a>0 ? (u.owner!=="tony" ? "本金投入" : "轉帳進來") : (u.owner==="tony" ? "轉給小C／小金庫" : "轉帳出去");
   if (a>0){
     if (u.owner!=="tony" && a>=5000 && dayNear(day, 1)) return "本金投入";
@@ -218,10 +231,10 @@ const POS = ["股息","利息","折讓","轉帳進來","其他收入"], NEG = ["
 // 這種減少不等 2 個營業日，看到就問。和別的帳戶（含還在等的）一進一出同金額時，照舊判成轉帳
 const ATM_ACCTS = ["ctbc-cash","cathay-cash"];
 function isAtm(u, a){ const x = -a; return u.owner==="tony" && x >= 10000 && u.ids.some(id=>ATM_ACCTS.includes(id)) && Math.abs(x - Math.round(x/10000)*10000) <= 15; }
-const NO_RULE = new Set(["股息","餘額記錯","晚點再說","ATM 提款"]);   // 這些只回答這次，不變成規則
+const NO_RULE = new Set(["股息","餘額記錯","晚點再說","ATM 提款",RET]);   // 這些只回答這次，不變成規則
 function choices(u, q){
   const c = q.amt>0 ? (u.owner!=="tony" ? ["本金投入"] : []).concat(POS) : (u.owner==="tony" ? ["轉給小C／小金庫"] : []).concat(u.owner==="tony" && u.ids.some(id=>ATM_ACCTS.includes(id)) ? ["ATM 提款"] : [], NEG);
-  return c.concat(["餘額記錯"]);
+  return (q.amt>0 && holdSell().some(a=>u.ids.includes(SETTLE[a])) ? [RET] : []).concat(c, ["餘額記錯"]);
 }
 const rng = (a, b) => { const x = Math.abs(a), y = Math.abs(b); return fmt(Math.min(x,y),0) + "～" + fmt(Math.max(x,y),0); };
 function rangeOf(a){ const x = Math.abs(a), lo = Math.floor(x*0.85/10)*10, hi = Math.ceil(x*1.15/10)*10; return a<0 ? [-hi, -lo] : [lo, hi]; }
@@ -294,6 +307,7 @@ function openDetail(uid){
         + `<div class="rcbtns">${f.t ? `<button data-t="${esc(f.t.id)}">打開這筆交易</button>` : ""}<button data-ovf="${esc(f.id)}">不是這個帳戶，別再配</button></div></div>`);
     });
   }
+  { const hd = heldOf(u); if (hd > 0) h.push(`<div class="rcd" style="padding:6px 0">券商那邊還留著的賣出款 ${fmt(hd,0)} 元，轉回這個戶頭時會問你。</div>`); }
   if (x.waits.length){
     h.push(`<div class="rclbl">等入帳（${ASK_BIZ} 個營業日內，先不問）</div>`);
     x.waits.forEach(q=>h.push(`<div class="rcit"><span class="rcdot rc-wait">⏳</span><div>${md(q.seen)} ${q.amt>0?"多了":"少了"}<div class="rcd">可能是交割或入帳時間差，過兩天自己會對上</div></div><span class="num">${sgn(q.amt,dp)}</span></div>`));
