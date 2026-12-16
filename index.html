@@ -5491,7 +5491,7 @@ function homeToday(o){
         const shA = ms.reduce((q,y)=>q+(y.shares||0), 0), amA = ms.reduce((q,y)=>q+(y.amount||0), 0);
         if (shA>0){ sub.replaceChildren(hEl("i", "td-pre", isDca ? "定期定額" : (x.type||x.condition||"")), hEl("b", "td-qp", `${fmt(shA, shA%1?5:0)}股 @ ${fmtPx(x.symbol, amA/shA)}`)); if (x.price!=null) sub.append(" ", hEl("small", "td-nm", "單 "+fmtPx(x.symbol, x.price))); } }
       if (doneS) btn = hEl("span", "td-ok", "✓ 已成交");
-      else if (!isDca && a && closed){ const w = hEl("div", "td-btns"); w.append(hEl("span", "td-ok", (ordPl(od.id, od.date||t, side, x).it ? "已下單・未成交" : "未成交")), tdGate(goBtn("記帳", a, x.symbol), offLog, ms.why)); btn = w; }
+      else if (!isDca && a && closed){ btn = hEl("span", "td-ok", (ordPl(od.id, od.date||t, side, x).it ? "已下單・未成交" : "未成交")); }   // 12/16 Tony：收盤暗號已寫、判未成交＝確定沒買，記帳鈕拿掉（取代 12/9 保留記帳鈕）；真有成交到股票頁交易頁補記，這列就變 ✓已成交
       if (!isDca && a && !doneS && !closed){ const w = hEl("div", "td-btns"); if (btn) w.append(btn); w.append(tdGate(goBtn("記帳", a, x.symbol), offLog, ms.why)); btn = w; }   // 策略單：下單旁邊當天就有記帳按鈕，不用等 16:00（Tony 12/07）
       let oldP = null;
       { const why = (usd && od.date && od.date < t && ms.st==="post") ? "昨晚已收盤" : (!doneS && ms.why && (ms.st==="pre" || ms.st==="early" || ms.st==="off")) ? ms.why : "";   // 開盤時間／休市／昨晚的單放標題列（名稱排最後、太長先被截），第二行的類型和股數價格不被擠掉
