@@ -46,7 +46,7 @@ function series(u, from){
   const dates = [...new Set(bs.map(b=>b.date))].filter(d=>d>=from).sort();
   return dates.map(d=>{ let s = 0; u.ids.forEach(id=>{ let x=null; bs.forEach(b=>{ if (b.account===id && b.date<=d && (!x||b.date>x.date)) x=b; }); if (x) s+=x.amount; }); return {date:d, amt:Math.round(s*100)/100}; });
 }
-const SYMNAME = t => (typeof symTx==="function" ? symTx(t.symbol) : t.symbol) + (t.type==="div" ? " 股息" : t.type==="sell" ? " 賣出" : " 買進");
+const SYMNAME = t => t.symbol + (t.type==="div" ? " 股息" : t.type==="sell" ? " 賣出" : " 買進");
 function flows(from){
   const out = [];
   allTrades.forEach(t=>{
