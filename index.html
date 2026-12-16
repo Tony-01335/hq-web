@@ -1975,6 +1975,7 @@ var newSym = false;
 const STOCK_NAMES = {};
 function setStockNames(rows){ let ch = false; (rows||[]).forEach(r=>{ const s = String(r?.[0]??"").trim(), n = String(r?.[6]??"").trim(); if (s && n && STOCK_NAMES[s]!==n){ STOCK_NAMES[s] = n; ch = true; } }); return ch; }
 try { setStockNames(window.hqQuoteRows?.()); } catch(e){}
+(async()=>{ try { const d = await window.claude?.use?.("db"); d?.collection("accounts").onSnapshot(()=>{ try { if (setStockNames(window.hqQuoteRows?.())){ try { if (typeof renderBoard==="function") renderBoard(); } catch(e){} try { if (typeof homeSoon==="function") homeSoon(); } catch(e){} } } catch(e){} }, ()=>{}); } catch(e){} })();   // 12/16 每次資料更新就從報價列讀名稱；不再只靠 fetchLive（小金庫 APP 沒有美股策略，fetchLive 不會跑，名稱一直是空的）
 const isTwStock = s => /^[1-9]\d{3}$/.test(String(s??""));
 function symName(s){ return STOCK_NAMES[s]||""; }
 const twName = s => isTwStock(s) ? symName(s) : "";
