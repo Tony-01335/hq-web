@@ -966,7 +966,7 @@ body.rcopen{overflow:hidden}
 :root[data-theme="dark"] .bkfx.fxlo{color:#34d27a}
 @media (prefers-reduced-motion:reduce){.bkfx.fxlo,.bkfx.fxhi{animation:none}}
 .bklab{white-space:nowrap;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;overflow:hidden;text-overflow:ellipsis}   /* 12/17：左邊字再長也不會壓到右邊的對帳圓點、差異、金額 */
-.bklab .bkfx{display:block;margin:1px 0 0;padding:0 0 2px;line-height:1.2}   /* 12/17 Tony：匯率被差異金額蓋到 → 匯率固定放在「美金 USD」下一行 */
+.bkown .bkfx{margin-left:8px;font-size:.72rem;font-weight:600;vertical-align:middle}   /* 12/17 Tony：匯率放在人名後面 */
 .bknote:empty{display:none}
 /* ---- 總覽頁 ---- */
 .wrap:has(#pg-home:not([hidden])){gap:8px;padding-top:6px}
@@ -2509,6 +2509,8 @@ function renderAcctPage(){
     const hl = document.createElement("span"); hl.textContent = (OWNER[o] || o).replace("（代管）","");
     let tot = 0, usd = 0, missing = 0;
     rows.filter(a=>a.active!==false).forEach(a=>{ const b=lastBal(a.id); if (!b){ missing++; return; } if (a.currency==="USD"){ usd+=b.amount; if (rate) tot+=b.amount*rate; } else tot+=b.amount; });
+    // 12/17 Tony：匯率放在人名後面（有美金帳戶的人才顯示），美金那列不再放，避免和差異金額擠在一起
+    if (rate && rows.some(a=>a.currency==="USD")){ const fx=document.createElement("span"); fx.className="bkfx num"+(rate<31.5?" fxlo":rate>33.5?" fxhi":""); fx.textContent=`匯率 ${fmt(rate,2)}`; /* Tony 12/04：<31.5 綠閃、>33.5 紅閃 */ hl.appendChild(fx); }
     const hr = document.createElement("span"); hr.className="num bktot"; hr.textContent = "$ " + fmt(tot,0);
     h.append(hl, hr); sec.appendChild(h);
     if (usd>0 || missing){ const n=document.createElement("div"); n.className="bknote";
@@ -2530,7 +2532,7 @@ function renderAcctPage(){
         l.textContent = solo ? bank : BANK_LABEL(a);
         if (solo) openBankApp(bank, l, o);
         { const c=document.createElement("span"); c.className="chip"; c.textContent = a.currency==="USD" ? "USD" : "NTD"; l.appendChild(c);
-          if (a.currency==="USD" && rate){ const fx=document.createElement("span"); fx.className="bkfx num"+(rate<31.5?" fxlo":rate>33.5?" fxhi":""); fx.textContent=`（匯率 ${fmt(rate,2)}）`; /* Tony 12/04：<31.5 綠閃、>33.5 紅閃 */ l.appendChild(fx); } }
+        }
         if (a.active===false){ const c=document.createElement("span"); c.className="chip"; c.textContent="停用"; l.appendChild(c); }
         const b = lastBal(a.id), dp = a.currency==="USD"?2:0;
         const wrap = document.createElement("label"); wrap.className="bkamt";
