@@ -16,7 +16,7 @@
 
   let KEY = ls.get(LS_KEY) || "", API = ls.get(LS_API) || "", fails = 0;   // fails：連續讀不到的次數（舊網址封存後 CORS 擋掉看不出 404，所以讀不到時標籤可以點來貼設定碼）
   let data = {};            // col -> {id: obj}
-  let quotes = [], pulledAt = 0, pulling = null;
+  let quotes = [], pulledAt = 0, pulling = null, pullAgain = false;
   // 12/08 增量讀取：平常只要「上次之後有改過」的列（C 欄更新時間）＋每張表的 id 清單（抓刪除）；開 APP 第一次、每 30 分鐘、或伺服器還是舊版時讀全部
   let lastAt = "", lastFull = 0;
   const FULL_MS = 30 * 60000;
@@ -61,7 +61,7 @@
   // ---- 讀 ----
   async function pull(){
     if (!KEY) return;
-    if (pulling) return pulling;
+    if (pulling){ pullAgain = true; return pulling; }   // 12/17：讀到一半又要讀（例如剛記完餘額回到 APP），這次讀完再補讀一次，不會拿到舊資料就停
     pulling = (async () => {
       try {
         const full = !lastAt || Date.now() - lastFull > FULL_MS;
@@ -95,7 +95,7 @@
         if (j.sec && j.sec.badToday >= 5){ const sk = new Date(Date.now() + 8*3600e3).toISOString().slice(0,10) + "|" + j.sec.badToday;
           if (ls.get("hq-bad-seen") !== sk) badge("今天有 " + j.sec.badToday + " 次存取碼錯誤的嘗試・點一下關閉", "bad:" + sk); }
       } catch(e){ fails++; badge("連不上資料・點這裡可貼設定碼", true); }
-      finally { pulling = null; }
+      finally { pulling = null; if (pullAgain){ pullAgain = false; setTimeout(pull, 0); } }
     })();
     return pulling;
   }
@@ -285,7 +285,17 @@
     renderBadge(); setInterval(renderBadge, 15000);
     if (!KEY || !API) askKey(); else { pull().then(flush); }
     setInterval(() => { if (!document.hidden) pull(); }, POLL_MS);
-    document.addEventListener("visibilitychange", () => { if (!document.hidden && Date.now() - pulledAt > 20000) pull(); });
+    // 12/17 Tony：記餘額捷徑存好了，回到 APP 卻要等很久才看到。原本回前景要「距上次讀 20 秒以上」才讀，在銀行 APP 拍完馬上切回來常常不到 20 秒，只能等每 2 分鐘的定時讀。
+    // 規則：每次回到 APP 立刻讀一次，15 秒後再讀一次（接住回來時伺服器還在寫的那筆）；2 秒內重複的事件只算一次。都是增量讀取，只拿有改過的列。
+    let frontAt = 0, frontT = null;
+    const onFront = () => {
+      if (document.hidden || Date.now() - frontAt < 2000) return;
+      frontAt = Date.now(); pull();
+      clearTimeout(frontT); frontT = setTimeout(() => { if (!document.hidden) pull(); }, 15000);
+    };
+    document.addEventListener("visibilitychange", onFront);
+    window.addEventListener("pageshow", e => { if (e.persisted) onFront(); });
+    window.addEventListener("focus", onFront);
   }
   if (document.body) start(); else document.addEventListener("DOMContentLoaded", start);
 })();

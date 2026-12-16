@@ -965,7 +965,8 @@ body.rcopen{overflow:hidden}
 @media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .bkfx.fxlo{color:#34d27a}}
 :root[data-theme="dark"] .bkfx.fxlo{color:#34d27a}
 @media (prefers-reduced-motion:reduce){.bkfx.fxlo,.bkfx.fxhi{animation:none}}
-.bklab{white-space:nowrap;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.bklab{white-space:nowrap;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;overflow:hidden;text-overflow:ellipsis}   /* 12/17：左邊字再長也不會壓到右邊的對帳圓點、差異、金額 */
+.bklab .bkfx{display:block;margin:1px 0 0;padding:0 0 2px;line-height:1.2}   /* 12/17 Tony：匯率被差異金額蓋到 → 匯率固定放在「美金 USD」下一行 */
 .bknote:empty{display:none}
 /* ---- 總覽頁 ---- */
 .wrap:has(#pg-home:not([hidden])){gap:8px;padding-top:6px}
