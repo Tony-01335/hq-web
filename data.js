@@ -154,6 +154,7 @@
     }
   };
 
+  window.hqQuoteRows = () => quotes;   // 12/16：報價列（含 G 欄名稱）給頁面一開就讀名稱（台股個股命名規則）
   // 報價：頁面原本呼叫 Google 試算表連接器，這裡改成讀同一張試算表（doGet 一起帶回）
   const mcp = {
     async callTool(server, tool, args, opts){

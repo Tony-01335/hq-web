@@ -4,7 +4,7 @@
 (function(){
   const SID = "__HQ_SID__", SERVER = "Google Sheets";
   const COLS = ["trades","accounts","prices","strategy","settings","playbooks","orders","balances","networth","entries","messages","holdings","recon","strategylog"];   // 12/14：和網頁版一樣讀全部 db_ 分頁（原本少了銀行對帳 recon、策略改動紀錄 strategylog）
-  const QUOTES = "工作表1!A2:F200";
+  const QUOTES = "工作表1!A2:G200";   // 12/16 G 欄＝名稱
   const LS_CACHE = "hq-cache", LS_QUEUE = "hq-queue-art";
   const POLL_MS = 300000;
   const ls = {
@@ -36,6 +36,7 @@
   const emitAll = fromCache => { const s = new Set([...Object.keys(data), ...Object.keys(colL), ...Object.keys(docL).map(k=>k.split("/")[0])]); s.forEach(c => emit(c, fromCache)); };
 
   try { const c = JSON.parse(ls.get(LS_CACHE) || "null"); if (c && c.collections){ data = c.collections; quotes = c.quotes || []; } } catch(e){}
+  window.hqQuoteRows = () => quotes;   // 12/16：報價列（含 G 欄名稱）給頁面一開就讀名稱（台股個股命名規則）
   queue.forEach(applyOp);
 
   // ---- 連接器呼叫 ----

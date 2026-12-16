@@ -100,7 +100,7 @@ html.st-lock,html.st-lock body{overflow:hidden}
 .st-reason .st-rin{width:60%;text-align:left}
 #stToast{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom,0px));transform:translate(-50%,20px);background:var(--fg);color:var(--panel);padding:9px 16px;border-radius:999px;font-size:.85rem;font-weight:600;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;z-index:70;max-width:88vw;text-align:center}
 #stToast.on{opacity:1;transform:translate(-50%,0)}
-</style><meta name="apple-mobile-web-app-capable" content="yes">
+/* 12/16 台股個股代號後的中文名（symFill）：跟代號同一行、小一號 */#pg-board .hrow .sym small.snm,.hrow .sym small.snm,.sym small.snm,.st-sym small.snm,#dvList .dvr span small.snm{display:inline;font-family:inherit;font-size:.8em;font-weight:600;color:inherit;opacity:.8;letter-spacing:0;margin:0}</style><meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="theme-color" content="#000000">
@@ -1969,14 +1969,23 @@ document.querySelectorAll(".seg button").forEach(b=>b.addEventListener("click",(
 TRIO.forEach(f=>$(f).addEventListener("input",()=>touched(f)));
 ["f-rfrom","f-rto","f-sym"].forEach(i=>$(i).addEventListener("input",ratioHint));
 var newSym = false;
-function symName(s){ try { return STOCK_NAMES[s]||""; } catch(e){ return ""; } }
+// 12/16 Tony 命名規則（全系統一致）：台股「個股」代號後加中文名（2454 聯發科）；台股 ETF 與美股只寫代號。
+//   台股個股＝代號是 4 位數字、而且不是 0 開頭（ETF 都是 00 開頭：0050、00878、00685L）。美股是英文字母。
+//   名稱唯一來源＝試算表「工作表1」（報價表）G 欄，跟報價一起讀進來；報價表新增代號時要順手填 G 欄，沒填就只顯示代號。
+const STOCK_NAMES = {};
+function setStockNames(rows){ let ch = false; (rows||[]).forEach(r=>{ const s = String(r?.[0]??"").trim(), n = String(r?.[6]??"").trim(); if (s && n && STOCK_NAMES[s]!==n){ STOCK_NAMES[s] = n; ch = true; } }); return ch; }
+try { setStockNames(window.hqQuoteRows?.()); } catch(e){}
+const isTwStock = s => /^[1-9]\d{3}$/.test(String(s??""));
+function symName(s){ return STOCK_NAMES[s]||""; }
+const twName = s => isTwStock(s) ? symName(s) : "";
+const symTx = s => { const n = twName(s); return n ? `${s} ${n}` : String(s??""); };
 function symList(){ const H=holdings(); const held=Object.keys(H).filter(s=>H[s].shares>1e-9).sort((a,b)=>H[b].cost-H[a].cost);
   const rest=[...new Set(trades.map(t=>t.symbol))].filter(s=>!held.includes(s)).sort(); return [...held, ...rest]; }
 function syncSym(){
   const sel=$("f-symSel"), inp=$("f-sym"), list=symList();
   let v=inp.value.trim().toUpperCase();
   if (!newSym && !list.includes(v)){ if (v) newSym=true; else { v=list[0]||""; inp.value=v; } }
-  sel.innerHTML = `<option value="__new">＋ 新建倉</option>` + list.map(s=>`<option value="${esc(s)}">${esc(s)}${symName(s)?"　"+esc(symName(s)):""}</option>`).join("");
+  sel.innerHTML = `<option value="__new">＋ 新建倉</option>` + list.map(s=>`<option value="${esc(s)}">${esc(s)}${twName(s)?"　"+esc(twName(s)):""}</option>`).join("");
   sel.value = newSym ? "__new" : v;
   inp.hidden = !newSym;
 }
@@ -2015,7 +2024,7 @@ function refreshTicket(){
   const s = $("f-sym").value.trim().toUpperCase();
   $("symCode").textContent = newSym ? "＋ 新建倉" : (s || "—");
   $("symCode").parentNode.classList.toggle("new", !!newSym);
-  $("symNm").textContent = symName(s);
+  $("symNm").textContent = twName(s);
   const d = $("f-date").value, td = today();
   const usTx = d && isUS() && (type==="buy" || type==="sell");   // 12/14：美股買賣標美東成交日（記帳日−1）
   $("dateTxt").innerHTML = d ? `${esc(d.slice(5).replace("-","/"))}${usTx ? `<small>美東 ${esc(ymdAdd(d,-1).slice(5).replace("-","/"))} 成交</small>` : d===td ? "<small>今天</small>" : d.slice(0,4)!==td.slice(0,4) ? `<small>${esc(d.slice(0,4))}</small>` : ""}` : "選日期";
@@ -2098,7 +2107,7 @@ $("form").addEventListener("submit", async e=>{
   if (type==="buy"||type==="sell"||type==="div"){
     Object.assign(rec,{shares:num("f-shares"), price:num("f-price"), amount:num("f-amt")});
     if (!(rec.shares>0)||!(rec.price>0)||!(rec.amount>0)){ say("股數、價格、金額任填兩個，數字要大於 0。", true); return; }
-    if (type==="sell" && rec.shares > have+1e-6){ say(`${rec.symbol} 目前紀錄只有 ${fmtSh(have)} 股，賣不了 ${fmtSh(rec.shares)} 股。`, true); return; }
+    if (type==="sell" && rec.shares > have+1e-6){ say(`${symTx(rec.symbol)} 目前紀錄只有 ${fmtSh(have)} 股，賣不了 ${fmtSh(rec.shares)} 股。`, true); return; }
   } else if (type==="sdiv"){
     const p = num("f-price");
     Object.assign(rec,{shares:num("f-shares"), price:p>0?p:0, amount:0});
@@ -2108,19 +2117,19 @@ $("form").addEventListener("submit", async e=>{
     if (!(rec.ratioFrom>0)||!(rec.ratioTo>0)){ say("比例兩邊都要填，數字要大於 0。", true); return; }
     if (type==="split" && rec.ratioTo<=rec.ratioFrom){ say("分割後股數要比原本多（例：1 → 10）。合併請選「合併」。", true); return; }
     if (type==="merge" && rec.ratioTo>=rec.ratioFrom){ say("合併後股數要比原本少（例：10 → 1）。分割請選「分割」。", true); return; }
-    if (!(have>0)){ say(`${rec.symbol} 目前沒有持股，無法${TYPE_NAME[type]}。`, true); return; }
+    if (!(have>0)){ say(`${symTx(rec.symbol)} 目前沒有持股，無法${TYPE_NAME[type]}。`, true); return; }
   }
   // 自查 #25（12/11）：日期在今天之後、或 2 分鐘內剛存過同帳戶同代號同類型同股數的一筆 → 先提醒，再按一次儲存才存
   { const warn = [];
     if (rec.date > today() && !(isUS() && (rec.type==="buy"||rec.type==="sell") && rec.date<=usTradeDay())) warn.push(`日期 ${rec.date} 在今天之後`);   // 美股買賣記成「美東成交日＋1」可能是台北明天，不算未來
-    if (!editingId){ const nowT = Date.now(); if (trades.some(t=>acctOf(t)===rec.account && t.symbol===rec.symbol && t.type===rec.type && Math.abs((t.shares||0)-(rec.shares||0))<1e-9 && nowT-Date.parse(t.updatedAt||0)<120000)) warn.push(`2 分鐘內剛存過一樣的 ${rec.symbol} ${TYPE_NAME[rec.type]} ${fmtSh(rec.shares||0)} 股`); }
+    if (!editingId){ const nowT = Date.now(); if (trades.some(t=>acctOf(t)===rec.account && t.symbol===rec.symbol && t.type===rec.type && Math.abs((t.shares||0)-(rec.shares||0))<1e-9 && nowT-Date.parse(t.updatedAt||0)<120000)) warn.push(`2 分鐘內剛存過一樣的 ${symTx(rec.symbol)} ${TYPE_NAME[rec.type]} ${fmtSh(rec.shares||0)} 股`); }
     const wk = JSON.stringify([rec.account, rec.date, rec.symbol, rec.type, rec.shares, rec.amount, editingId||""]);
     if (warn.length && window.__trOk!==wk){ window.__trOk = wk; say(warn.join("；")+"。確定要存請再按一次儲存。", true); return; }
     window.__trOk = null; }
   $("submitBtn").disabled = true;
   try{
     if (editingId){ const old = trades.find(t=>t.id===editingId); rec.src = old?.src || rec.src; if (old?.xirrDate && !rec.xirrDate) rec.xirrDate = old.xirrDate; await db.collection("trades").doc(editingId).set(rec); say(`已更新 ${rec.symbol} ${TYPE_NAME[rec.type]}。`); }
-    else { await db.collection("trades").add(rec); say(`已存 ${rec.date} ${rec.symbol} ${TYPE_NAME[rec.type]}。`); }
+    else { await db.collection("trades").add(rec); say(`已存 ${rec.date} ${symTx(rec.symbol)} ${TYPE_NAME[rec.type]}。`); }
     syncHoldings(rec.account);
     const keepSym = rec.symbol; resetForm(); newSym=false; $("f-sym").value = keepSym; filterSym=keepSym; syncSym(); ratioHint();
   }catch(err){
@@ -2410,7 +2419,7 @@ async function act(a,t){
     }
     if (a==="del"){ pendingDelete=t.id; render(); return; }
     if (a==="del-no"){ pendingDelete=null; render(); return; }
-    if (a==="del-yes"){ pendingDelete=null; await ref.delete(); syncHoldings(acctOf(t)); say(`已刪除 ${t.date} ${t.symbol} ${TYPE_NAME[t.type]||""}。`); if(editingId===t.id) resetForm(); return; }
+    if (a==="del-yes"){ pendingDelete=null; await ref.delete(); syncHoldings(acctOf(t)); say(`已刪除 ${t.date} ${symTx(t.symbol)} ${TYPE_NAME[t.type]||""}。`); if(editingId===t.id) resetForm(); return; }
     if (a==="ok"){ await ref.update({check:false, note:(t.note||"").replace(/^待確認：?/,"已確認：")}); return; }
   }catch(err){ say("操作失敗（"+(err?.code||"未知錯誤")+"）。", true); }
 }
@@ -3061,7 +3070,7 @@ function renderBoard(){
   rows.forEach(r=>{
     const card = boardCard(r, totMV, usd), wt = r.mv!=null && wDen>0 ? r.mv/wDen : null;
     const row=document.createElement("button"); row.type="button"; row.className="hrow"; row.setAttribute("aria-expanded", openRows.has(r.s));
-    const c1=document.createElement("span"); const sb=document.createElement("b"); sb.className="sym"+(showNames?" nm":""); sb.textContent=symLabel(r.s);
+    const c1=document.createElement("span"); const sb=document.createElement("b"); sb.className="sym"+(showNames?" nm":""); symFill(sb, r.s);
     const sw=document.createElement("small"); sw.textContent = r.h ? fmtSh(r.h.shares)+" 股  "+(wt!=null?(wt*100).toFixed(1)+"%":"缺價") : "未建倉"; c1.append(sb,sw);
     if (wMulti && r.h && wSym[r.s]?.n>1 && wDen>0){ const sw2=document.createElement("small"); sw2.className="wsum"; sw2.textContent=`${wSym[r.s].n} 帳戶合計 ${(wSym[r.s].mv/wDen*100).toFixed(1)}%`; c1.append(sw2); }   // 小字＝股數＋權重，跟標題「股數 / 權重」同順序（Tony 12/07）
     // 黃字只代表「要動作」：距買點／賣點在門檻內（已排除停買、停賣、防倒掛）或該做再平衡。停買／停賣閥門只在卡片上標示，不亮黃字。
@@ -3098,12 +3107,11 @@ function renderBoard(){
 }
 const openRows = new Set();
 const hotSyms = new Map();   // 代號 → dca／hot／hit（燈號，見 renderBoard）
-const STOCK_NAMES = {VT:"Vanguard Total World",GOOGL:"Alphabet",TSLA:"Tesla",NVDA:"NVIDIA",AAPL:"Apple",KO:"Coca-Cola",SPCX:"SpaceX",ANT:"Anthropic",AMZN:"Amazon",META:"Meta",MSFT:"Microsoft",TSM:"TSMC ADR",IONQ:"IonQ",OKLO:"Oklo",ONDS:"Ondas",VST:"Vistra",
-  "0050":"元大台灣50","0056":"元大高股息","006208":"富邦台50","00646":"元大S&P500","00685L":"群益臺灣加權正2","00713":"元大台灣高息低波","00735":"國泰臺韓科技","00757":"統一FANG+","00830":"國泰費城半導體","00878":"國泰永續高股息","00919":"群益台灣精選高息","00924":"復華S&P500成長","00981A":"主動統一台股增長",
-  "1519":"華城","1522":"堤維西","2303":"聯電","2308":"台達電","2317":"鴻海","2327":"國巨","2330":"台積電","2337":"旺宏","2454":"聯發科","2486":"一詮","2834":"臺企銀","3481":"群創","3491":"昇達科","4545":"銘鈺","5381":"合正","6182":"合晶","6239":"力成","6414":"樺漢","6669":"緯穎","7769":"鴻勁"};
 let showNames = false;
 try { showNames = localStorage.getItem("board-names")==="1"; } catch(e){}
-const symLabel = s => showNames ? (STOCK_NAMES[s] || strategy[s]?.name || s) : s;
+const symLabel = s => showNames ? (STOCK_NAMES[s] || s) : symTx(s);   // 12/16：「代號」模式台股個股也帶中文名（Tony 命名規則）；「名稱」模式照舊全部換名稱
+// 12/16：列表的代號格——台股個股在代號後面接小一號的中文名（窄欄也放得下，不會被截成「2454 聯…」）
+function symFill(el, s){ if (showNames){ el.textContent = symLabel(s); return; } el.textContent = s; const n = twName(s); if (n){ const k = document.createElement("small"); k.className = "snm"; k.textContent = n; el.append(" ", k); } }
 function syncNameToggle(){ const l=$("nmLab"); if (l) l.textContent = showNames ? "名稱" : "代號"; }
 $("nmTog").addEventListener("click", ()=>{ showNames=!showNames; try{localStorage.setItem("board-names", showNames?"1":"0");}catch(e){} syncNameToggle(); renderBoard(); });
 syncNameToggle();
@@ -3325,7 +3333,7 @@ function renderToday(rows, usd){
     const od = orderFor(r.s), det=document.createElement("div"); det.className="hdet"; det.hidden=!(od.length && openRows.has(r.s));
     if (od.length){ det.appendChild(orderCard(od, usd, r.s)); row.setAttribute("aria-expanded", openRows.has(r.s)); } else row.style.cursor="default";
     row.addEventListener("click",()=>{ if (!od.length) return; const o=det.hidden; det.hidden=!o; row.setAttribute("aria-expanded",o); o?openRows.add(r.s):openRows.delete(r.s); });
-    const c1=document.createElement("span"); const a=document.createElement("b"); a.className="sym"+(showNames?" nm":"")+(hotSyms.has(r.s)?" "+hotSyms.get(r.s):""); a.textContent=symLabel(r.s); if (hotSyms.has(r.s)) a.title = hotSyms.get(r.s)==="hit" ? "今買賣有單，價格已到" : hotSyms.get(r.s)==="dca" ? "今天定期定額" : "今買賣有單";
+    const c1=document.createElement("span"); const a=document.createElement("b"); a.className="sym"+(showNames?" nm":"")+(hotSyms.has(r.s)?" "+hotSyms.get(r.s):""); symFill(a, r.s); if (hotSyms.has(r.s)) a.title = hotSyms.get(r.s)==="hit" ? "今買賣有單，價格已到" : hotSyms.get(r.s)==="dca" ? "今天定期定額" : "今買賣有單";
     const a2=document.createElement("small"); a2.textContent=fmtSh(r.h.shares)+" 股"; c1.append(a,a2);
     if (r.tdNote){ const a3=document.createElement("small"); a3.style.color="var(--warn)"; a3.style.whiteSpace="nowrap"; a3.textContent=r.tdNote+" 股"; c1.append(a3); }   // 今天有買賣：這幾股照成交價算
     const c2=document.createElement("span"); const b=document.createElement("b"); b.className=sg(d??0);
@@ -3394,7 +3402,7 @@ function renderDivs(H, usd){
   const box=$("dvList"); box.textContent="";
   if (!syms.length){ box.innerHTML = `<div class="empty">${est ? "最近沒有配息紀錄，無法預估。" : dvYear+" 沒有股息紀錄。"}</div>`; return; }
   syms.forEach(s=>{ const o=bySym[s], d=document.createElement("div"); d.className="dvr"; const i=document.createElement("i"); i.style.background=col(s);
-    const n=document.createElement("span"); n.textContent=symLabel(s); const sm2=document.createElement("small"); sm2.textContent=[...o.ms].sort((a,b)=>a-b).map(m=>m+"月").join("、")+(est?"（預估）":""); n.append(sm2);
+    const n=document.createElement("span"); symFill(n, s); const sm2=document.createElement("small"); sm2.textContent=[...o.ms].sort((a,b)=>a-b).map(m=>m+"月").join("、")+(est?"（預估）":""); n.append(sm2);
     const v=document.createElement("b"); v.textContent=money(o.v, usd); d.append(i,n,v); box.append(d); });
 }
 // ===== 股息分頁上方：歷年股息成長（Tony 12/10 選 A）=====
@@ -3434,7 +3442,7 @@ function renderDvg(usd){
   box.innerHTML = `<div class="dvg-big"><span>近 12 個月股息</span><div><b>${money(l12, usd)}</b>${gr!=null?`<em class="${gr>=0?"up":"down"}">比前 12 個月 ${pS(gr)}</em>`:""}</div></div>`+
     `<svg class="dvg-svg" viewBox="0 0 ${W} ${H2}" role="img" aria-label="歷年股息">${g}</svg>`+
     `<div class="ix-foot"><span>成本殖利率 <b>${cost>0 ? (l12/cost*100).toFixed(1)+"%" : "—"}</b></span><span class="r">月平均 <b>${money(l12/12, usd)}</b></span></div>`+
-    (lumps.length ? `<div class="dvg-note">不含期初累計股息：${lumps.map(t=>`${t.symbol} ${money(t.amount, usd)}（${t.date.slice(0,4)}）`).join("、")}，那是歷年合計、不是一次配息</div>` : "");
+    (lumps.length ? `<div class="dvg-note">不含期初累計股息：${lumps.map(t=>`${symTx(t.symbol)} ${money(t.amount, usd)}（${t.date.slice(0,4)}）`).join("、")}，那是歷年合計、不是一次配息</div>` : "");
 }
 $("bDvg").addEventListener("click", e=>{ const r=e.target.closest("[data-y]"); if (!r) return; dvYear = +r.dataset.y; haptic(); renderBoard(); });
 // ===== 全部股票合計（Tony 12/10 選 A，先只算 Tony 自己 4 個帳戶：富邦、4545 信託、口袋、美股；美股照最新匯率換台幣）=====
@@ -3713,7 +3721,7 @@ function renderStrat(){
   const card = mk("div","st-list"); card.append(mk("div","st-k", window.HQ_VAULT ? "個股策略" : `個股策略（點一下修改）`));
   list.forEach(({s, mv, none})=>{
     const strat = sy[s], r = mk("button","st-row"); r.type="button";
-    const top = mk("div","st-top"); top.append(mk("b","st-sym",symLabel(s)));
+    const top = mk("div","st-top"); { const b0 = mk("b","st-sym",""); symFill(b0, s); top.append(b0); }
     if (strat?.role) top.append(mk("span","st-tag",strat.role)); if (none) top.append(mk("span","st-tag","未建倉"));
     top.append(mk("i","st-chev","›")); r.append(top);
     if (!strat){ r.append(mk("div","st-l q","沒有策略（擺著不動）・點一下可設定")); }
@@ -3734,7 +3742,7 @@ function renderStrat(){
   if (!logs.length) lg.append(mk("div","st-note","還沒有從 APP 改過。"));
   logs.slice(0, stLogAll ? 50 : 5).forEach(x=>{
     const r = mk("div","st-lrow"), t = mk("div");
-    t.append(mk("div",null, `${String(x.at).slice(5,16).replace("T"," ").replace("-","/")} ${x.symbol} ${x.restoreOf?"還原":""}`), mk("div","q", (x.summary||"").slice(0,80)));
+    t.append(mk("div",null, `${String(x.at).slice(5,16).replace("T"," ").replace("-","/")} ${symTx(x.symbol)} ${x.restoreOf?"還原":""}`), mk("div","q", (x.summary||"").slice(0,80)));
     const bt = mk("button","st-undo","還原"); bt.type="button"; bt.addEventListener("click", ()=>x.symbol==="帳戶規則" ? stAcctOpen(book.id, x) : stOpen(book.id, x.symbol, x));
     r.append(t, bt); lg.append(r); });
   if (logs.length>5){ const more = mk("button","st-more", stLogAll ? "收起" : "全部"); more.type="button"; more.addEventListener("click",()=>{ stLogAll=!stLogAll; renderStrat(); }); lg.append(more); }
@@ -3764,7 +3772,7 @@ function stDraw(){
   const E = stEd, m = E.m, mk = (t,c,x)=>{ const e=document.createElement(t); if(c) e.className=c; if(x!=null) e.textContent=x; return e; };
   const book = E.bookId==="tony-us" ? {id:"tony-us", ...usBook} : books.find(b=>b.id===E.bookId);
   card.textContent = ""; card.append(mk("div","rs-grip"));
-  const h = mk("div","rs-h"); h.append(mk("b",null, `${E.sym} ${E.step==="confirm" ? (E.restore?"還原確認":"確認修改") : "策略"}`), mk("span","st-sub", ST_WHO[E.bookId]||E.bookId)); card.append(h);
+  const h = mk("div","rs-h"); h.append(mk("b",null, `${symTx(E.sym)} ${E.step==="confirm" ? (E.restore?"還原確認":"確認修改") : "策略"}`), mk("span","st-sub", ST_WHO[E.bookId]||E.bookId)); card.append(h);
   if (E.step==="confirm") return stDrawConfirm(card, book, mk);
   // 角色
   const rl = mk("label","st-f"); rl.append(mk("span",null,"角色")); const sel = document.createElement("select"); sel.className="st-sel";
@@ -3945,7 +3953,7 @@ function stDrawConfirm(card, book, mk){
   const accts = book.accounts||[], den = E.usd ? Object.keys(H).reduce((t,s)=>{ const c=lastClose(s); return t+(H[s].shares>1e-9&&c?H[s].shares*c.close:0); },0) : (accts.length>1 ? twTotalMV() : Object.keys(H).reduce((t,s)=>{ const c=lastClose(s); return t+(H[s].shares>1e-9&&c?H[s].shares*c.close:0); },0));
   const wt = mv && den>0 ? mv/den*100 : null, lim = E.m.buy.stopBuyWeightPct ?? E.m.buy.stopWeightPct, lim0 = E.m0.buy.stopBuyWeightPct ?? E.m0.buy.stopWeightPct;
   const imp = [];
-  if (wt!=null && lim!=null && lim!==lim0) imp.push(`${E.sym} 目前佔比 ${wt.toFixed(1)}%，改成 ${stPct(lim)} 後${wt>lim ? "仍然停買，不會出買單" : "低於停買線，會照新規則出買單"}。`);
+  if (wt!=null && lim!=null && lim!==lim0) imp.push(`${symTx(E.sym)} 目前佔比 ${wt.toFixed(1)}%，改成 ${stPct(lim)} 後${wt>lim ? "仍然停買，不會出買單" : "低於停買線，會照新規則出買單"}。`);
   if (E.m.buy.type!==E.m0.buy.type || E.m.sell.type!==E.m0.sell.type) imp.push("換了策略類型，計算核心下一次會照新類型重新算買賣點。");
   const who = ST_WHO[E.bookId]||E.bookId;
   const f = mk("div","rs-f st-imp");
@@ -4034,7 +4042,7 @@ async function stSave(){
     const snap = await db.collection("playbooks").doc(E.bookId).get(), fresh = snap && (snap.exists===false ? null : (typeof snap.data==="function" ? snap.data() : null));
     if (!fresh){ throw new Error("讀不到策略規則（playbooks/"+E.bookId+"）"); }
     const cur = (fresh.symbols||{})[E.sym] ?? null;
-    if (JSON.stringify(cur)!==E.origJ){ stBusy=false; stClose(); renderStrat(); alertSoft(`${E.sym} 的策略剛剛在別處被改過，已重新載入，請再改一次。`); return; }
+    if (JSON.stringify(cur)!==E.origJ){ stBusy=false; stClose(); renderStrat(); alertSoft(`${symTx(E.sym)} 的策略剛剛在別處被改過，已重新載入，請再改一次。`); return; }
     const book = E.bookId==="tony-us" ? {id:"tony-us", ...fresh} : {id:E.bookId, ...fresh};
     const target = E.restore ? stClone(E.restore.before ?? null) : stApply(book, cur, E.m, E.sym);
     const symbols = {...(fresh.symbols||{})}; if (target==null) delete symbols[E.sym]; else symbols[E.sym] = target;
@@ -4043,7 +4051,7 @@ async function stSave(){
     await db.collection("playbooks").doc(E.bookId).update({symbols, updatedAt: iso, lastEdit:{by:"Tony", via:"APP", symbol:E.sym, at:iso}});
     await db.collection("strategylog").add({at:iso, by:"Tony", via:"APP", book:E.bookId, account:bAcct, symbol:E.sym, before:cur, after:target, summary, reason:E.reason||"", restoreOf: E.restore ? E.restore.id||E.restore.at : null});
     // 12/11 Tony：完全不用顧問 → 不再寄留言給顧問；改動紀錄留在 strategylog
-    stBusy = false; stClose(); renderStrat(); alertSoft(`已儲存 ${E.sym}，下一次計算就會照新策略。`);
+    stBusy = false; stClose(); renderStrat(); alertSoft(`已儲存 ${symTx(E.sym)}，下一次計算就會照新策略。`);
   }catch(e){ stBusy = false; E.err = ["儲存失敗："+(e && e.message || e)]; stDraw(); }
 }
 function alertSoft(t){
@@ -4517,7 +4525,7 @@ function orderCard(od, usd, sym){
 function renderPxGrid(syms){
   const g=$("pxGrid"); const keep={}; g.querySelectorAll("input").forEach(i=>{ if(i.value) keep[i.dataset.s]=i.value; });
   g.textContent="";
-  syms.forEach(s=>{ const l=document.createElement("label"); l.textContent=s; const i=document.createElement("input"); i.className="num"; i.type="number"; i.step="any"; i.inputMode="decimal"; i.dataset.s=s;
+  syms.forEach(s=>{ const l=document.createElement("label"); l.textContent=symTx(s); const i=document.createElement("input"); i.className="num"; i.type="number"; i.step="any"; i.inputMode="decimal"; i.dataset.s=s;
     const lc=lastClose(s); i.placeholder = lc?`${fmtPx(s, lc.close)}（${lc.date.slice(5)}）`:"收盤價"; if(keep[s]) i.value=keep[s]; l.appendChild(i); g.appendChild(l); });
 }
 $("pxDate").value = today();
@@ -4569,7 +4577,7 @@ $("pxGo").addEventListener("click", async()=>{
 })();
 
 // ---------- 即時報價（Google 試算表「財務總部報價」的 GOOGLEFINANCE） ----------
-const GS = "Google Sheets", GS_ID = "__HQ_SID__", GS_RANGE = "工作表1!A2:F200";
+const GS = "Google Sheets", GS_ID = "__HQ_SID__", GS_RANGE = "工作表1!A2:G200";   // 12/16 G 欄＝名稱（台股個股命名規則）
 const GS_URL = `https://docs.google.com/spreadsheets/d/${GS_ID}/edit`;
 let mcpNS = null, liveBusy = false;
 function gsNum(v){ const n = parseFloat(String(v??"").replace(/[,%\s]/g,"")); return isFinite(n) ? n : null; }
@@ -4591,6 +4599,7 @@ async function fetchLive(force){
     const res = await mcpNS.callTool(GS, "get_values", {spreadsheetId:GS_ID, range:GS_RANGE}, {cache});
     const rows = gsRows(res.payload ?? res.content?.[0]?.text);
     if (!rows) throw {code:"parse", raw: JSON.stringify(res.payload ?? res.content ?? "").slice(0,160)};
+    if (setStockNames(rows)){ try { renderBoard(); } catch(e){} try { if (typeof homeSoon==="function") homeSoon(); } catch(e){} }   // 12/16 名稱（G 欄）有變才重畫
     const got = new Set(); let n = 0; const writes = [];
     for (const r of rows){
       const s = String(r[0]??"").trim(), px = gsNum(r[2]);
@@ -5334,7 +5343,7 @@ function tdAcctFor(bk, sym){
   if (sym==="4545" && as.includes("ctbc-4545")) return "ctbc-4545";
   return as.find(a=>allTrades.some(t=>acctOf(t)===a && t.symbol===sym)) || as.find(a=>a!=="ctbc-4545" && a!=="ctbc-pocket") || as[0];
 }
-function tdName(bk, sym){ const n = bk.symbols?.[sym]?.name; return n && n!==sym ? `${sym} ${n}` : sym; }
+function tdName(bk, sym){ return symTx(sym); }   // 12/16 Tony 命名規則：只有台股個股帶中文名（名稱來源＝工作表1 G 欄）
 // 除權息留言解析（Tony 2026-12-05）：subject「除權息／拆股：代號 名稱」，text 裡「帳戶：」「除息日：」「發放日：」「每股…：」「稅後約…／估算…」
 const hIsDiv = x => x.to==="hq" && /^除權息\s*[／\/]\s*拆股/.test(x.subject||"");
 const nm0 = k => ({"tony-us":"Tony美股","tony-tw":"Tony台股","c-tw":"小C","vault-tw":"小金庫"})[k]||k;
@@ -5465,7 +5474,7 @@ function homeToday(o){
     [["買", od.buys], ["賣", od.sells]].forEach(([side, list])=>(list||[]).forEach(x=>{
       const isDca = /定期定額/.test(x.condition||x.type||"");   // 定期定額券商自動下單：照列在買賣單，但沒有下單按鈕、不算「件」（Tony 12/07）
       const a = bk ? tdAcctFor(bk, x.symbol) : a0, app = TRADE_APP[a], usd = acctById(a)?.currency==="USD";
-      const f = document.createDocumentFragment(); f.append(hEl("span", side==="買"?"up":"down", side), ` ${x.symbol} `, hEl("small", "td-nm", bk?.symbols?.[x.symbol]?.name || ""));   // 兩行：① 買 代號 名稱　② 類型 股數 @ 價格；不寫帳戶（Tony 12/08）
+      const f = document.createDocumentFragment(); f.append(hEl("span", side==="買"?"up":"down", side), ` ${x.symbol} `, hEl("small", "td-nm", twName(x.symbol)));   // 兩行：① 買 代號 名稱　② 類型 股數 @ 價格；不寫帳戶（Tony 12/08）
       const sub = document.createDocumentFragment();   // 不寫帳戶：下單、記帳按鈕本來就會開對的帳戶（Tony 12/08）
       sub.append(hEl("i", "td-pre", isDca ? "定期定額" : (x.type||x.condition||"")), hEl("b", "td-qp", [(isDca && typeof x.qty==="string" && /^\d/.test(x.qty) ? "約"+qtyTx(x.qty) : qtyTx(x.qty)), x.price!=null?"@ "+fmtPx(x.symbol, x.price):""].filter(Boolean).join(" ")));
       const ms = mktState(usd, od.date || t), offBuy = !(ms.st==="open" || ms.st==="early"), offLog = ms.st==="pre" || ms.st==="early" || ms.st==="off";   // 下單：只有盤中；記帳：開盤後（含收盤後）
@@ -5504,7 +5513,7 @@ function homeToday(o){
       if (bks.some(b=>(b.accounts||[]).includes(a) && (d=>d && Array.isArray(d.days) && d.days.some(day=>{ const e = tdEff(now.getFullYear(), now.getMonth(), day); return e===t; }))(b.symbols?.[y.symbol]?.dca))) return;   // 定期定額扣款日當天另外一段；不是扣款日的買進（例如股息再投入）照列（12/11 Tony：0056 再投入不見了）
       const g = grp[a+"|"+y.symbol+"|"+side] ||= {a, sym:y.symbol, side, sh:0, amt:0}; g.sh += y.shares||0; g.amt += y.amount||0; });
     Object.values(grp).forEach(g=>{ const bk = bks.find(b=>(b.accounts||[]).includes(g.a)), f = document.createDocumentFragment();
-      f.append(hEl("span", g.side==="買"?"up":"down", g.side), ` ${g.sym} `, hEl("small", "td-nm", bk?.symbols?.[g.sym]?.name || ""));
+      f.append(hEl("span", g.side==="買"?"up":"down", g.side), ` ${g.sym} `, hEl("small", "td-nm", twName(g.sym)));
       const sub = document.createDocumentFragment(); sub.append(hEl("i", "td-pre", "已記帳"), hEl("b", "td-qp", `${fmt(g.sh, g.sh%1?5:0)}股 @ ${fmtPx(g.sym, g.sh>0 ? g.amt/g.sh : 0)}`));
       { const rf = row("📈", f, sub, hEl("span", "td-ok", "✓ 已成交")); rf.dataset.sk = "1|0|"+g.sym+"|"+g.side; oRows.push(rf); } }); }
   oRows.sort((a, b)=>(a.dataset.sk||"").localeCompare(b.dataset.sk||"", "en"));   // 12/11 稽核第 4 項：待下單／待記帳 → 已成交 → 未成交；同一組台股在前、美股在後，再按代號（Tony：每個列表都要講得出一條規則）
@@ -5527,7 +5536,7 @@ function homeToday(o){
         else dRows.push(row("📅", `${tdName(bk,sym)}　${amt}`, "自動扣款，成交後記一筆", bought(usd ? shift(t,-1) : t, t) ? hEl("span", "td-ok", "✓ 已登錄") : (m=>tdGate(goBtn("記帳", a, sym), m.st==="pre" || m.st==="early" || m.st==="off", m.why))(mktState(usd, t))));   // 定期定額也要有記帳按鈕（Tony 12/07）
       } else if (sym!=="4545" && e<shift(t,-1) && e>=shift(t,-14) && e>=TD_START && !bought(shift(e,lo), shift(e,4))){
         const days = Math.round((Date.parse(t)-Date.parse(e))/864e5);
-        mRows.push(row("✏️", `${e.slice(5).replace("-","/")} 的 ${sym} 定期定額`, `過了 ${days} 天還沒有紀錄`, goBtn("補登", a, sym), "wn"));
+        mRows.push(row("✏️", `${e.slice(5).replace("-","/")} 的 ${symTx(sym)} 定期定額`, `過了 ${days} 天還沒有紀錄`, goBtn("補登", a, sym), "wn"));
       }
     }); });
   }));
@@ -5583,17 +5592,17 @@ function homeToday(o){
     const cc = dcCompare(ev); let ccWn = false;
     if (cc && cc.st==="ok") sub = sub ? sub+"・日曆✓" : "日曆✓";
     else if (cc){ sub = [sub, "⚠ "+cc.text].filter(Boolean).join("\n"); ccWn = true; }   // 兩邊對不上：照顧問顯示，日曆只提醒
-    if (ev.vote) dRowsX.push(row("🗳️", `${ev.sym} ${day(ev.ex)} 受益人會議表決分割`, sub, null, "wn"));
+    if (ev.vote) dRowsX.push(row("🗳️", `${symTx(ev.sym)} ${day(ev.ex)} 受益人會議表決分割`, sub, null, "wn"));
     else if (pTW && pTW<=t){
       const got = allTrades.some(x=>x.symbol===ev.sym && (x.type==="div"||x.type==="sdiv") && x.date>=ev.ex && (!ev.acct || acctOf(x)===ev.acct));   // 要比對帳戶：Tony 和小C 都持有 00878，不能互相算成已登錄
       if (got && pTW<t) return;   // 12/11 Tony：發放日已過又記好帳的，隔天就不要再出現（今日只放今天的事）；沒記帳的照留著提醒
-      { const rr = row("💰", `${ev.sym} ${day(pTW)} 發放`, [sub, usNote, got?"":"入帳後記一筆"].filter(Boolean).join("・"), got ? hEl("span", "td-ok", "✓ 已登錄") : (ev.acct ? (b=>{ b.addEventListener("click", ()=>{ setType(ev.kind==="stock"?"sdiv":"div");
+      { const rr = row("💰", `${symTx(ev.sym)} ${day(pTW)} 發放`, [sub, usNote, got?"":"入帳後記一筆"].filter(Boolean).join("・"), got ? hEl("span", "td-ok", "✓ 已登錄") : (ev.acct ? (b=>{ b.addEventListener("click", ()=>{ setType(ev.kind==="stock"?"sdiv":"div");
         // 12/10 Tony：帳戶、代號帶好，日期＝發放日，股數預填參與股數，他只填實際入帳金額（股票股利不預填）
         if (ev.kind!=="stock"){ const set = (id, v) => { const el = $(id); if (!el) return; el.value = v; el.dispatchEvent(new Event("input", {bubbles:true})); el.dispatchEvent(new Event("change", {bubbles:true})); };
           if (pTW && pTW<=t) set("f-date", pTW);   /* 記實際入帳那天（美股＝台北日期＝美東發放日＋1），和畫面上的發放日一致 */ if (shN>0) set("f-shares", String(shN)); } }); return b; })(goBtn("記帳", ev.acct, ev.sym)) : null), got?"":"wn"); dTodo.push(rr); if (!got) dOpen.push(rr); }
-    } else if (ev.ex>=t) pushX(row("🗓️", `${ev.sym} ${day(ev.ex)} ${lab}`, (pTW?`${md(pTW)} 發放`+(usdP?`（美東 ${md(ev.pay)}）`:"")+(sub?"・":""):"")+sub+(ev.tent?"・"+ev.tent:""), null, (ev.tent||ccWn)?"wn":""), ev.ex, ev.sym);   // 12/11 Tony：標題一律「代號 日期 事件」，另一個日期、預估／日曆註記放第二行；全部按下一件事的日期排
-    else if (ev.pay) pushX(row("🗓️", `${ev.sym} ${md(pTW)} 發放`, `${md(ev.ex)} 已${lab}`+(usdP?`・${usNote}`:"")+(sub?"・"+sub:"")+(ev.tent?"・"+ev.tent:""), null, ccWn?"wn":""), pTW, ev.sym);
-    else pushX(row("🗓️", `${ev.sym} ${md(ev.ex)} 已${lab}`, sub+(ev.tent?"・"+ev.tent:""), null, ccWn?"wn":""), ev.ex, ev.sym);
+    } else if (ev.ex>=t) pushX(row("🗓️", `${symTx(ev.sym)} ${day(ev.ex)} ${lab}`, (pTW?`${md(pTW)} 發放`+(usdP?`（美東 ${md(ev.pay)}）`:"")+(sub?"・":""):"")+sub+(ev.tent?"・"+ev.tent:""), null, (ev.tent||ccWn)?"wn":""), ev.ex, ev.sym);   // 12/11 Tony：標題一律「代號 日期 事件」，另一個日期、預估／日曆註記放第二行；全部按下一件事的日期排
+    else if (ev.pay) pushX(row("🗓️", `${symTx(ev.sym)} ${md(pTW)} 發放`, `${md(ev.ex)} 已${lab}`+(usdP?`・${usNote}`:"")+(sub?"・"+sub:"")+(ev.tent?"・"+ev.tent:""), null, ccWn?"wn":""), pTW, ev.sym);
+    else pushX(row("🗓️", `${symTx(ev.sym)} ${md(ev.ex)} 已${lab}`, sub+(ev.tent?"・"+ev.tent:""), null, ccWn?"wn":""), ev.ex, ev.sym);
   });
   // 4.6) 日曆補漏（Tony 12/10）：日曆有、顧問沒寄的除息（帳戶有持股才算），列在「即將」；已除息、該入帳了、交易頁沒紀錄的列「股息待確認」。日曆只補不蓋
   const dcPend = []; let dcFoot = "";
@@ -5622,7 +5631,7 @@ function homeToday(o){
           const pT = usdA ? payTW(e.pay, ac.id) : e.pay; const LAG = usdA ? 25 : 35; const upcoming = e.ex>=t || (pT ? pT>=t : e.ex>=shift(t,-LAG));   // 沒有發放日（台股、沒金鑰的美股）：除息後 LAG 天內都當「等發放」（美股約 3 週、台股約 3～5 週）
           // 12/14 Tony（總管轉）：日曆來的股息和顧問來源同一套——發放日（美股＝台北入帳日）到了就出現「記帳」按鈕並算件，沒記帳就一直留著提醒；記好當天顯示 ✓ 已登錄
           if (payNow){
-            const ttl2 = `${sym} ${pT===t ? "今天" : md(pT)} 發放`, usN2 = usdA && e.pay ? `美東 ${md(e.pay)} 發放` : "";
+            const ttl2 = `${symTx(sym)} ${pT===t ? "今天" : md(pT)} 發放`, usN2 = usdA && e.pay ? `美東 ${md(e.pay)} 發放` : "";
             const b = recd ? hEl("span", "td-ok", "✓ 已登錄") : goBtn("記帳", ac.id, sym);
             if (!recd) b.addEventListener("click", ()=>{ setType(e.kind==="stock" ? "sdiv" : "div");
               if (e.kind!=="stock"){ const set = (id, v) => { const el = $(id); if (!el) return; el.value = v; el.dispatchEvent(new Event("input", {bubbles:true})); el.dispatchEvent(new Event("change", {bubbles:true})); };
@@ -5631,13 +5640,13 @@ function homeToday(o){
             rr.classList.add("td-wrap"); dTodo.push(rr); if (!recd) dOpen.push(rr); return;
           }
           if (upcoming){
-            const past = e.ex<t, ttl = !past ? `${sym} ${e.ex===t?"今天":md(e.ex)} ${kindLab}` : pT ? `${sym} ${md(pT)} 發放` : `${sym} ${md(e.ex)} 已${kindLab}`;
+            const past = e.ex<t, ttl = !past ? `${symTx(sym)} ${e.ex===t?"今天":md(e.ex)} ${kindLab}` : pT ? `${symTx(sym)} ${md(pT)} 發放` : `${symTx(sym)} ${md(e.ex)} 已${kindLab}`;
             const usN = usdA && e.pay ? `美東 ${md(e.pay)} 發放` : "", pre = !past ? (pT ? `${md(pT)} 發放`+(usN?`（${usN}）`:"") : "") : pT ? `${md(e.ex)} 已${kindLab}`+(usN?`・${usN}`:"") : "等發放";
             const r = row("🗓️", ttl, (pre ? pre+(sub?"・":"") : "")+sub+"・日曆"+(e.note?"・"+e.note:""), null, past?"":"wn"); r.classList.add("td-wrap"); pushX(r, past ? (pT||e.ex) : e.ex, sym);   // 12/14：日程備註（例：VT 年底補充配息，多半沒有）
           } else if (e.kind==="cash" && e.ex>=FLOOR && (pT ? shift(pT,3)<=t : shift(e.ex,LAG)<=t)){
             const key = "cal|"+ac.id+"|"+sym+"|"+e.ex; if (okSet.includes(key)) return;
             const btn = hEl("button", "td-go", "知道了"); btn.type = "button";
-            const r = row("❔", `${sym} 股息待確認`, `日曆：${md(e.ex)} 已除息${e.amt>0?"，每股 "+e.amt:""}${e.pay?"，"+md(e.pay)+" 發放":""}\n${shTx.replace("參與","參與")}・交易頁沒有紀錄`, btn, "wn");
+            const r = row("❔", `${symTx(sym)} 股息待確認`, `日曆：${md(e.ex)} 已除息${e.amt>0?"，每股 "+e.amt:""}${e.pay?"，"+md(e.pay)+" 發放":""}\n${shTx.replace("參與","參與")}・交易頁沒有紀錄`, btn, "wn");
             btn.addEventListener("click", ()=>{ try { const l = JSON.parse(localStorage.getItem("div-ok")||"[]"); l.push(key); localStorage.setItem("div-ok", JSON.stringify(l.slice(-200))); } catch(x){} r.remove(); });
             r.classList.add("td-wrap"); dcPend.push(r);
           }
@@ -5645,7 +5654,7 @@ function homeToday(o){
     const fa = Object.values(cal).map(c=>c&&c.fetchedAt||"").sort().pop(), bad = Object.keys(cal).filter(k=>cal[k] && (cal[k].status==="stale" || cal[k].status==="fail"));
     const heldNow = holdings(allTrades.filter(x=>acctById(acctOf(x))?.owner===o)), nd = Object.keys(cal).filter(k=>cal[k] && cal[k].status==="nodata" && (heldNow[k]?.shares||0)>0);   // 只列這個人目前還持有的（12/11 稽核第 14 項）
     if (fa){ const age = (Date.now()-Date.parse(fa))/36e5, ft = new Date(Date.parse(fa)+8*36e5).toISOString().slice(5,16).replace("T"," ").replace("-","/");
-      dcFoot = age>36 ? `日曆沒更新（上次 ${ft}）` : `日曆更新 ${ft}`; if (bad.length) dcFoot += `・${bad.length} 檔沿用舊資料`; if (nd.length) dcFoot += `・查無資料：${nd.join("、")}`;
+      dcFoot = age>36 ? `日曆沒更新（上次 ${ft}）` : `日曆更新 ${ft}`; if (bad.length) dcFoot += `・${bad.length} 檔沿用舊資料`; if (nd.length) dcFoot += `・查無資料：${nd.map(symTx).join("、")}`;
       const sg = Object.keys(cal).filter(k=>cal[k] && cal[k].schedGap && (heldNow[k]?.shares||0)>0); if (sg.length) dcFoot += `・${sg.join("、")} 之後的除息日程還沒公布`; }   // 12/14 美股時差 E：ETF 年度日程用完了要看得到，不可靜默漏掉
   } }
   dTodo.concat(dRowsX).forEach(r=>r.classList.add("td-wrap"));   // 除權息行不截斷、可換行
