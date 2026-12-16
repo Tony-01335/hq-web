@@ -1,6 +1,6 @@
 <!doctype html><html lang="zh-Hant"><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black">
-<meta name="apple-mobile-web-app-title" content="小金庫"><link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="../icon.png">
+<meta name="apple-mobile-web-app-title" content="小金庫"><link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="icon.png">
 <title>小金庫</title><style>html,body{background:#000;color:#ccc;font:15px -apple-system,"PingFang TC",sans-serif;margin:0}#m{padding:40vh 24px 0;text-align:center}</style></head>
 <body><div id="m">載入中…</div>
 <script>
@@ -14,6 +14,7 @@
     const flag = '<base href="../"><script>window.HQ_VAULT=1;<\/script>';
     h = h.replace(/<head>/i, "<head>" + flag)
          .replace(/<link rel="manifest" href="manifest.json">/, '<link rel="manifest" href="vault/manifest.json">')
+         .replace(/<link rel="apple-touch-icon" href="icon.png">/, '<link rel="apple-touch-icon" href="vault/icon.png">')   // 12/16 小金庫自己的圖示（金）
          .replace(/content="財務總部"/, 'content="小金庫"')
          .replace(/<title>[^<]*<\/title>/, "<title>小金庫</title>");
     if (h.indexOf("window.HQ_VAULT=1") < 0) throw new Error("flag");
