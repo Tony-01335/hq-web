@@ -1885,6 +1885,9 @@ function renderAccts(){
   if (tt) tt.textContent = t ? t.title : acctName(acct);
 }
 let db = null, trades = [], type = "buy", editingId = null, filterSym = "", pendingDelete = null;
+// 12/16 已下單標記的狀態要在所有 onSnapshot 之前就存在（雲端快照可能比後面的程式先回來 → ordPlDirty is not defined）
+window.ordPlaced = window.ordPlaced || {}; let ordPlDirty = false;
+try{ if (localStorage.getItem("hq-ordpl-dirty")==="1"){ ordPlDirty = true; window.ordPlaced = JSON.parse(localStorage.getItem("hq-ordpl")||"{}"); } }catch(e){}
 const $ = id => document.getElementById(id);
 const fmt = (n, d=2) => Number(n).toLocaleString("en-US",{minimumFractionDigits:d,maximumFractionDigits:d});
 // Tony 2026-12-04：台股股價小數位照跳動單位。一般股票 <50 元 2 位、50–500 元 1 位、500 元以上整數；ETF（00 開頭）一律 2 位；美股 2 位。
@@ -4545,7 +4548,7 @@ $("pxGo").addEventListener("click", async()=>{
   d.collection("holdings").onSnapshot(s=>{ hdb = {}; s.docs.forEach(x=>{ hdb[x.id] = x.data(); }); hdbReady = true; renderBoard(); }, ()=>{});
   d.collection("settings").doc("engineState").onSnapshot?.(x=>{ const n = x?.data?.() || null, o = JSON.stringify(window.engineSt||null), m = JSON.stringify(n); window.engineSt = n; if (o!==m){ if (!$("pg-board").hidden && typeof renderBoard==="function") renderBoard(); homeSoon(); } }, ()=>{});   // 12/11 計算核心的 P／階數、休市日
   d.collection("settings").doc("closeOrders").onSnapshot?.(x=>{ const n = x?.data?.() || null, o = JSON.stringify(window.closeOrd||null), m = JSON.stringify(n); window.closeOrd = n; if (o!==m) homeSoon(); }, ()=>{});   // 12/11 計算核心換新單前留的「當天的單」，收盤後今日還要看得到（稽核第 1 項）
-  d.collection("settings").doc("orderPlaced").onSnapshot?.(x=>{ const n = x?.data?.()?.items || {}; if (ordPlDirty){ ordPlSave(); return; } const o = JSON.stringify(window.ordPlaced||{}), m = JSON.stringify(n); window.ordPlaced = n; if (o!==m){ homeSoon(); if (!$("pg-board").hidden && typeof renderBoard==="function") renderBoard(); } }, ()=>{});   // 12/16 已下單標記（按下單鈕時寫）
+  d.collection("settings").doc("orderPlaced").onSnapshot?.(x=>{ const n = x?.data?.()?.items || {}; if (ordPlDirty){ ordPlSave(); return; } const o = JSON.stringify(window.ordPlaced||{}), m = JSON.stringify(n); window.ordPlaced = n; if (o!==m){ try{ homeSoon(); if (!$("pg-board").hidden && typeof renderBoard==="function") renderBoard(); }catch(e){} } }, ()=>{});   // 12/16 已下單標記（按下單鈕時寫）
   d.collection("settings").doc("closeSignal").onSnapshot?.(x=>{ const n = x?.data?.() || null; const o = JSON.stringify(window.closeSig||null), m = JSON.stringify(n); window.closeSig = n; if (o!==m) homeSoon(); }, ()=>{});   // 顧問收到收盤暗號後寫的「已結算下單日」（Tony 12/09）
   d.collection("settings").doc("xirr").onSnapshot?.(x=>{ xirrDoc = x?.data?.() || null; xirrDocReady = true; setTimeout(saveXirr, 1500); }, ()=>{ xirrDocReady = true; });
   setTimeout(()=>{ xirrDocReady = true; saveXirr(); }, 8000); setInterval(saveXirr, 5*60e3);
@@ -5412,10 +5415,8 @@ function mktState(usd, date){
 }
 // 12/16 已下單標記（Tony：按了「下單」開券商捷徑，就把那張單標成已下單）。存雲端 db_settings/orderPlaced {items:{key:{at,sig,p,q}}}；key＝單id|單日期|買賣|代號，sig＝價格|股數。
 // 只是備忘：成交仍只認記帳。單被重算改價（sig 對不上）→ 橘字警示請改單；隔天單日期不同自然重來；可一鍵取消；只留 3 天。
-window.ordPlaced = window.ordPlaced || {}; let ordPlDirty = false;
-try{ if (localStorage.getItem("hq-ordpl-dirty")==="1"){ ordPlDirty = true; window.ordPlaced = JSON.parse(localStorage.getItem("hq-ordpl")||"{}"); } }catch(e){}
-const ordKeyOf = (id, date, side, sym) => [id, date, side, sym].join("|");
-const ordSigOf = x => x.price+"|"+(x.qty||"");
+function ordKeyOf(id, date, side, sym){ return [id, date, side, sym].join("|"); }
+function ordSigOf(x){ return x.price+"|"+(x.qty||""); }
 function ordPl(id, date, side, x){ const k = ordKeyOf(id, date, side, x.symbol), it = (window.ordPlaced||{})[k]; if (!it) return {k}; return {k, it, stale: it.sig !== ordSigOf(x), hm: new Date(it.at+8*36e5).toISOString().slice(11,16)}; }
 async function ordPlSave(){
   const lim = new Date(Date.now()+8*36e5-3*864e5).toISOString().slice(0,10); Object.keys(window.ordPlaced).forEach(k=>{ if ((k.split("|")[1]||"") < lim) delete window.ordPlaced[k]; });
@@ -5429,11 +5430,11 @@ function ordUnmark(k){ delete window.ordPlaced[k]; ordPlSave(); ordPlRefresh(); 
 function ordPlLine(pl, x, cls){ const d = hEl("div", cls||"td-upd td-pl"); if (pl.stale){ d.classList.add("stale"); d.append("已下單原價 "+fmtPx(x.symbol, pl.it.p)+"，單已改 "+fmtPx(x.symbol, x.price)+"，請改單　"); } else d.append("已下單 "+pl.hm+"　");
   const u = hEl("a", "td-undo", "取消"); u.href = "javascript:void 0"; u.addEventListener("click", e=>{ e.preventDefault(); e.stopPropagation(); ordUnmark(pl.k); }); d.append(u); return d; }
 // 12/15 單被計算核心重算改價（08:10、20:30 等）→ 畫面即時換新價，並標「單已更新·原 X」：以這台手機當天第一次看到的價格／股數為準，存 localStorage hq-ordseen，只留 3 天
-const ordSeen = (()=>{ let m = null; return (sk, sig, p)=>{ if (!m){ try{ m = JSON.parse(localStorage.getItem("hq-ordseen")||"{}"); }catch(e){ m = {}; } }
+function ordSeen(sk, sig, p){ let m = window.__ordSeenM; if (!m){ try{ m = JSON.parse(localStorage.getItem("hq-ordseen")||"{}"); }catch(e){ m = {}; } window.__ordSeenM = m; }
   const lim = new Date(Date.now()+8*36e5-3*864e5).toISOString().slice(0,10); Object.keys(m).forEach(k=>{ if ((k.split("|")[1]||"") < lim) delete m[k]; });
   if (!m[sk]){ m[sk] = {sig, p}; try{ localStorage.setItem("hq-ordseen", JSON.stringify(m)); }catch(e){} }
-  return m[sk].sig !== sig ? m[sk].p : null; }; })();
-const tdGate = (b, off, tip) => { if (!off || !b) return b; b.classList.add("td-off"); if (tip) b.title = tip; if (b.tagName==="BUTTON") b.disabled = true; else { b.removeAttribute("href"); b.setAttribute("aria-disabled", "true"); } return b; };
+  return m[sk].sig !== sig ? m[sk].p : null; }
+function tdGate(b, off, tip){ if (!off || !b) return b; b.classList.add("td-off"); if (tip) b.title = tip; if (b.tagName==="BUTTON") b.disabled = true; else { b.removeAttribute("href"); b.setAttribute("aria-disabled", "true"); } return b; };
 function homeToday(o){
   const box = hEl("div", "hm-td"), t = today(), now = new Date(), items = [];
   const row = (icon, title, sub, btn, cls) => { const r = hEl("div", "td-r"), m = hEl("div", "td-m"); const tt = hEl("div", cls||""); if (title instanceof Node) tt.append(title); else tt.textContent = title; const sb = hEl("span"); if (sub instanceof Node) sb.append(sub); else sb.textContent = sub; m.append(tt, sb); r.append(hEl("div", "td-i", icon), m); if (btn) r.append(btn); return r; };
