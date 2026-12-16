@@ -2,7 +2,11 @@
 // 存取碼只存在這支手機（localStorage），不放在程式碼裡。
 (function(){
   // 12/08 安全性：資料網址跟存取碼一樣只存在手機裡（貼一次「設定碼」hq:網址代號:存取碼），程式碼裡不放網址
-  const LS_KEY = "hq-key", LS_CACHE = "hq-cache", LS_QUEUE = "hq-queue", LS_API = "hq-api";
+  // 12/16 小金庫專用 APP（/vault/ 入口設 window.HQ_VAULT）：唯讀；存取碼、快取另外存，同一支手機兩個 APP 不會互相蓋掉。
+  //   看得到什麼由資料服務依存取碼決定（伺服器白名單）；這裡只負責不送出任何寫入。
+  const VAULT = !!window.HQ_VAULT, LP = VAULT ? "vault-" : "";
+  const LS_KEY = LP + "hq-key", LS_CACHE = LP + "hq-cache", LS_QUEUE = LP + "hq-queue", LS_API = LP + "hq-api";
+  let readOnly = VAULT;   // 伺服器回 scope:"vault"（例如小金庫的設定碼貼到 Tony 的網址）也會變唯讀
   const POLL_MS = 120000;
   const ls = {
     get(k){ try { return localStorage.getItem(k); } catch(e){ return null; } },
@@ -18,6 +22,7 @@
   const FULL_MS = 30 * 60000;
   let queue = [];           // ops not yet confirmed by the server
   try { queue = JSON.parse(ls.get(LS_QUEUE) || "[]") || []; } catch(e){ queue = []; }
+  if (VAULT) queue = [];
   const colL = {}, docL = {};
 
   const clone = o => JSON.parse(JSON.stringify(o));
@@ -66,6 +71,8 @@
         let j = null; try { j = await r.json(); } catch(e){ j = null; }
         // 舊網址封存後會回 404 或不是 JSON 的頁面：請貼新的設定碼
         if (!j){ if (r.status === 404){ askKey("資料網址換了，請貼上新的設定碼"); badge("請貼上新的設定碼"); } else { fails++; badge("連不上資料・點這裡可貼設定碼", true); } return; }
+        if (j.ok) readOnly = VAULT || j.scope === "vault";   // 不清掉已排隊的寫入（若是 Tony 誤貼小金庫的碼，換回自己的設定碼後照常送出）
+        window.HQ_READONLY = readOnly;
         if (!j.ok){ if (j.error === "bad_key"){ KEY = ""; ls.del(LS_KEY); askKey("存取碼不對，請貼上設定碼"); } return; }
         const toDoc = o => { const d = Object.assign({}, o); delete d.id; return d; };
         if (j.inc){
@@ -96,13 +103,14 @@
   // ---- 寫：先改畫面，再批次送到試算表 ----
   let flushT = null, flushing = false, retryMs = 3000, wFails = 0, lastWErr = "";
   function enqueue(op){
+    if (readOnly) return Promise.resolve();   // 12/16 小金庫唯讀：不改畫面、不排隊、不送出（伺服器也會拒絕）
     op._t = Date.now(); applyOp(op); queue.push(op); ls.set(LS_QUEUE, JSON.stringify(queue));   // _t 只留在手機，送出前拿掉
     emit(op.col, false); setTimeout(renderBadge, 8500);
     clearTimeout(flushT); flushT = setTimeout(flush, 60);
     return Promise.resolve();
   }
   async function flush(){
-    if (flushing || !queue.length || !KEY) return;
+    if (flushing || !queue.length || !KEY || readOnly) return;
     flushing = true;
     const batch = queue.slice(0, 200);
     try {

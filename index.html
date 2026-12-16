@@ -110,6 +110,17 @@ html.st-lock,html.st-lock body{overflow:hidden}
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon.png">
 <script src="data.js"></script>
+<script>if (window.HQ_VAULT) document.documentElement.classList.add("vault");   /* 12/16 小金庫專用 APP（/vault/ 入口），見頁尾「小金庫模式」 */</script>
+<style>
+/* 12/16 小金庫模式：只有總覽、股票兩頁；只看不改（看得到哪些資料由資料服務依存取碼決定） */
+html.vault .tabs button:not([data-page=home]):not([data-page=board]),
+html.vault .hm-nav, html.vault .hm-dots,
+html.vault .td-go, html.vault .td-btns > button, html.vault .td-undo,
+html.vault .st-undo, html.vault .st-aedit, html.vault .st-more, html.vault #bStrat .st-chev,
+html.vault #pg-trade > section.panel:has(#form), html.vault #shotPanel, html.vault #pg-board section.panel:has(#pxSave),
+html.vault #list .ops, html.vault #aFab, html.vault #aPanel { display:none !important }
+html.vault #bStrat .st-row { cursor:default }
+</style>
 <script src="recon.js" defer></script>
 <style id="pwa-top">
 /* 主畫面全螢幕：狀態列（時間、電量）底下蓋一條實色，捲動時內容不會跑到時間後面變模糊 */
@@ -3699,7 +3710,7 @@ function renderStrat(){
   const extra = accts[0]===bAcct ? Object.keys(sy).filter(s=>!heldAny.has(s)) : [];
   const den = usd ? held.reduce((t,s)=>{ const lc=lastClose(s); return t+(lc?H[s].shares*lc.close:0); },0) : (accts.length>1 ? twTotalMV() : held.reduce((t,s)=>{ const lc=lastClose(s); return t+(lc?H[s].shares*lc.close:0); },0));
   const list = [...held.map(s=>{ const lc=lastClose(s); return {s, mv: lc?H[s].shares*lc.close:0}; }).sort((a,b)=>b.mv-a.mv), ...extra.map(s=>({s, mv:0, none:true}))];
-  const card = mk("div","st-list"); card.append(mk("div","st-k", `個股策略（點一下修改）`));
+  const card = mk("div","st-list"); card.append(mk("div","st-k", window.HQ_VAULT ? "個股策略" : `個股策略（點一下修改）`));
   list.forEach(({s, mv, none})=>{
     const strat = sy[s], r = mk("button","st-row"); r.type="button";
     const top = mk("div","st-top"); top.append(mk("b","st-sym",symLabel(s)));
@@ -5256,6 +5267,7 @@ const H_LAB = {stock:"股票總和", cash:"現金總和", pension:"勞退新制"
 const H_OWNERS = [{o:"tony", n:"Tony", icon:"👤"}, {o:"c", n:"小C", icon:"🧒"}, {o:"vault", n:"小金庫", icon:"🔐"}];
 // Tony 2026-12-03：總覽跟股票頁一樣，上方三個 icon 切換 Tony／小C／小金庫
 let hSel = "tony";
+if (window.HQ_VAULT){ H_OWNERS.splice(0, H_OWNERS.length, ...H_OWNERS.filter(x=>x.o==="vault")); hSel = "vault"; }   // 12/16 小金庫模式：總覽只有小金庫一張卡
 // Tony 2026-12-04：每次重開一律先看 Tony，不記上次選誰
 let hProbe = null, hDrag = false;   // 走勢圖數值框：停在哪個時間點（重畫總覽後要還原）、手指是否正在滑
 function homeSoon(){ clearTimeout(hTimer); if (hDrag && Date.now()-hDrag > 8000) hDrag = false;   // 保險：觸控結束事件萬一沒收到（切到別的 APP 等），最多擋 8 秒，總覽不會卡住不更新
@@ -5655,7 +5667,7 @@ function homeToday(o){
     // 12/11 稽核第 22 項：顧問退場後只留「等你決定」；「對話之間還沒處理」「今天已處理 N 封」都是系統內部往來，對 Tony 沒有動作意義，拿掉
   }
   const wd = "日一二三四五六"[now.getDay()], head = hEl("div", "td-h");
-  head.append("今日", hEl("small", "", `${t.slice(5).replace("-","/")}（${wd}）`)); const nOpen = items.filter(r=>!(r.querySelector && r.querySelector(".td-ok"))).length; if (nOpen) head.append(hEl("b", "", nOpen+" 件"));   // 12/11 Tony：已登錄／已成交的不算「件」，件＝還要你動手的
+  head.append("今日", hEl("small", "", `${t.slice(5).replace("-","/")}（${wd}）`)); const nOpen = items.filter(r=>!(r.querySelector && r.querySelector(".td-ok"))).length; if (nOpen && !window.HQ_VAULT) head.append(hEl("b", "", nOpen+" 件"));   // 12/16 小金庫模式不顯示件數（事情是 Tony 做）   // 12/11 Tony：已登錄／已成交的不算「件」，件＝還要你動手的
   box.prepend(head);
   if (!nOpen) box.querySelector(".td-h").after(hEl("div", "td-none", "今天沒有要你做的事。"));
   return box;
@@ -6440,5 +6452,19 @@ if (page==="home") homeSoon();
     const d = await window.claude?.use?.("db"); if (d) await d.collection("settings").doc("bootlog").set({events:l, updatedAt:new Date().toISOString(), ua:navigator.userAgent.slice(0,90)});
   }catch(e){} }, 9000);
 })();
+</script>
+<script>
+// 12/16 小金庫模式（/vault/ 入口）：只有總覽、股票兩頁，只看不改。
+// 隔離靠資料服務（小金庫的存取碼只拿得到小金庫的資料、寫入一律拒絕）；這裡只是把用不到的頁面和修改入口拿掉，避免小金庫按了沒反應。
+if (window.HQ_VAULT){
+  const noop = () => {};
+  const _show = showPage; showPage = p => { if (p==="home" || p==="board" || p==="trade") _show(p); };   // 銀行、記帳、退休不開（總覽「現金總和」那列點了不跳頁）
+  if (typeof stOpen==="function") stOpen = noop;               // 策略：只看，不開修改單
+  if (typeof stAcctOpen==="function") stAcctOpen = noop;
+  if (typeof acctLongPress==="function") acctLongPress = noop;
+  if (typeof openBankApp==="function") openBankApp = noop;
+  if (typeof act==="function") act = noop;                     // 交易紀錄：不能編輯、刪除
+  document.addEventListener("submit", e=>{ if (!e.target.closest("#hq-askkey")){ e.preventDefault(); e.stopPropagation(); } }, true);
+}
 </script>
 </body></html>

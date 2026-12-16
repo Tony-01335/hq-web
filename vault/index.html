@@ -1,0 +1,23 @@
+<!doctype html><html lang="zh-Hant"><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="小金庫"><link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="../icon.png">
+<title>小金庫</title><style>html,body{background:#000;color:#ccc;font:15px -apple-system,"PingFang TC",sans-serif;margin:0}#m{padding:40vh 24px 0;text-align:center}</style></head>
+<body><div id="m">載入中…</div>
+<script>
+// 小金庫專用入口（12/16）：載入和 Tony 同一份 APP（../index.html），在最前面加上「小金庫模式」旗標。
+// 這頁只決定「看起來是小金庫的 APP」；看得到哪些資料由資料服務依存取碼決定（伺服器端白名單），這裡藏起來不算隔離。
+(async function(){
+  try {
+    const r = await fetch("../index.html?t=" + Date.now(), {cache:"no-store"});
+    if (!r.ok) throw new Error(r.status);
+    let h = await r.text();
+    const flag = '<base href="../"><script>window.HQ_VAULT=1;<\/script>';
+    h = h.replace(/<head>/i, "<head>" + flag)
+         .replace(/<link rel="manifest" href="manifest.json">/, '<link rel="manifest" href="vault/manifest.json">')
+         .replace(/content="財務總部"/, 'content="小金庫"')
+         .replace(/<title>[^<]*<\/title>/, "<title>小金庫</title>");
+    if (h.indexOf("window.HQ_VAULT=1") < 0) throw new Error("flag");
+    document.open(); document.write(h); document.close();
+  } catch(e){ document.getElementById("m").textContent = "連不上，請確認網路後重新打開。"; }
+})();
+</script></body></html>
