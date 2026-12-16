@@ -1391,6 +1391,9 @@ body{-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
 .hm-td .td-done{font-size:.74rem;color:var(--muted);padding:8px 0 0;border-top:1px solid var(--line)}
 .hm-td .td-go{flex:none;border:1px solid var(--fg);border-radius:999px;padding:5px 12px;font:inherit;font-size:.8rem;font-weight:650;background:none;color:var(--fg);text-decoration:none;cursor:pointer}
 .hm-td .td-go.f{background:var(--fg);color:var(--panel)}
+.ocard .oside.placed{outline:1px solid var(--muted)}
+.ocard .oamt-pl{font-size:.74rem;color:var(--muted)}
+.ocard .oamt-pl.stale{color:var(--warn);font-weight:700}
 .ocard .oside.td-off{opacity:.3;filter:grayscale(1);pointer-events:none}
 .hm-td .td-go.td-off{opacity:.3;filter:grayscale(1);pointer-events:none;cursor:default}   /* 12/15 還沒開盤／已收盤：灰色不能按 */
 .hm-td .td-btns{display:flex;gap:6px;flex:none;align-items:center}
@@ -1398,7 +1401,11 @@ body{-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
 .hm-td .td-wrap .td-m div{white-space:normal;overflow:visible;text-overflow:clip}
 .hm-td .td-wrap .td-m>span{white-space:pre-line;overflow:visible;text-overflow:clip}
 .hm-td .td-dim .td-m{opacity:.55}   /* 12/09 收盤未成交的單變淡 */
-.hm-td .td-upd{font-size:.76rem;font-weight:700;color:var(--warn);margin-top:2px}
+.hm-td .td-go.placed{background:transparent;color:var(--muted);border:1px solid var(--line)}
+.hm-td .td-upd.td-pl{color:var(--muted);font-weight:600}
+.hm-td .td-upd.td-pl.stale{color:var(--warn);font-weight:700}
+.hm-td .td-undo,.ocard .td-undo{margin-left:4px;color:var(--accent,#7aa7ff);text-decoration:underline;cursor:pointer}
+.hm-td .td-upd{white-space:normal!important;overflow:visible!important;text-overflow:clip!important;font-size:.76rem;font-weight:700;color:var(--warn);margin-top:2px}
 .hm-td .td-why{font-size:.74rem;color:var(--warn);margin:0 4px;white-space:nowrap}
 .hm-td .td-nm{font-weight:500;font-size:.78rem;color:var(--muted);margin-left:2px}
 .hm-td .td-m>span:has(>.td-qp){display:flex;align-items:baseline;gap:6px}
@@ -2812,8 +2819,8 @@ function orderFor(sym){
   const out = [];   // 一傳進來就生效，直到下一次今買賣覆蓋
   orders.forEach(o=>{ if (o.date && o.date > tpeToday()) return;   // 12/11：未來日期的單，股票頁燈號和今日損益也不顯示（Tony：日期到了才出現）
     if ((o.accounts||[]).includes(bAcct)){
-    (o.buys||[]).forEach(x=>{ if (String(x.symbol).toUpperCase()===sym) out.push({side:"買", ...x, oDate:o.date}); });
-    (o.sells||[]).forEach(x=>{ if (String(x.symbol).toUpperCase()===sym) out.push({side:"賣", ...x, oDate:o.date}); });
+    (o.buys||[]).forEach(x=>{ if (String(x.symbol).toUpperCase()===sym) out.push({side:"買", ...x, oDate:o.date, oBook:o.id}); });
+    (o.sells||[]).forEach(x=>{ if (String(x.symbol).toUpperCase()===sym) out.push({side:"賣", ...x, oDate:o.date, oBook:o.id}); });
   }});
   return out;
 }   // usBook = playbooks/tony-us：Tony 美股 E策略
@@ -4482,11 +4489,12 @@ function orderCard(od, usd, sym){
     const d=document.createElement("div"); d.className="orow";
     const app = TRADE_APP[bAcct];
     const sd=document.createElement(app?"a":"b"); sd.className="oside "+(o.side==="買"?"up":"down"); sd.textContent=o.side;
-    if (app){ sd.href=app.url; sd.title=`開啟 ${app.name}`; sd.addEventListener("click", e=>e.stopPropagation()); const ms=mktState(usd, o.oDate||tpeToday()); if (ms.st!=="open" && ms.st!=="early") tdGate(sd, true, ms.st==="pre"||ms.st==="off" ? ms.why : "已收盤"); }   // 12/15 同今日：只有盤中能按下單
+    const pl = o.oBook ? ordPl(o.oBook, o.oDate||tpeToday(), o.side, {symbol:o.symbol||sym, price:o.price, qty:o.qty}) : {};
+    if (app){ sd.href=app.url; sd.title=`開啟 ${app.name}`; sd.addEventListener("click", e=>{ e.stopPropagation(); if (o.oBook && !sd.classList.contains("td-off")) ordMark(o.oBook, o.oDate||tpeToday(), o.side, {symbol:o.symbol||sym, price:o.price, qty:o.qty}); }); const ms=mktState(usd, o.oDate||tpeToday()); if (ms.st!=="open" && ms.st!=="early") tdGate(sd, true, ms.st==="pre"||ms.st==="off" ? ms.why : "已收盤"); }   // 12/15 同今日：只有盤中能按下單
     const m=document.createElement("div"); m.className="omain";
     const q=document.createElement("b"); q.textContent=[qtyTx(o.qty), o.price!=null?"@ "+fmtPx(o.symbol||sym, o.price):""].filter(Boolean).join("　");
     const sub=document.createElement("small"); sub.textContent=[o.type, o.condition].filter(Boolean).join("・");
-    m.append(q, sub);
+    m.append(q, sub); if (pl.it){ const ln = ordPlLine(pl, {symbol:o.symbol||sym, price:o.price}, "oamt-pl td-pl"); m.append(ln); if (!pl.stale) sd.classList.add("placed"); }
     const a=document.createElement("span"); a.className="oamt num"; a.textContent = o.amount!=null ? "$ "+fmt(o.amount, usd?2:0) : "";
     d.append(sd, m, a); c.appendChild(d);
   });
@@ -4537,6 +4545,7 @@ $("pxGo").addEventListener("click", async()=>{
   d.collection("holdings").onSnapshot(s=>{ hdb = {}; s.docs.forEach(x=>{ hdb[x.id] = x.data(); }); hdbReady = true; renderBoard(); }, ()=>{});
   d.collection("settings").doc("engineState").onSnapshot?.(x=>{ const n = x?.data?.() || null, o = JSON.stringify(window.engineSt||null), m = JSON.stringify(n); window.engineSt = n; if (o!==m){ if (!$("pg-board").hidden && typeof renderBoard==="function") renderBoard(); homeSoon(); } }, ()=>{});   // 12/11 計算核心的 P／階數、休市日
   d.collection("settings").doc("closeOrders").onSnapshot?.(x=>{ const n = x?.data?.() || null, o = JSON.stringify(window.closeOrd||null), m = JSON.stringify(n); window.closeOrd = n; if (o!==m) homeSoon(); }, ()=>{});   // 12/11 計算核心換新單前留的「當天的單」，收盤後今日還要看得到（稽核第 1 項）
+  d.collection("settings").doc("orderPlaced").onSnapshot?.(x=>{ const n = x?.data?.()?.items || {}; if (ordPlDirty){ ordPlSave(); return; } const o = JSON.stringify(window.ordPlaced||{}), m = JSON.stringify(n); window.ordPlaced = n; if (o!==m){ homeSoon(); if (!$("pg-board").hidden && typeof renderBoard==="function") renderBoard(); } }, ()=>{});   // 12/16 已下單標記（按下單鈕時寫）
   d.collection("settings").doc("closeSignal").onSnapshot?.(x=>{ const n = x?.data?.() || null; const o = JSON.stringify(window.closeSig||null), m = JSON.stringify(n); window.closeSig = n; if (o!==m) homeSoon(); }, ()=>{});   // 顧問收到收盤暗號後寫的「已結算下單日」（Tony 12/09）
   d.collection("settings").doc("xirr").onSnapshot?.(x=>{ xirrDoc = x?.data?.() || null; xirrDocReady = true; setTimeout(saveXirr, 1500); }, ()=>{ xirrDocReady = true; });
   setTimeout(()=>{ xirrDocReady = true; saveXirr(); }, 8000); setInterval(saveXirr, 5*60e3);
@@ -5401,6 +5410,24 @@ function mktState(usd, date){
   // 12/15 Tony：開盤前 1 小時就能先下單（記帳鍵仍開盤才亮）：pre＝兩鍵灰；early＝下單可、記帳灰；open＝都可；post＝下單灰、記帳可
   return now < open-36e5 ? {st:"pre", why:hm1+" 可下單"} : now < open ? {st:"early", why:hm+" 開盤"} : now < close ? {st:"open"} : {st:"post"};
 }
+// 12/16 已下單標記（Tony：按了「下單」開券商捷徑，就把那張單標成已下單）。存雲端 db_settings/orderPlaced {items:{key:{at,sig,p,q}}}；key＝單id|單日期|買賣|代號，sig＝價格|股數。
+// 只是備忘：成交仍只認記帳。單被重算改價（sig 對不上）→ 橘字警示請改單；隔天單日期不同自然重來；可一鍵取消；只留 3 天。
+window.ordPlaced = window.ordPlaced || {}; let ordPlDirty = false;
+try{ if (localStorage.getItem("hq-ordpl-dirty")==="1"){ ordPlDirty = true; window.ordPlaced = JSON.parse(localStorage.getItem("hq-ordpl")||"{}"); } }catch(e){}
+const ordKeyOf = (id, date, side, sym) => [id, date, side, sym].join("|");
+const ordSigOf = x => x.price+"|"+(x.qty||"");
+function ordPl(id, date, side, x){ const k = ordKeyOf(id, date, side, x.symbol), it = (window.ordPlaced||{})[k]; if (!it) return {k}; return {k, it, stale: it.sig !== ordSigOf(x), hm: new Date(it.at+8*36e5).toISOString().slice(11,16)}; }
+async function ordPlSave(){
+  const lim = new Date(Date.now()+8*36e5-3*864e5).toISOString().slice(0,10); Object.keys(window.ordPlaced).forEach(k=>{ if ((k.split("|")[1]||"") < lim) delete window.ordPlaced[k]; });
+  try{ localStorage.setItem("hq-ordpl", JSON.stringify(window.ordPlaced)); localStorage.setItem("hq-ordpl-dirty", "1"); }catch(e){} ordPlDirty = true;
+  try{ if (!db) return; await db.collection("settings").doc("orderPlaced").set({items:window.ordPlaced, updatedAt:new Date().toISOString()}); ordPlDirty = false; try{ localStorage.setItem("hq-ordpl-dirty","0"); }catch(e){} }catch(e){}   // 沒網路：留在手機，下次連線補寫
+}
+function ordPlRefresh(){ setTimeout(()=>{ try{ homeSoon(); if (!$("pg-board").hidden && typeof renderBoard==="function") renderBoard(); }catch(e){} }, 350); }
+function ordMark(id, date, side, x){ window.ordPlaced[ordKeyOf(id, date, side, x.symbol)] = {at:Date.now(), sig:ordSigOf(x), p:x.price, q:x.qty||""}; ordPlSave(); ordPlRefresh(); }
+function ordUnmark(k){ delete window.ordPlaced[k]; ordPlSave(); ordPlRefresh(); }
+// 「已下單 09:12　取消」／橘字「你已下單原價 X，單已改 Y，請改單　取消」一行（總覽、股票頁共用）
+function ordPlLine(pl, x, cls){ const d = hEl("div", cls||"td-upd td-pl"); if (pl.stale){ d.classList.add("stale"); d.append("已下單原價 "+fmtPx(x.symbol, pl.it.p)+"，單已改 "+fmtPx(x.symbol, x.price)+"，請改單　"); } else d.append("已下單 "+pl.hm+"　");
+  const u = hEl("a", "td-undo", "取消"); u.href = "javascript:void 0"; u.addEventListener("click", e=>{ e.preventDefault(); e.stopPropagation(); ordUnmark(pl.k); }); d.append(u); return d; }
 // 12/15 單被計算核心重算改價（08:10、20:30 等）→ 畫面即時換新價，並標「單已更新·原 X」：以這台手機當天第一次看到的價格／股數為準，存 localStorage hq-ordseen，只留 3 天
 const ordSeen = (()=>{ let m = null; return (sk, sig, p)=>{ if (!m){ try{ m = JSON.parse(localStorage.getItem("hq-ordseen")||"{}"); }catch(e){ m = {}; } }
   const lim = new Date(Date.now()+8*36e5-3*864e5).toISOString().slice(0,10); Object.keys(m).forEach(k=>{ if ((k.split("|")[1]||"") < lim) delete m[k]; });
@@ -5429,7 +5456,7 @@ function homeToday(o){
       const sub = document.createDocumentFragment();   // 不寫帳戶：下單、記帳按鈕本來就會開對的帳戶（Tony 12/08）
       sub.append(hEl("i", "td-pre", isDca ? "定期定額" : (x.type||x.condition||"")), hEl("b", "td-qp", [(isDca && typeof x.qty==="string" && /^\d/.test(x.qty) ? "約"+qtyTx(x.qty) : qtyTx(x.qty)), x.price!=null?"@ "+fmtPx(x.symbol, x.price):""].filter(Boolean).join(" ")));
       const ms = mktState(usd, od.date || t), offBuy = !(ms.st==="open" || ms.st==="early"), offLog = ms.st==="pre" || ms.st==="early" || ms.st==="off";   // 下單：只有盤中；記帳：開盤後（含收盤後）
-      let btn = null; if (app && !isDca){ btn = hEl("a", "td-go f", "下單"); btn.href = app.url; btn.title = `開啟 ${app.name}`; tdGate(btn, offBuy, ms.st==="pre"||ms.st==="off" ? ms.why : "已收盤"); }
+      let btn = null; if (app && !isDca){ const pl0 = ordPl(od.id, od.date||t, side, x); btn = hEl("a", "td-go f"+(pl0.it && !pl0.stale ? " placed" : ""), pl0.it && !pl0.stale ? "已下單 ✓" : "下單"); btn.href = app.url; btn.title = `開啟 ${app.name}`; btn.addEventListener("click", ev=>{ if (!ev.currentTarget.classList.contains("td-off")) ordMark(od.id, od.date||t, side, x); }); tdGate(btn, offBuy, ms.st==="pre"||ms.st==="off" ? ms.why : "已收盤"); }
       if (isDca && a){ dcaSyms.add(x.symbol); btn = (allTrades.some(y=>y.symbol===x.symbol && y.type==="buy" && acctOf(y)===a && y.date===t)) ? hEl("span", "td-ok", "✓ 已登錄") : tdGate(goBtn("記帳", a, x.symbol), offLog, ms.why); }   // 定期定額＝一件事：買賣單那列只放記帳，下面不再重複（Tony 12/07）
       // 12/09 Tony：收盤後這張單就結束了——有記帳＝「✓ 已成交」，沒有＝「未成交」（沒有下單鈕、不算件；留記帳鈕以防其實有成交）
       // 判定「未成交」：Tony 在顧問對話打「X月X日收盤／本週收盤／本月收盤」＝當天都記完了，顧問寫 settings/closeSignal[單的id]=單日期；沒訊號就一直待判（Tony 12/09）
@@ -5441,7 +5468,7 @@ function homeToday(o){
         const shA = ms.reduce((q,y)=>q+(y.shares||0), 0), amA = ms.reduce((q,y)=>q+(y.amount||0), 0);
         if (shA>0){ sub.replaceChildren(hEl("i", "td-pre", isDca ? "定期定額" : (x.type||x.condition||"")), hEl("b", "td-qp", `${fmt(shA, shA%1?5:0)}股 @ ${fmtPx(x.symbol, amA/shA)}`)); if (x.price!=null) sub.append(" ", hEl("small", "td-nm", "單 "+fmtPx(x.symbol, x.price))); } }
       if (doneS) btn = hEl("span", "td-ok", "✓ 已成交");
-      else if (!isDca && a && closed){ const w = hEl("div", "td-btns"); w.append(hEl("span", "td-ok", "未成交"), tdGate(goBtn("記帳", a, x.symbol), offLog, ms.why)); btn = w; }
+      else if (!isDca && a && closed){ const w = hEl("div", "td-btns"); w.append(hEl("span", "td-ok", (ordPl(od.id, od.date||t, side, x).it ? "已下單・未成交" : "未成交")), tdGate(goBtn("記帳", a, x.symbol), offLog, ms.why)); btn = w; }
       if (!isDca && a && !doneS && !closed){ const w = hEl("div", "td-btns"); if (btn) w.append(btn); w.append(tdGate(goBtn("記帳", a, x.symbol), offLog, ms.why)); btn = w; }   // 策略單：下單旁邊當天就有記帳按鈕，不用等 16:00（Tony 12/07）
       let oldP = null;
       { const why = (usd && od.date && od.date < t && ms.st==="post") ? "昨晚已收盤" : (!doneS && ms.why && (ms.st==="pre" || ms.st==="early" || ms.st==="off")) ? ms.why : "";   // 開盤時間／休市／昨晚的單放標題列（名稱排最後、太長先被截），第二行的類型和股數價格不被擠掉
@@ -5449,7 +5476,9 @@ function homeToday(o){
         if (why) f.insertBefore(hEl("small", "td-why", why), f.lastChild);
         }
       const r0 = row(acctById(a)?.currency==="USD"?"🇺🇸":"📈", f, sub, btn);
-      if (oldP!=null) r0.querySelector(".td-m").append(hEl("div", "td-upd", "單已更新（原價 "+fmtPx(x.symbol, oldP)+"）"));   // 計算核心重算改價：畫面已是新價，提醒別照舊價下單
+      const plx = (!isDca && !doneS) ? ordPl(od.id, od.date||t, side, x) : null;
+      if (plx && plx.it) r0.querySelector(".td-m").append(ordPlLine(plx, x));
+      else if (oldP!=null) r0.querySelector(".td-m").append(hEl("div", "td-upd", "單已更新（原價 "+fmtPx(x.symbol, oldP)+"）"));   // 計算核心重算改價：畫面已是新價，提醒別照舊價下單
       if (!isDca && !doneS && closed) r0.classList.add("td-dim");
       r0.dataset.sk = (doneS || (isDca && r0.querySelector(".td-ok")) ? 1 : (!isDca && closed ? 2 : 0)) + "|" + (usd ? 1 : 0) + "|" + x.symbol + "|" + side; oRows.push(r0); shown.add(a+"|"+x.symbol+"|"+side); if (!isDca && !doneS && !closed) oCount.push(r0);
       if (od.date && (!oDate || od.date>oDate)) oDate = od.date;
