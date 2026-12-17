@@ -2790,11 +2790,29 @@ let livePend = false, liveTouch = 0, liveFlash = {};
 document.addEventListener("touchstart", ()=>{ liveTouch = Date.now(); }, {passive:true, capture:true});
 ["touchend","touchcancel"].forEach(t=>document.addEventListener(t, e=>{ if (!e.touches || !e.touches.length) liveTouch = 0; }, {passive:true, capture:true}));
 let dbPrices = [], livePx = {}, liveAt = 0, liveBusy2 = false, liveNext = 0, liveSymC = null, liveSymAt = 0;
+// 12/18 根因（收盤報告串查出：12/17 美股今日損益 +$672，正確 +$747）：以前即時價一律蓋在試算表同一天那列上，APP 一直開著（iPhone 背景回來）時，
+//   盤中最後抓到的價格收盤後還蓋著正式收盤價，畫面卻寫「收盤」。改成：盤中用即時價；收盤後只要試算表那天的報價已經是收盤（F 欄時間到 台股 13:30／美股 16:00，半天市 13:00）
+//   就用試算表（和收盤報告、計算核心同一個來源）；試算表還沒更新到收盤（Google 約延遲 20 分鐘）才暫用即時價，標「即時」不標「收盤」
+function liveMktOn(tw){ if (tw) return mktOpen("Asia/Taipei", 9*60, 13*60+36);
+  const nyD = new Intl.DateTimeFormat("en-CA",{timeZone:"America/New_York"}).format(new Date());   // 美股半天市（engineState.halfDays.US，如 12/24）13:00 收
+  return mktOpen("America/New_York", 9*60+30, (window.engineSt?.halfDays?.US||[]).includes(nyD) ? 13*60+3 : 16*60+3); }
+function liveDropOld(){   // 換日：各市場自己的日期過了，前一天的即時價丟掉（收盤後沒在抓也要丟；以前只在抓報價時才丟）
+  const tdTW = new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Taipei"}).format(new Date()), tdNY = new Intl.DateTimeFormat("en-CA",{timeZone:"America/New_York"}).format(new Date());
+  let n = 0; Object.keys(livePx).forEach(s=>{ if (livePx[s].date < (/^\d/.test(s) ? tdTW : tdNY)){ delete livePx[s]; n++; } }); return n; }
+function sheetFinal(o, tw){
+  if (!o || o.src==="即時") return false;
+  const hm = String(o.time||"").slice(11,16), half = !tw && (window.engineSt?.halfDays?.US||[]).includes(o.date);
+  return /^\d\d:\d\d$/.test(hm) && hm >= (tw ? "13:30" : half ? "13:00" : "16:00");
+}
+let liveApplied = "";
 function mergeLive(){
-  const m = new Map(dbPrices.map(p=>[p.id, p]));
-  Object.keys(livePx).forEach(s=>{ const q = livePx[s], id = `${s}_${q.date}`, o = m.get(id) || {id, symbol:s, date:q.date};
+  const m = new Map(dbPrices.map(p=>[p.id, p])), used = [];
+  Object.keys(livePx).forEach(s=>{ const q = livePx[s], tw = /^\d/.test(s), id = `${s}_${q.date}`, o0 = m.get(id);
+    if (sheetFinal(o0, tw)) return;   // 試算表這一天已經是收盤價（F 欄時間到收盤時刻）→ 用試算表；跟賈維斯 v90 同一條
+    const o = o0 || {id, symbol:s, date:q.date}; used.push(id+"="+q.px);
     m.set(id, Object.assign({}, o, {close:q.px, chg:q.chg, prevClose:q.prev ?? o.prevClose ?? null, time:q.time, src:"即時", liveSrc:q.src})); });
   prices = [...m.values()];
+  const sig = used.sort().join(","), ch = sig !== liveApplied; liveApplied = sig; return ch;
 }
 function mktOpen(tz, from, to){
   const p = new Intl.DateTimeFormat("en-US",{timeZone:tz, weekday:"short", hour:"2-digit", minute:"2-digit", hourCycle:"h23"}).formatToParts(new Date()), g = k => p.find(x=>x.type===k)?.value;
@@ -2813,8 +2831,9 @@ function liveSyms(){
 }
 async function liveTick(){
   if (document.hidden || liveBusy2 || !window.hqLive || Date.now() < liveNext || !allTrades.length) return;
-  const twOn = mktOpen("Asia/Taipei", 9*60, 13*60+36), usOn = mktOpen("America/New_York", 9*60+30, 16*60+3);   // 12/17 根治：以前 08:59／09:29 就開始抓，那 1 分鐘抓到的是盤前試撮價（Tony 08:32 賈維斯看到 2330 2080）。開盤前一律用試算表報價（昨收），跟賈維斯 v71 同一條規則
-  if (!twOn && !usOn) return;
+  const twOn = liveMktOn(true), usOn = liveMktOn(false);   // 12/17：台股 09:00、美股 09:30 才抓（開盤前是試撮價）
+  const nOld = liveDropOld();
+  if (!twOn && !usOn){ if ((Object.keys(livePx).length || nOld) && mergeLive()) renderBoard(); return; }   // 12/18 收盤後：試算表一變成收盤價就換回來（APP 一直開著也會換）
   const L = liveSyms(), syms = [...(twOn?L.tw:[]), ...(usOn?L.us:[])]; if (!syms.length) return;
   liveBusy2 = true;
   try {
@@ -2828,10 +2847,9 @@ async function liveTick(){
       const o = livePx[s]; if (!o || o.px!==q.px || o.date!==q.date) n++;
       if (o && o.date===q.date && o.px!==q.px) liveFlash[s] = {up: q.px>o.px, at: Date.now()};   // 價格變了：閃紅（漲）／綠（跌）
       livePx[s] = q; });
-    // 換日：前一天的即時價丟掉，回到試算表的收盤
-    Object.keys(livePx).forEach(s=>{ const q = livePx[s]; if (/^\d/.test(s) ? q.date!==tdTW : (Date.now()-Date.parse(q.time.replace(" ","T")+"Z") > 20*3600e3)) delete livePx[s]; });
+    liveDropOld();   // 12/18：以前美股把紐約時間當 UTC、20 小時才丟（多留 5 小時）；改成比各自市場的日期
     liveAt = Date.now();
-    if (n){ mergeLive(); livePend = true; }
+    if (mergeLive() || n) livePend = true;   // 12/18：每輪都重算（另一個市場收盤、試算表變成收盤價時也要換回來）
     // 手指正在滑（翻帳戶、看走勢）或正在打字時不重畫，等下一輪再畫；觸控結束事件沒收到時 8 秒後照畫（保險）
     if (livePend && !(liveTouch && Date.now()-liveTouch < 8000) && !document.activeElement?.matches?.("input,textarea,select")){ livePend = false; renderBoard(); }
   } finally { liveBusy2 = false; }
@@ -3318,8 +3336,10 @@ function renderToday(rows, usd){
   const g=document.createElement("div"); g.className="tdg";
   const k1=document.createElement("div"); k1.className="tdc1";
   const ld=$("bListDate"); const mOpen = usd ? mktOpen("America/New_York", 9*60+30, 16*60) : mktOpen("Asia/Taipei", 9*60, 13*60+30);   // 12/09：收盤後一律寫「MM/DD 收盤」
-  const lv=mOpen && list.some(o=>o.r.lc?.src==="即時" && o.r.lc.date===day); ld.textContent=""; ld.classList.toggle("ld-live", !!(day && lv && liveAt));   // 12/09 Tony：即時時寫兩行「即時／13:03」置中，「即時」閃白燈
+  const lag=list.map(o=>o.r.lc).filter(c=>c && c.date===day && c.src!=="即時" && /^\d\d:\d\d$/.test(String(c.time||"").slice(11,16)) && !sheetFinal(c, !usd)).map(c=>String(c.time).slice(11,16)).sort()[0]||"";   // 單一規則：有一列即時→即時；否則有一列試算表沒到收盤→延遲（最早那列的時間）；全部到收盤→收盤
+  const lv=list.some(o=>o.r.lc?.src==="即時" && o.r.lc.date===day);   /* 12/18：收盤後還在用即時價（試算表沒更新到收盤）就照寫「即時」，不寫「收盤」 */ ld.textContent=""; ld.classList.toggle("ld-live", !!(day && lv && liveAt));   // 12/09 Tony：即時時寫兩行「即時／13:03」置中，「即時」閃白燈
   if (day && lv && liveAt){ const a=document.createElement("b"); a.className="ld-blink"; a.textContent="即時"; const b=document.createElement("span"); b.textContent=new Date(liveAt).toLocaleTimeString("zh-TW",{hour:"2-digit",minute:"2-digit",hour12:false}); ld.append(a,b); }
+  else if (day && lag && (day<today() || !mOpen)){ ld.classList.add("ld-live"); const a=document.createElement("b"); a.className="ld-cl"; a.textContent="延遲"; const b=document.createElement("span"); b.textContent=lag; ld.append(a,b); }   // 12/18：收盤後試算表還沒到收盤、也沒有即時價（Google 停更）→「延遲／試算表時間」，不冒充收盤
   else if (day && (day<today() || !mOpen)){ ld.classList.add("ld-live"); const a=document.createElement("b"); a.className="ld-cl"; a.textContent="收盤"; const b=document.createElement("span"); b.textContent=day.slice(5).replace("-","/"); ld.append(a,b); }   // 12/09 Tony：收盤後兩行「收盤／12/09」
   else if (day) ld.textContent=day.slice(5).replace("-","/");
   ld.style.whiteSpace="nowrap"; ld.hidden = !day || bView!==1;
@@ -4635,7 +4655,10 @@ async function fetchLive(force){
       const s = String(r[0]??"").trim(), px = gsNum(r[2]);
       if (!s || px==null) continue;
       got.add(s);
-      const tt = String(r[5]??""), day = /^\d{4}-\d{2}-\d{2}/.test(tt) ? tt.slice(0,10) : today();
+      let tt = String(r[5]??"");
+      if (/^\d/.test(s) && /^\d{4}-\d{2}-\d{2} \d\d:\d\d/.test(tt) && tt.slice(0,10) > tpeToday()){   // 12/18：台股 F 欄曾多加 8 小時（上櫃 5381/3491/6182），跳到明天 → 扣回 8 小時（還原成當天 21:30 這種，仍算收盤）
+        const t0 = new Date(Date.parse(tt.slice(0,16).replace(" ","T")+"Z") - 8*36e5).toISOString(); tt = t0.slice(0,10)+" "+t0.slice(11,16); }
+      const day = /^\d{4}-\d{2}-\d{2}/.test(tt) ? tt.slice(0,10) : today();
       const chg = gsNum(r[3]), prev = gsNum(r[4]);
       const id = `${s}_${day}`, cur = dbPrices.find(p=>p.id===id);   // 12/09：跟試算表裡的比，不跟即時價比（不然每次都會重寫）
       if (!cur || Math.abs(cur.close-px)>1e-9 || (cur.chg??null)!==chg || cur.src!=="Google Finance")
@@ -5812,7 +5835,8 @@ function renderHome(){
     if (me.warn.length) sec.appendChild(hEl("div", "hm-warn", "⚠ " + me.warn.join("；")));
     // 今日淨值快照（只在資料完整時存）
     const complete = me.total>0 && !me.warn.some(w=>/缺/.test(w));
-    if (db && complete){
+    const liveStale = prices.some(p=>p.src==="即時" && !liveMktOn(/^\d/.test(p.symbol)));   // 12/18：收盤後還蓋著即時價（試算表沒更新到收盤）時不存快照，免得把盤中價存進 db_networth（12/18 06:47 就存了 cathay-us 621,945，正確 624,439）
+  if (db && complete && !liveStale){
       const d = today(), id = o==="tony" ? d : `${o}_${d}`, cur = hNet.find(x=>x.id===id), key = id+":"+Math.round(me.total);
       if ((!cur || !cur.byAcct || (me.byAcct && me.byAcct['ctbc-pocket']!=null && !(cur.parts && cur.parts.stockPocket!=null)) || Math.abs(cur.total-me.total)>=1) && hLastSaved[o]!==key && (!cur || !liveAt || Date.now()-(hSavedAt[o]||0) > 10*60e3)){
         hLastSaved[o] = key; hSavedAt[o] = Date.now();
