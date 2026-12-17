@@ -2813,7 +2813,7 @@ function liveSyms(){
 }
 async function liveTick(){
   if (document.hidden || liveBusy2 || !window.hqLive || Date.now() < liveNext || !allTrades.length) return;
-  const twOn = mktOpen("Asia/Taipei", 8*60+59, 13*60+36), usOn = mktOpen("America/New_York", 9*60+29, 16*60+3);
+  const twOn = mktOpen("Asia/Taipei", 9*60, 13*60+36), usOn = mktOpen("America/New_York", 9*60+30, 16*60+3);   // 12/17 根治：以前 08:59／09:29 就開始抓，那 1 分鐘抓到的是盤前試撮價（Tony 08:32 賈維斯看到 2330 2080）。開盤前一律用試算表報價（昨收），跟賈維斯 v71 同一條規則
   if (!twOn && !usOn) return;
   const L = liveSyms(), syms = [...(twOn?L.tw:[]), ...(usOn?L.us:[])]; if (!syms.length) return;
   liveBusy2 = true;
@@ -4432,6 +4432,28 @@ function boardCard(r, totMV, usd){
   if (st.memo){ const d=document.createElement("div"); d.style.color="var(--muted)"; d.textContent=st.memo; lv.appendChild(d); }
   c.appendChild(lv); return c;
 }
+// 12/17 策略稽核 M2：卡片的買賣點要跟計算核心（今買賣）同一套算法，不能自己另算一套
+// (a) 單日跌幅買點的基準＝下一張單的「昨收」：台北交易日 13:30 前、報價是今天的（盤中即時價）→ 用前收；
+//     其他時間（盤前、收盤後、週末、休市日）最新那筆就是下一張單的昨收 → 用它的收盤。舊寫法盤外用「前一天的前收」，買點會差一天。
+function twRefPx(lc, now){
+  if (!lc) return null;
+  now = now || new Date();
+  const ds = new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Taipei"}).format(now);
+  const hm = new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Taipei",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(now);
+  return (isBizDay(ds, "TW") && hm < "13:30" && lc.date === ds) ? prevOf(lc) : lc.close;
+}
+// (b) 分階停利的股數：和計算核心 engCompute_ 同一條（整張時不足 1 張最少賣 minLots 張，持股不到 1 張就是 0＝不出單）
+function twLadderQty(S, shares){
+  let n = Math.floor(shares*(S.sellFraction||1)+1e-9);
+  if (S.wholeLots){ n = Math.floor(n/1000)*1000; if (S.minLots && n < S.minLots*1000) n = Math.min(S.minLots*1000, Math.floor(shares/1000)*1000); }
+  return n;
+}
+// (c) 分階停利現在在第幾階：以計算核心重播的結果（engineState）為準，讀不到或超過 10 天才用策略的 currentStage
+function engineStageOf(sym){
+  const bk = window.engineSt?.[ENGINE_BOOK[bAcct]], e = bk?.symbols?.[sym], asOf = String(bk?.asOf||"").slice(0,10);
+  if (!e || !(+e.stage > 0) || !/^\d{4}-\d\d-\d\d$/.test(asOf) || (Date.parse(today()) - Date.parse(asOf))/864e5 > 10) return null;
+  return +e.stage;
+}
 function twCard(r, totMV, usd, tw){
   const saved = books; books = []; const c = boardCard(r, totMV, usd); books = saved; twBook = bookFor(bAcct);
   const name = c.querySelector(".bh > b");
@@ -4441,11 +4463,11 @@ function twCard(r, totMV, usd, tw){
   const B = tw.buy, S = tw.sell;
   const within = twBook?.pricing?.sellShowWithin ?? 0.06;
   const stopBW = B?.stopBuyWeightPct!=null && wt!=null && wt*100>B.stopBuyWeightPct;
-  const stopBP = B?.stopBuyPrice!=null && close!=null && close>B.stopBuyPrice;
+  const refBP = twRefPx(r.lc), stopBP = B?.stopBuyPrice!=null && refBP!=null && refBP>B.stopBuyPrice;   // 12/17 Tony 定：停買價拿昨收比（和計算核心同一個昨收）
   const stopB = stopBW || stopBP;
   const stopS = S?.minWeightPct!=null && wt!=null && r.h && wt*100<S.minWeightPct;
   if (stopBW) flag(`佔比>${B.stopBuyWeightPct}% 停買`);
-  if (stopBP) flag(`股價>${fmt(B.stopBuyPrice,0)} 停買`);
+  if (stopBP) flag(`昨收>${fmt(B.stopBuyPrice,0)} 停買`);
   if (stopS) flag(`佔比<${S.minWeightPct}% 停賣`);
   const dcaStop = tw.dca?.stopWeightPct!=null && wt!=null && wt*100>tw.dca.stopWeightPct;
   if (dcaStop) flag(`佔比>${tw.dca.stopWeightPct}% 停定投`);
@@ -4463,12 +4485,16 @@ function twCard(r, totMV, usd, tw){
   // 停利：分階賣出（依未實現報酬率）
   let sellPx = null;
   if (S?.type==="stageLadder" && r.h && r.h.shares>0 && close!=null){
-    const stage = Math.min(Math.max(tw.currentStage||1,1), S.stages.length), sg = S.stages[stage-1], avg = r.h.cost/r.h.shares;
+    const stage0 = engineStageOf(r.s) ?? Math.max(tw.currentStage||1,1), avg = r.h.cost/r.h.shares;
+    if (stage0 > S.stages.length) line("停利", `${S.stages.length} 階都賣完了${S.afterSell?"（"+S.afterSell+"）":""}`);
+    else {
+    const stage = stage0, sg = S.stages[stage-1];
     sellPx = tickUp(r.s, avg*(1+sg.targetPct/100)*(1+FEE_B+0.003));
-    let n = Math.floor(r.h.shares*(S.sellFraction||1)+1e-9); if (S.wholeLots) n = Math.floor(n/1000)*1000;
+    const n = twLadderQty(S, r.h.shares);
     const dist = (sellPx-close)/close;
-    line(`停利第 ${stage} 階（報酬 >${sg.targetPct}%，賣 ${n>=1000&&n%1000===0?(n/1000)+" 張":fmt(n,0)+" 股"}）`, `${pf(r.s,sellPx)}（距 ${pctS(dist)}）${stopS?"・停賣":""}`, dist<=within && !stopS, true);
+    line(`停利第 ${stage} 階（報酬 >${sg.targetPct}%，${n>0 ? "賣 "+(n>=1000&&n%1000===0?(n/1000)+" 張":fmt(n,0)+" 股") : "持股不到 1 張，不出單"}）`, `${pf(r.s,sellPx)}（距 ${pctS(dist)}）${stopS?"・停賣":""}`, n>0 && dist<=within && !stopS, true);
     if (sg.resetBelowPct!=null) line(`跌破報酬 ${sg.resetBelowPct}%`, `回第 ${stage-1} 階`);
+    }
   }
   // 停利：單一目標價
   if (S?.type==="targetPrice" && r.h && r.h.shares>0 && close!=null){
@@ -4485,12 +4511,12 @@ function twCard(r, totMV, usd, tw){
   }
   // 買入：單日跌幅觸發
   if (B?.type==="dailyDrop" && close!=null){
-    const prev = prevOf(r.lc);
+    const prev = twRefPx(r.lc);   // 12/17 稽核 M2a：和今買賣同一個「昨收」
     if (prev){
       const px = tickDn(r.s, prev*(1-B.dropPct/100)*(1-FEE_B)), dist = (close-px)/close;
       const qty = B.lots ? `${B.lots} 張` : B.shares ? `${B.shares} 股` : B.amount ? `${fmt(B.amount,0)} 元` : "";
-      const cancel = sellPx!=null && px>sellPx;
-      line(`買點 單日跌 >${B.dropPct}%${qty?"（買 "+qty+"）":""}`, `${pf(r.s,px)}（距 −${(Math.max(dist,0)*100).toFixed(1)}%）${stopB?"・停買":cancel?"・高於停利價取消":""}`, dist<=within && !stopB && !cancel, true);
+      // 12/17 稽核：台股策略沒有「買價高於停利價取消」這條（那是美股階梯的防倒掛），計算核心也不做，卡片拿掉以免兩邊不一致
+      line(`買點 單日跌 >${B.dropPct}%${qty?"（買 "+qty+"）":""}`, `${pf(r.s,px)}（距 −${(Math.max(dist,0)*100).toFixed(1)}%）${stopB?"・停買":""}`, dist<=within && !stopB, true);
     } else line("買點", "需要前一日收盤價");
   }
   (tw.rules||[]).forEach(t=>{ const d=document.createElement("div"); d.style.color="var(--muted)"; d.textContent=t; lv.appendChild(d); });
