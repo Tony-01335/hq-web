@@ -8,7 +8,7 @@
 // Tony 回答過的差額當成已知的進出（12/17）：同一天餘額後來又變（例如早上記一次、下午換匯後再記一次），回答過的那部分照樣扣掉，只問多出來的
 const ANS_SKIP = new Set(["晚點再說","餘額記錯","股息"]);
 function ansFlows(u){ return rcAns.filter(a=>a.unit===u.id && !a.entry && a.seen && typeof a.amt==="number" && !ANS_SKIP.has(a.label))
-  .map(a=>({id:"a:"+a.id, acct:u.ids[0], amt:a.amt, lo:addD(a.seen,-3), hi:a.seen, date:a.seen, label:a.label+"（你確認過）"})); }
+  .map(a=>({id:"a:"+a.id, acct:u.ids[0], amt:a.amt, lo:addD(a.seen,-3), hi:a.seen, date:a.seen, label:a.label+"（你確認過）", principal:a.label==="本金投入" ? a.amt : 0})); }
 // 證券戶 → 交割銀行帳戶（推定，Tony 確認後可改）
 const SETTLE = {"fubon-sec":"fubon-cash","cathay-us":"cathay-usd","ctbc-pocket":"ctbc-cash","c-sec":"c-cash","vault-sec":"vault-cash"};
 const REBATE = new Set(["fubon-cash","vault-cash","c-cash","ctbc-cash"]);   // 月初手續費折讓會入的帳戶
@@ -162,7 +162,7 @@ function compute(){
   // 台幣那邊用上了換匯 → 外幣那邊的差額改成「換匯＋該交割的交易」對上
   fxq.forEach(f=>{ if (!used.has(f.id)) return; const r = f.src, q = f.q;
     r.asks = r.asks.filter(z=>z!==q); r.waits = r.waits.filter(z=>z!==q); f.tr.forEach(t=>used.add(t.id)); r.missing = r.missing.filter(m=>!used.has(m.id));
-    r.segs.push({from:q.from, to:q.to, d:q.amt, items:f.tr.concat([{id:f.id, amt:f.x, date:q.seen, label:f.x>0?"換匯：台幣換成美金":"換匯：美金換成台幣"}]), rule:"", rem:0}); });
+    r.segs.push({from:q.from, to:q.to, d:q.amt, items:f.tr.concat([{id:f.id, amt:f.x, date:q.seen, label:f.x>0?(Object.keys(SETTLE).some(k=>SETTLE[k]===r.u.ids.find(i=>i===SETTLE[k]))?"換匯：台幣換成美金（美股本金投入）":"換匯：台幣換成美金"):"換匯：美金換成台幣（美股本金取回）", principal:f.x}]), rule:"", rem:0}); });
   // 同一人兩個單位一進一出同金額 → 自己轉帳
   const all = Object.values(out);
   all.forEach(x=>x.asks.forEach(q=>{ if (q.pair) return;
@@ -448,4 +448,10 @@ window.claude?.use?.("db")?.then?.(d=>{ if (!d) return; rcDb = d;
     rcAns = all.filter(x=>x.unit && !x.kind); rcOv = all.filter(x=>x.kind==="override"); rcLog = all.filter(x=>x.kind==="log").sort((a,b)=>(b.at||"").localeCompare(a.at||"")); rer(); }, ()=>{});
 });
 window.reconResult = result;   // 測試／除錯用
+// 本金投入清單（12/17）：之後算本金／資產報酬率的地方讀這裡。含換匯成美金（美股本金，美元）與 Tony 回答「本金投入」（小C／小金庫，台幣）
+window.reconPrincipal = () => { const R = result() || {}, out = [];
+  Object.values(R).forEach(x=>{ (x.segs||[]).forEach(g=>{ g.items.forEach(f=>{ if (f.principal) out.push({owner:x.u.owner, cur:x.u.cur, date:f.date, amt:f.principal, src:String(f.id).startsWith("fx:")?"換匯":"回答"}); });
+      if (g.rule && /本金/.test(g.rule)) out.push({owner:x.u.owner, cur:x.u.cur, date:g.to, amt:g.rem, src:"規則"}); });
+    (x.okAsks||[]).forEach(q=>{ if (q.answer && q.answer.label==="本金投入") out.push({owner:x.u.owner, cur:x.u.cur, date:q.seen, amt:q.amt, src:"回答"}); }); });
+  return out.sort((a,b)=>a.date<b.date?-1:1); };
 })();
