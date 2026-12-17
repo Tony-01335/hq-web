@@ -276,7 +276,7 @@ function ruleRow(f, isB){
     + `<span class="rcbtns rcmini"><button data-ru="${esc(f.id)}" data-b="${isB?1:0}" data-a="${on?"off":"on"}">${on?"停用":"啟用"}</button>${isB?"":`<button data-ru="${esc(f.id)}" data-b="0" data-a="del">刪除</button>`}</span></div>`;
 }
 function logRows(list){
-  return list.slice(0, 10).map(l=>`<div class="rcit"><span class="rcdot ${l.undone?"rc-wait":"rc-ok"}">${l.undone?"↺":"•"}</span><div>${esc(l.desc)}<div class="rcd">${esc((l.at||"").slice(5,16).replace("T"," "))}${l.undone?"・已復原":""}</div></div>`
+  return list.slice().sort((a,b)=>(b.at||"")<(a.at||"")?-1:(b.at||"")>(a.at||"")?1:0).slice(0, 10).map(l=>`<div class="rcit"><span class="rcdot ${l.undone?"rc-wait":"rc-ok"}">${l.undone?"↺":"•"}</span><div>${esc(l.desc)}<div class="rcd">${esc((l.at||"").slice(5,16).replace("T"," "))}${l.undone?"・已復原":""}</div></div>`
     + (l.undone ? "<span></span>" : `<span class="rcbtns rcmini"><button data-undo="${esc(l.id)}">復原</button></span>`) + `</div>`).join("");
 }
 function weekSummary(){
@@ -318,7 +318,9 @@ function openDetail(uid){
   h.push(`<div class="rceq"><span>實際餘額變動</span><span class="num ${real>=0?"rcup":"rcdn"}">${sgn(real,dp)}</span>`
     + `<span>系統查得到的進出</span><span class="num">${sgn(Math.round((known+okA)*100)/100,dp)}</span>`
     + `<span class="rctot">對不上</span><span class="num rctot">${sgn(Math.round((real-known-okA)*100)/100,dp)}</span></div>`);
-  const open = x.open;
+  // 排序規則（Tony 12/17）：明細每一區都照日期新到舊（銀行實際動的那天，同一天照算出來的先後倒過來）
+  const byNew = (ka, kb) => ka < kb ? 1 : ka > kb ? -1 : 0;
+  const open = x.open.slice().sort((a,b)=>byNew(a.seen,b.seen));
   if (open.length || x.missing.length){
     h.push(`<div class="rclbl">待確認</div>`);
     open.forEach((q,i)=>{
@@ -328,23 +330,25 @@ function openDetail(uid){
         + `<p class="rcguess">我猜是：<b>${esc(g)}</b></p><div class="rcbtns"><button class="rcpri" data-q="${i}" data-l="${esc(g)}">對</button><button data-more="${i}">不對，是…</button><button data-q="${i}" data-l="晚點再說">晚點再說</button></div>`
         + `<div class="rcbtns rcmore" hidden>${choices(u,q).filter(c=>c!==g).map(c=>`<button data-q="${i}" data-l="${esc(c)}">${c==="股息"?"股息（記一筆）":esc(c)}</button>`).join("")}</div></div>`);
     });
-    x.missing.forEach(f=>{
+    x.missing.slice().sort((a,b)=>byNew(a.hi,b.hi)).forEach(f=>{
       h.push(`<div class="rcask"><p><b>${esc(f.label)} ${sgn(f.amt,dp)}</b><br><small>交易頁 ${md(f.date)} 有記，但到 ${md(f.hi)} 銀行都沒看到這筆。日期或金額是不是記錯？</small></p>`
         + `<div class="rcbtns">${f.t ? `<button data-t="${esc(f.t.id)}">打開這筆交易</button>` : ""}<button data-ovf="${esc(f.id)}">不是這個帳戶，別再配</button></div></div>`);
     });
   }
   if (x.waits.length){
     h.push(`<div class="rclbl">等入帳（${ASK_BIZ} 個營業日內，先不問）</div>`);
-    x.waits.forEach(q=>h.push(`<div class="rcit"><span class="rcdot rc-wait">⏳</span><div>${md(q.seen)} ${q.amt>0?"多了":"少了"}<div class="rcd">可能是交割或入帳時間差，過兩天自己會對上</div></div><span class="num">${sgn(q.amt,dp)}</span></div>`));
+    x.waits.slice().sort((a,b)=>byNew(a.seen,b.seen)).forEach(q=>h.push(`<div class="rcit"><span class="rcdot rc-wait">⏳</span><div>${md(q.seen)} ${q.amt>0?"多了":"少了"}<div class="rcd">可能是交割或入帳時間差，過兩天自己會對上</div></div><span class="num">${sgn(q.amt,dp)}</span></div>`));
   }
   // 已對上：每一筆都能按「判斷錯了」推翻（Tony 12/11）
   const okL = [], wrong = attrs => `<button class="rcwrong" ${attrs}>判斷錯了</button>`;
-  segs.slice().reverse().forEach(g=>{
-    g.items.forEach(f=>okL.push(`<div class="rcit"><span class="rcdot rc-ok">✓</span><div>${esc(f.label)}<div class="rcd">${md(f.date)}${f.t?(f.t.type==="div"?" 發放":" 成交"):String(f.id).startsWith("fx:")?" 換匯":String(f.id).startsWith("a:")?" 你回答":" 記帳"}・${md(g.from)}→${md(g.to)} 這段扣入帳</div>${wrong(`data-ovf="${esc(f.id)}" data-desc="${esc(f.label)}"`)}</div><span class="num ${f.amt>=0?"rcup":"rcdn"}">${sgn(f.amt,dp)}</span></div>`));
-    if (g.rule && g.rule!=="四捨五入") okL.push(`<div class="rcit"><span class="rcdot rc-ok">✓</span><div>${esc(g.rule)}<div class="rcd">${md(g.from)}→${md(g.to)}・依規則自動判斷</div>${g.rid?wrong(`data-ovs="${g.rdate||g.to}" data-rid="${esc(g.rid)}" data-desc="${esc(g.rule)}"`):""}</div><span class="num ${g.rem>=0?"rcup":"rcdn"}">${sgn(g.rem,dp)}</span></div>`);
+  const add = (k, html) => okL.push({k, i:okL.length, html});
+  segs.forEach(g=>{
+    g.items.forEach(f=>add(g.to, `<div class="rcit"><span class="rcdot rc-ok">✓</span><div>${esc(f.label)}<div class="rcd">${md(f.date)}${f.t?(f.t.type==="div"?" 發放":" 成交"):String(f.id).startsWith("fx:")?" 換匯":String(f.id).startsWith("a:")?" 你回答":" 記帳"}・${md(g.from)}→${md(g.to)} 這段扣入帳</div>${wrong(`data-ovf="${esc(f.id)}" data-desc="${esc(f.label)}"`)}</div><span class="num ${f.amt>=0?"rcup":"rcdn"}">${sgn(f.amt,dp)}</span></div>`));
+    if (g.rule && g.rule!=="四捨五入") add(g.to, `<div class="rcit"><span class="rcdot rc-ok">✓</span><div>${esc(g.rule)}<div class="rcd">${md(g.from)}→${md(g.to)}・依規則自動判斷</div>${g.rid?wrong(`data-ovs="${g.rdate||g.to}" data-rid="${esc(g.rid)}" data-desc="${esc(g.rule)}"`):""}</div><span class="num ${g.rem>=0?"rcup":"rcdn"}">${sgn(g.rem,dp)}</span></div>`);
   });
-  x.okAsks.filter(q=>q.seen > s0.date).forEach(q=>okL.push(`<div class="rcit"><span class="rcdot rc-ok">✓</span><div>${esc(q.pair || q.answer.label)}<div class="rcd">${md(q.seen)}・${q.pair?"自己帳戶互轉":"Tony 回答"}</div></div><span class="num">${sgn(q.amt,dp)}</span></div>`));
-  if (okL.length) h.push(`<div class="rclbl">已對上</div>` + okL.join(""));
+  x.okAsks.filter(q=>q.seen > s0.date).forEach(q=>add(q.seen, `<div class="rcit"><span class="rcdot rc-ok">✓</span><div>${esc(q.pair || q.answer.label)}<div class="rcd">${md(q.seen)}・${q.pair?"自己帳戶互轉":"Tony 回答"}</div></div><span class="num">${sgn(q.amt,dp)}</span></div>`));
+  okL.sort((a,b)=>byNew(a.k,b.k) || b.i-a.i);
+  if (okL.length) h.push(`<div class="rclbl">已對上</div>` + okL.map(o=>o.html).join(""));
   else if (!open.length && !x.missing.length && !x.waits.length) h.push(`<div class="rcd" style="padding:10px 0">這段期間沒有進出。</div>`);
   // 這個帳戶的規則＋校準紀錄
   const {fx, bi} = rulesOfUnit(u);
