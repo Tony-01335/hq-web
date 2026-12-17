@@ -5,6 +5,10 @@
 // 依賴 index.html 的全域：balances、allTrades、accounts、acctOf、isTradeAcct、today、fmt、$、page、renderAcctPage、goTrade、setType、bAcct
 (function(){
 "use strict";
+// Tony 回答過的差額當成已知的進出（12/17）：同一天餘額後來又變（例如早上記一次、下午換匯後再記一次），回答過的那部分照樣扣掉，只問多出來的
+const ANS_SKIP = new Set(["晚點再說","餘額記錯","股息"]);
+function ansFlows(u){ return rcAns.filter(a=>a.unit===u.id && !a.entry && a.seen && typeof a.amt==="number" && !ANS_SKIP.has(a.label))
+  .map(a=>({id:"a:"+a.id, acct:u.ids[0], amt:a.amt, lo:addD(a.seen,-3), hi:a.seen, date:a.seen, label:a.label+"（你確認過）"})); }
 // 證券戶 → 交割銀行帳戶（推定，Tony 確認後可改）
 const SETTLE = {"fubon-sec":"fubon-cash","cathay-us":"cathay-usd","ctbc-pocket":"ctbc-cash","c-sec":"c-cash","vault-sec":"vault-cash"};
 const REBATE = new Set(["fubon-cash","vault-cash","c-cash","ctbc-cash"]);   // 月初手續費折讓會入的帳戶
@@ -54,8 +58,8 @@ function flows(from){
     let amt; if (t.type==="buy") amt = -t.amount; else if (t.type==="sell"||t.type==="div") amt = +t.amount; else return;
     if (!amt || !isFinite(amt)) return;
     // 台股一般買賣 T+2 扣／入帳，定期定額扣款日前後；美股 T+1；股息發放日前後
-    const lo = addD(t.date, t.type==="div" ? -2 : -1), hi = addBiz(t.date, 3);
-    out.push({id:"t:"+t.id, acct:sa, amt, lo, hi, date:t.date, label:SYMNAME(t)+(t.type!=="div"&&t.shares?` ${fmt(t.shares,0)} 股`:""), t});
+    const lo = addD(t.date, t.type==="div" ? -2 : -1), hi = addBiz(t.date, 3), exp = t.type==="div" ? t.date : addBiz(t.date, sa==="cathay-usd" ? 1 : 2);   // exp＝照規定該交割的日子（美股 T+1、台股 T+2）
+    out.push({id:"t:"+t.id, acct:sa, amt, lo, hi, exp, date:t.date, label:SYMNAME(t)+(t.type!=="div"&&t.shares?` ${fmt(t.shares,0)} 股`:""), t});
   });
   // 記帳：只看 Tony、1,000 元以上（小額多是信用卡／現金，銀行不會動）；不知道哪個帳戶，所以任何 Tony 台幣帳戶都可以對
   rcEntries.forEach(e=>{
@@ -88,13 +92,16 @@ function bestSubset(cand, res, u, segFrom, segTo, bal, rDate){
   const tr = cand.filter(f=>f.acct!=="*tony").slice(0, 12), en = cand.filter(f=>f.acct==="*tony" && f.lo <= (rDate||segTo)), n = tr.length;   // 記帳要在差額第一次出現那天的前後 3 天內
   let best = null;
   for (let mask = 0; mask < (1<<n); mask++){
-    let s = 0, k = 0, due = 0;
-    for (let i=0;i<n;i++) if (mask>>i&1){ s += tr[i].amt; k++; if (tr[i].hi <= segTo) due++; }
+    let s = 0, k = 0, due = 0, flex = 0;
+    for (let i=0;i<n;i++) if (mask>>i&1){ s += tr[i].amt; k++; if (tr[i].hi <= segTo) due++; flex += tr[i].flex||0; }
     const rem = Math.round((res - s)*100)/100;
+    // 換匯（flex）：台幣實際扣多少要看銀行匯率，容許估計值 ±2%；對上時把差額算進換匯那筆，顯示實際金額與匯率
+    const fix = (its, r)=>{ if (!flex || Math.abs(r) <= u.tol) return [its, r]; let done = false;
+      return [its.map(f=>{ if (done || !f.flex) return f; done = true; const amt = Math.round((f.amt + r)*100)/100; return {...f, amt, flex:0, label:f.exactLabel(amt)}; }), 0]; };
     const take = (e, r)=>{ const score = (e?100:0) - (due+(e&&e.hi<=segTo?1:0))*10 + k + (e?1:0);
-      if (!best || score < best.score) best = {score, rem:r, r: r ? "四捨五入" : "", items: tr.filter((_,i)=>mask>>i&1).concat(e?[e]:[])}; };
-    if (Math.abs(rem) <= u.tol) take(null, rem);
-    else en.forEach(e=>{ const r2 = Math.round((rem - e.amt)*100)/100; if (Math.abs(r2) <= u.tol) take(e, r2); });
+      if (!best || score < best.score){ const [items, r3] = fix(tr.filter((_,i)=>mask>>i&1).concat(e?[e]:[]), r); best = {score, rem:r3, r: r3 ? "四捨五入" : "", items}; } };
+    if (Math.abs(rem) <= u.tol + flex) take(null, rem);
+    else en.forEach(e=>{ const r2 = Math.round((rem - e.amt)*100)/100; if (Math.abs(r2) <= u.tol + flex) take(e, r2); });
   }
   if (best) return best;
   // 2) 規則（折讓、定存息、利息、房貸）：只能套在「這段一定已經發生的交易」扣完之後的餘數，避免湊數
@@ -106,14 +113,17 @@ function bestSubset(cand, res, u, segFrom, segTo, bal, rDate){
   return null;
 }
 function key(u, seen, amt){ return u.id+"|"+seen+"|"+Math.round(amt); }
-function answerFor(u, seen, amt){ return rcAns.find(a=>a.unit===u.id && a.seen===seen && Math.abs(a.amt-amt) <= Math.max(1, Math.abs(amt)*0.001)); }
+function answerFor(u, seen, amt){ return rcAns.find(a=>a.unit===u.id && !rcOv.some(o=>o.unit===u.id && o.flow==="a:"+a.id) && a.seen===seen && Math.abs(a.amt-amt) <= Math.max(1, Math.abs(amt)*0.001)); }
 
 function compute(){
   const td = today(), from = addD(td, -WINDOW), fl = flows(from), used = new Set(rcAns.filter(a=>a.entry).map(a=>"e:"+a.entry)), out = {}; ruleStats = {}; usedAll = used;   // Tony 選過「是這筆」的記帳不再拿去配別的
-  units().forEach(u=>{
+  // 換匯（12/17）：先算外幣單位，對不上的外幣差額（扣掉該交割的交易後）當成可能換匯，給同一人同銀行的台幣單位一筆 ±2% 的估計進出；台幣那邊真的用上了才算換匯
+  const fxq = [], rate = typeof usdRate==="function" ? usdRate() : null;
+  units().sort((a,b)=>(a.cur==="TWD")-(b.cur==="TWD")).forEach(u=>{
     const S = series(u, from), r = {u, segs:[], asks:[], waits:[], missing:[], S};
     out[u.id] = r; if (S.length < 2) return;
-    const pool = fl.filter(f=>(f.acct==="*tony" ? u.owner==="tony" && u.cur==="TWD" : u.ids.includes(f.acct)) && !rcOv.some(o=>o.unit===u.id && o.flow===f.id));   // Tony 說「判斷錯了」的不再拿來配
+    const fxIn = u.cur==="TWD" ? fxq.filter(q=>q.owner===u.owner && q.bank===u.bank).map(q=>q.flow) : [];
+    const pool = fl.concat(ansFlows(u), fxIn).filter(f=>(f.acct==="*tony" ? u.owner==="tony" && u.cur==="TWD" : f.acct==="fx" || u.ids.includes(f.acct)) && !rcOv.some(o=>o.unit===u.id && o.flow===f.id));   // Tony 說「判斷錯了」的不再拿來配
     let carry = 0, seen = null, carryFrom = null;
     const freeze = ()=>{ if (Math.abs(carry) > u.tol) r.asks.push({from:carryFrom, to:null, seen, amt:carry}); carry = 0; seen = null; carryFrom = null; };
     for (let i=0;i<S.length-1;i++){
@@ -140,8 +150,19 @@ function compute(){
       else r.waits.push({from:carryFrom, to:last, seen, amt:carry}); }
     // 帳上有、銀行沒動：交易的入帳／扣款期限已過，卻沒被任何一段對到
     const last = S[S.length-1].date;
-    pool.forEach(f=>{ if (f.acct!=="*tony" && !used.has(f.id) && f.lo >= S[0].date && f.hi < last && bizBetween(f.hi, td) >= 1) r.missing.push(f); });
+    pool.forEach(f=>{ if (f.acct!=="*tony" && !f.flex && !String(f.id).startsWith("a:") && !used.has(f.id) && f.lo >= S[0].date && f.hi < last && bizBetween(f.hi, td) >= 1) r.missing.push(f); });
+    if (u.cur!=="TWD" && rate) r.asks.concat(r.waits).forEach(q=>{
+      const tr = pool.filter(f=>!used.has(f.id) && f.t && f.lo <= q.to && f.exp <= q.to), x = Math.round((q.amt - tr.reduce((t,f)=>t+f.amt,0))*100)/100;
+      const id = "fx:"+u.id+"|"+q.seen; if (Math.abs(x) < 50 || rcOv.some(o=>o.unit===u.id && o.flow===id)) return;
+      const est = -Math.round(x*rate), buy = x > 0, U = "US$"+fmt(Math.abs(x),2);
+      fxq.push({owner:u.owner, bank:u.bank, x, q, tr, src:r, id, flow:{id, acct:"fx", amt:est, flex:Math.abs(est)*0.02, lo:q.from, hi:q.seen, date:q.seen,
+        label:`換匯：${buy?"買":"賣"}美金 ${U}（約，匯率 ${rate}）`, exactLabel:amt=>`換匯：${buy?"買":"賣"}美金 ${U}（匯率 ${(Math.abs(amt)/Math.abs(x)).toFixed(2)}）`}});
+    });
   });
+  // 台幣那邊用上了換匯 → 外幣那邊的差額改成「換匯＋該交割的交易」對上
+  fxq.forEach(f=>{ if (!used.has(f.id)) return; const r = f.src, q = f.q;
+    r.asks = r.asks.filter(z=>z!==q); r.waits = r.waits.filter(z=>z!==q); f.tr.forEach(t=>used.add(t.id)); r.missing = r.missing.filter(m=>!used.has(m.id));
+    r.segs.push({from:q.from, to:q.to, d:q.amt, items:f.tr.concat([{id:f.id, amt:f.x, date:q.seen, label:f.x>0?"換匯：台幣換成美金":"換匯：美金換成台幣"}]), rule:"", rem:0}); });
   // 同一人兩個單位一進一出同金額 → 自己轉帳
   const all = Object.values(out);
   all.forEach(x=>x.asks.forEach(q=>{ if (q.pair) return;
@@ -157,7 +178,7 @@ function compute(){
 }
 let cache = null, cacheSig = "";
 function result(){
-  const sig = [balances.length, allTrades.length, rcEntries.length, rcAns.length, rcAns.filter(a=>a.entry).length, rcOv.length, JSON.stringify(RULES), accounts.length, today(), hol().length, balances.reduce((s,b)=>s+(b.updatedAt||"").length+b.amount,0)].join("|");
+  const sig = [balances.length, allTrades.length, rcEntries.length, rcAns.length, rcAns.filter(a=>a.entry).length, rcOv.length, JSON.stringify(RULES), accounts.length, today(), hol().length, typeof usdRate==="function" ? usdRate() : "", balances.reduce((s,b)=>s+(b.updatedAt||"").length+b.amount,0)].join("|");
   if (sig !== cacheSig){ try { cache = compute(); } catch(e){ console.error("recon", e); cache = {}; } cacheSig = sig; }
   return cache;
 }
@@ -301,7 +322,7 @@ function openDetail(uid){
   // 已對上：每一筆都能按「判斷錯了」推翻（Tony 12/11）
   const okL = [], wrong = attrs => `<button class="rcwrong" ${attrs}>判斷錯了</button>`;
   segs.slice().reverse().forEach(g=>{
-    g.items.forEach(f=>okL.push(`<div class="rcit"><span class="rcdot rc-ok">✓</span><div>${esc(f.label)}<div class="rcd">${md(f.date)}${f.t?(f.t.type==="div"?" 發放":" 成交"):" 記帳"}・${md(g.from)}→${md(g.to)} 這段扣入帳</div>${wrong(`data-ovf="${esc(f.id)}" data-desc="${esc(f.label)}"`)}</div><span class="num ${f.amt>=0?"rcup":"rcdn"}">${sgn(f.amt,dp)}</span></div>`));
+    g.items.forEach(f=>okL.push(`<div class="rcit"><span class="rcdot rc-ok">✓</span><div>${esc(f.label)}<div class="rcd">${md(f.date)}${f.t?(f.t.type==="div"?" 發放":" 成交"):String(f.id).startsWith("fx:")?" 換匯":String(f.id).startsWith("a:")?" 你回答":" 記帳"}・${md(g.from)}→${md(g.to)} 這段扣入帳</div>${wrong(`data-ovf="${esc(f.id)}" data-desc="${esc(f.label)}"`)}</div><span class="num ${f.amt>=0?"rcup":"rcdn"}">${sgn(f.amt,dp)}</span></div>`));
     if (g.rule && g.rule!=="四捨五入") okL.push(`<div class="rcit"><span class="rcdot rc-ok">✓</span><div>${esc(g.rule)}<div class="rcd">${md(g.from)}→${md(g.to)}・依規則自動判斷</div>${g.rid?wrong(`data-ovs="${g.rdate||g.to}" data-rid="${esc(g.rid)}" data-desc="${esc(g.rule)}"`):""}</div><span class="num ${g.rem>=0?"rcup":"rcdn"}">${sgn(g.rem,dp)}</span></div>`);
   });
   x.okAsks.filter(q=>q.seen > s0.date).forEach(q=>okL.push(`<div class="rcit"><span class="rcdot rc-ok">✓</span><div>${esc(q.pair || q.answer.label)}<div class="rcd">${md(q.seen)}・${q.pair?"自己帳戶互轉":"Tony 回答"}</div></div><span class="num">${sgn(q.amt,dp)}</span></div>`));
