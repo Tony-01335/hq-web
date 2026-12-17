@@ -4722,8 +4722,9 @@ const EXPENSE_FORCE=["給","外勞","外傭","外佣","看護"];
 const STORE_RE=/[7７]\s*[-－]\s*(?:[1１]{2}|eleven)|[7７][1１]{2}|小七|統一超商|全家|萊爾富|ok\s*(?:超商|mart)|hi-?life/i;
 function pickCat(text,k,w){
   if(k==="expense"&&w==="父母") return "孝親費";
-  const low=(text||"").toLowerCase(); let best=null, bl=0;
-  CATS[k].forEach(c=>(KEYWORDS[c]||[]).forEach(x=>{ if(x.length>bl&&low.includes(x)){best=c;bl=x.length} }));
+  const low=(text||"").toLowerCase(); let best=null, bl=0, bw="";
+  CATS[k].forEach(c=>(KEYWORDS[c]||[]).forEach(x=>{ if(x.length>bl&&low.includes(x)){best=c;bl=x.length;bw=x} }));
+  if(best==="教育"&&/^(房租|租屋)$/.test(bw)&&w!=="小孩") best=null;   // 12/17 和賈維斯 v78 同一條：Tony 定的是「小孩外地念書的房租」＝教育；沒講是小孩就請他點分類
   if(!best&&k==="expense"&&STORE_RE.test(low)) best="居家";   // 只寫超商名、沒有品項＝居家（同「超商」）
   if(!best&&k==="expense"&&w!=="自己"&&low.includes("給")) best="零用紅包";   // 「給老婆 5000」沒說用途＝零用紅包
   if(best==="旅遊"&&w==="朋友") best="零用紅包";   // Tony 12/11：朋友的機票住宿＝送錢給朋友；自己老婆小孩的才是旅遊
