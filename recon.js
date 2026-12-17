@@ -46,9 +46,24 @@ function units(){
 }
 // 單位的每日餘額：每個有記餘額的日期，各帳戶取當天以前最後一筆相加
 function series(u, from){
+  // 12/17：同一天記好幾次，資料服務會把被蓋掉的舊值留在 hist [{amount, at}]；這些也當成當天的時間點，早上和下午的變動才不會混在一起。
+  // 沒有 hist 的舊資料：每天一個點（當天最後的值），和以前完全一樣。
   const bs = balances.filter(b=>u.ids.includes(b.account));
-  const dates = [...new Set(bs.map(b=>b.date))].filter(d=>d>=from).sort();
-  return dates.map(d=>{ let s = 0; u.ids.forEach(id=>{ let x=null; bs.forEach(b=>{ if (b.account===id && b.date<=d && (!x||b.date>x.date)) x=b; }); if (x) s+=x.amount; }); return {date:d, amt:Math.round(s*100)/100}; });
+  const pts = new Map();
+  bs.forEach(b=>{ if (b.date < from) return; pts.set(b.date+"|~", {date:b.date, at:"~"});
+    (Array.isArray(b.hist) ? b.hist : []).forEach(h=>{ if (h && h.at && h.at < (b.updatedAt||"~")) pts.set(b.date+"|"+h.at, {date:b.date, at:h.at}); }); });
+  const valAt = (id, p) => { let x = null; bs.forEach(b=>{ if (b.account===id && b.date<p.date && (!x||b.date>x.date)) x=b; });
+    const row = bs.find(b=>b.account===id && b.date===p.date);
+    if (!row || p.at==="~" || (row.updatedAt||"~") <= p.at) return row ? row.amount : x ? x.amount : null;
+    const h = (Array.isArray(row.hist) ? row.hist : []).filter(h=>h && h.at && h.at <= p.at).sort((a,b)=>a.at<b.at?-1:1).pop();
+    return h ? h.amount : x ? x.amount : null; };
+  const out = [];
+  [...pts.values()].sort((a,b)=>a.date!==b.date ? (a.date<b.date?-1:1) : (a.at<b.at?-1:1)).forEach(p=>{
+    let s = 0; u.ids.forEach(id=>{ const v = valAt(id, p); if (v!=null) s += v; }); const amt = Math.round(s*100)/100;
+    const prev = out[out.length-1];
+    if (p.at!=="~" && prev && prev.amt===amt) return;   // 時間點沒變化就不另外切一段
+    out.push({date:p.date, at:p.at, amt}); });
+  return out;
 }
 const SYMNAME = t => t.symbol + (t.type==="div" ? " 股息" : t.type==="sell" ? " 賣出" : " 買進");
 function flows(from){
@@ -130,7 +145,9 @@ function compute(){
       const a = S[i], b = S[i+1], d = Math.round((b.amt-a.amt)*100)/100;
       if (carry && bizBetween(seen, b.date) > ASK_BIZ+1) { r.asks.push({from:carryFrom, to:a.date, seen, amt:carry}); carry = 0; seen = null; carryFrom = null; }
       const lo = carryFrom || a.date;
-      const cand = pool.filter(f=>!used.has(f.id) && f.lo <= b.date && f.hi >= lo)
+      // 換匯（估計值）如果後面同期間另一段剛好就是這個金額（例：早上記卡費、下午換匯後再記），留給那一段
+      const later = f => S.some((z,k)=>k>i+1 && z.date <= f.hi && Math.abs((z.amt - S[k-1].amt) - f.amt) <= f.flex);
+      const cand = pool.filter(f=>!used.has(f.id) && f.lo <= b.date && f.hi >= lo && !(f.flex && later(f)))
         .sort((x,y)=>((x.acct==="*tony")-(y.acct==="*tony")) || Math.abs(Date.parse(x.date)-Date.parse(b.date))-Math.abs(Date.parse(y.date)-Date.parse(b.date)));   // 交易優先，記帳其次
       let m = carry ? bestSubset(cand, carry+d, u, carryFrom, b.date, b.amt, seen) : null, withCarry = !!m;
       if (!m) m = bestSubset(cand, d, u, a.date, b.date, b.amt);
@@ -322,8 +339,8 @@ function openDetail(uid){
   // 已對上：每一筆都能按「判斷錯了」推翻（Tony 12/11）
   const okL = [], wrong = attrs => `<button class="rcwrong" ${attrs}>判斷錯了</button>`;
   segs.slice().reverse().forEach(g=>{
-    g.items.forEach(f=>okL.push(`<div class="rcit"><span class="rcdot rc-ok">✓</span><div>${esc(f.label)}<div class="rcd">${md(f.date)}${f.t?(f.t.type==="div"?" 發放":" 成交"):String(f.id).startsWith("fx:")?" 換匯":String(f.id).startsWith("a:")?" 你回答":" 記帳"}・${md(g.from)}→${md(g.to)} 這段扣入帳</div>${wrong(`data-ovf="${esc(f.id)}" data-desc="${esc(f.label)}"`)}</div><span class="num ${f.amt>=0?"rcup":"rcdn"}">${sgn(f.amt,dp)}</span></div>`));
-    if (g.rule && g.rule!=="四捨五入") okL.push(`<div class="rcit"><span class="rcdot rc-ok">✓</span><div>${esc(g.rule)}<div class="rcd">${md(g.from)}→${md(g.to)}・依規則自動判斷</div>${g.rid?wrong(`data-ovs="${g.rdate||g.to}" data-rid="${esc(g.rid)}" data-desc="${esc(g.rule)}"`):""}</div><span class="num ${g.rem>=0?"rcup":"rcdn"}">${sgn(g.rem,dp)}</span></div>`);
+    g.items.forEach(f=>okL.push(`<div class="rcit"><span class="rcdot rc-ok">✓</span><div>${esc(f.label)}<div class="rcd">${md(f.date)}${f.t?(f.t.type==="div"?" 發放":" 成交"):String(f.id).startsWith("fx:")?" 換匯":String(f.id).startsWith("a:")?" 你回答":" 記帳"}・${g.from===g.to?md(g.to)+" 當天再記":md(g.from)+"→"+md(g.to)} 這段扣入帳</div>${wrong(`data-ovf="${esc(f.id)}" data-desc="${esc(f.label)}"`)}</div><span class="num ${f.amt>=0?"rcup":"rcdn"}">${sgn(f.amt,dp)}</span></div>`));
+    if (g.rule && g.rule!=="四捨五入") okL.push(`<div class="rcit"><span class="rcdot rc-ok">✓</span><div>${esc(g.rule)}<div class="rcd">${g.from===g.to?md(g.to)+" 當天再記":md(g.from)+"→"+md(g.to)}・依規則自動判斷</div>${g.rid?wrong(`data-ovs="${g.rdate||g.to}" data-rid="${esc(g.rid)}" data-desc="${esc(g.rule)}"`):""}</div><span class="num ${g.rem>=0?"rcup":"rcdn"}">${sgn(g.rem,dp)}</span></div>`);
   });
   x.okAsks.filter(q=>q.seen > s0.date).forEach(q=>okL.push(`<div class="rcit"><span class="rcdot rc-ok">✓</span><div>${esc(q.pair || q.answer.label)}<div class="rcd">${md(q.seen)}・${q.pair?"自己帳戶互轉":"Tony 回答"}</div></div><span class="num">${sgn(q.amt,dp)}</span></div>`));
   if (okL.length) h.push(`<div class="rclbl">已對上</div>` + okL.join(""));
