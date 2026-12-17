@@ -22,7 +22,7 @@ const BUILTIN = [
   {id:"semi",   label:"活存利息",   desc:"6 月、12 月 19～26 號的小額入帳"}];
 const bOn = id => !(RULES.off||[]).includes(id);
 const WINDOW = 30, SHOW = 14, ASK_BIZ = 2;   // 算 30 天、明細顯示 14 天、等 2 個營業日才問
-let usedAll = new Set(), rcEntries = [], rcAns = [], rcOv = [], rcLog = [], rcDb = null, rcReady = false, ruleStats = {};   // 記帳讀到前不顯示，避免薪資等先閃「?」
+let rcTx = [], usedAll = new Set(), rcEntries = [], rcAns = [], rcOv = [], rcLog = [], rcDb = null, rcReady = false, ruleStats = {};   // 記帳讀到前不顯示，避免薪資等先閃「?」
 
 const addD = (s, n) => { const d = new Date(s+"T00:00:00Z"); d.setUTCDate(d.getUTCDate()+n); return d.toISOString().slice(0,10); };
 const dow = s => new Date(s+"T00:00:00Z").getUTCDay();
@@ -194,8 +194,25 @@ function compute(){
   fxq.forEach(f=>{ if (!used.has(f.id)) return; const r = f.src, q = f.q;
     r.asks = r.asks.filter(z=>z!==q); r.waits = r.waits.filter(z=>z!==q); f.tr.forEach(t=>used.add(t.id)); r.missing = r.missing.filter(m=>!used.has(m.id));
     r.segs.push({from:q.from, to:q.seen, fromT:q.fromT, toT:q.seenT, d:q.amt, items:f.tr.concat([{id:f.id, amt:f.x, date:q.seen, label:f.x>0?(Object.keys(SETTLE).some(k=>SETTLE[k]===r.u.ids.find(i=>i===SETTLE[k]))?"換匯：台幣換成美金（美股本金投入）":"換匯：台幣換成美金"):"換匯：美金換成台幣（美股本金取回）", principal:f.x}]), rule:"", rem:0}); });
-  // 同一人兩個單位一進一出同金額 → 自己轉帳
+  // 12/17 銀行明細（捷徑截「帳戶明細」畫面時資料服務存 db_recon tx_<帳戶>，每筆 {d 日期, s 摘要, a 金額}）
+  // 1) 已對上的每一筆，找同日期範圍同金額的明細，標上銀行摘要  2) 對不上的差額，如果這段明細剛好加起來等於差額，就拆成一筆一筆，各自再去配轉帳／記帳
   const all = Object.values(out);
+  all.forEach(x=>{
+    const rows = []; rcTx.forEach(t=>{ if (x.u.ids.includes(t.acct)) t.rows.forEach((r,i)=>{ if (r && r.d && isFinite(r.a) && r.d >= from) rows.push({id:"x:"+t.acct+"|"+r.d+"|"+i, d:r.d, s:String(r.s||""), a:+r.a}); }); });
+    if (!rows.length) return; x.hasTx = true; const usedR = new Set();
+    const inR = (r, lo, hi) => !usedR.has(r.id) && r.d >= lo && r.d <= hi;
+    x.segs.forEach(g=>g.items.forEach(f=>{ const r = rows.find(r=>inR(r, g.from, g.to) && Math.abs(r.a - f.amt) <= x.u.tol); if (r){ usedR.add(r.id); f.bank = r.s; } }));
+    const split = list => { const outL = []; list.forEach(q=>{
+      const c = rows.filter(r=>inR(r, q.from, q.to || q.seen)).slice(0, 14), n = c.length; let hit = 0;
+      for (let m = 1; m < (1<<n) && !hit; m++){ let sum = 0; for (let i=0;i<n;i++) if (m>>i&1) sum += c[i].a; if (Math.abs(sum - q.amt) <= x.u.tol) hit = m; }
+      if (!hit || !(hit & (hit-1))){ if (hit){ const r = c[Math.log2(hit)]; usedR.add(r.id); q.bank = r.s; }
+        else if (c.length) q.txNote = "銀行明細這段合計 " + sgn(Math.round(c.reduce((t,r)=>t+r.a,0)*100)/100, x.u.dp) + "，和餘額差額不一樣，明細可能少截了";
+        outL.push(q); return; }
+      for (let i=0;i<n;i++) if (hit>>i&1){ const r = c[i]; usedR.add(r.id); outL.push({from:q.from, to:q.to, seen:r.d, seenT:r.d===q.seen ? q.seenT : null, fromT:q.fromT, toT:q.toT, amt:r.a, bank:r.s, txOf:q.amt}); } });
+      return outL; };
+    // 銀行說已經發生了，就不用再「等入帳」
+    x.asks = split(x.asks.concat(x.waits.filter(q=>(q.to||q.seen) && rows.some(r=>inR(r, q.from, q.to||q.seen))))); x.waits = x.waits.filter(q=>!x.asks.includes(q) && !rows.some(r=>r.d >= q.from && r.d <= (q.to||q.seen)));
+  });
   // 12/17：一筆轉出分到好幾個帳戶（例：中信轉一筆到國泰、一筆到永豐）→ 轉出金額＝幾筆轉入合計，前後 3 天內，也算自己轉帳
   all.forEach(x=>x.asks.concat(x.waits).forEach(q=>{ if (q.pair || q.amt >= 0) return;
     const ins = []; all.forEach(y=>{ if (y!==x && y.u.owner===x.u.owner && y.u.cur===x.u.cur) y.asks.concat(y.waits).forEach(p=>{ if (!p.pair && p.amt > 0 && Math.abs(Date.parse(p.seen)-Date.parse(q.seen)) <= 3*864e5){ p._un = y.u.name; ins.push(p); } }); });
@@ -214,7 +231,11 @@ function compute(){
   all.forEach(x=>{ const pw = x.waits.filter(q=>q.pair); if (pw.length){ x.waits = x.waits.filter(q=>!q.pair); x.asks = x.asks.concat(pw); } });
   all.forEach(x=>{
     x.asks.forEach(q=>{ const a = answerFor(x.u, q.seen, q.amt); if (a){ q.answer = a; } });
-    x.okAsks = x.asks.filter(q=>q.pair || (q.answer && q.answer.label!=="晚點再說"));
+    // 銀行明細拆出來、沒配到轉帳的：找記帳同金額（±3 天、還沒被用）
+    x.asks.forEach(q=>{ if (!q.bank || q.pair || q.answer || x.u.owner!=="tony" || x.u.cur!=="TWD") return;
+      const e = rcEntries.find(e=>!usedAll.has("e:"+e.id) && !rcOv.some(o=>o.unit===x.u.id && o.flow==="e:"+e.id) && e.date && Math.abs(Date.parse(e.date)-Date.parse(q.seen)) <= 3*864e5 && Math.abs((e.kind==="income"?e.amount:-e.amount) - q.amt) <= x.u.tol);
+      if (e){ usedAll.add("e:"+e.id); q.ent = {id:"e:"+e.id, label:(e.note||e.category||"記帳")+"（記帳 "+md(e.date)+"）"}; } });
+    x.okAsks = x.asks.filter(q=>q.pair || q.ent || (q.answer && q.answer.label!=="晚點再說"));
     x.open = x.asks.filter(q=>!x.okAsks.includes(q));
     x.status = x.S.length < 2 ? "" : (x.open.length || x.missing.length) ? "ask" : x.waits.length ? "wait" : "ok";
   });
@@ -222,7 +243,7 @@ function compute(){
 }
 let cache = null, cacheSig = "";
 function result(){
-  const sig = [balances.length, allTrades.length, rcEntries.length, rcEntries.reduce((t,e)=>t+(+e.amount||0)+(e.date||"").length,0), rcEntries.map(e=>e.date+e.amount).join("").length, rcAns.length, rcAns.filter(a=>a.entry).length, rcOv.length, JSON.stringify(RULES), accounts.length, today(), hol().length, typeof usdRate==="function" ? usdRate() : "", balances.reduce((s,b)=>s+(b.updatedAt||"").length+b.amount,0)].join("|");
+  const sig = [rcTx.map(t=>(t.updatedAt||"")+t.rows.length).join(","), balances.length, allTrades.length, rcEntries.length, rcEntries.reduce((t,e)=>t+(+e.amount||0)+(e.date||"").length,0), rcEntries.map(e=>e.date+e.amount).join("").length, rcAns.length, rcAns.filter(a=>a.entry).length, rcOv.length, JSON.stringify(RULES), accounts.length, today(), hol().length, typeof usdRate==="function" ? usdRate() : "", balances.reduce((s,b)=>s+(b.updatedAt||"").length+b.amount,0)].join("|");
   if (sig !== cacheSig){ try { cache = compute(); } catch(e){ console.error("recon", e); cache = {}; } cacheSig = sig; }
   return cache;
 }
@@ -268,6 +289,7 @@ function guess(u, q){
     if (Object.keys(SETTLE).some(k=>u.ids.includes(SETTLE[k]))) return "股息";
     return null;
   }
+  if (q.bank && /提/.test(q.bank)) return "ATM 提款";   // 銀行明細寫「現金提」
   if (isAtm(u, a)) return "ATM 提款";
   return null;   // 12/17 Tony：少了錢不猜，直接問這筆錢去哪了
 }
@@ -353,7 +375,7 @@ function openDetail(uid){
     h.push(`<div class="rclbl">待確認</div>`);
     open.forEach((q,i)=>{
       const g = guess(u, q);
-      h.push(`<div class="rcask" data-qi="${i}"><p><b>${when(q.seen,q.seenT)} 記的餘額${q.amt>0?"多了":"少了"} ${sgn(q.amt,dp)}</b>，帳上找不到來源。${q.hint?`<br><small>${esc(q.hint)}</small>`:""}${snoozed(q)?"<br><small>已說晚點再說</small>":""}</p>`
+      h.push(`<div class="rcask" data-qi="${i}"><p><b>${when(q.seen,q.seenT)} 記的餘額${q.amt>0?"多了":"少了"} ${sgn(q.amt,dp)}</b>，帳上找不到來源。${q.bank?`<br><small>銀行明細：${esc(q.bank)} ${md(q.seen)}</small>`:""}${q.txNote?`<br><small>${esc(q.txNote)}</small>`:""}${q.hint?`<br><small>${esc(q.hint)}</small>`:""}${snoozed(q)?"<br><small>已說晚點再說</small>":""}</p>`
         + (()=>{ const ne = nearEntries(u, q); return ne.length ? `<p class="rcguess">記帳裡有${ne.length>1?` ${ne.length} 筆`:""}同金額的：</p><div class="rcbtns">${ne.map(e=>`<button class="rcpri" data-q="${i}" data-e="${esc(e.id)}" data-l="${esc((e.note||e.category||"記帳")+"（記帳 "+md(e.date)+"）")}">是這筆：${md(e.date)}「${esc(e.note||e.category||"記帳")}」</button>`).join("")}</div>` : ""; })()
         + (g ? `<p class="rcguess">我猜是：<b>${esc(g)}</b></p><div class="rcbtns"><button class="rcpri" data-q="${i}" data-l="${esc(g)}">對</button><button data-more="${i}">不對，是…</button><button data-q="${i}" data-l="晚點再說">晚點再說</button></div>`
              : `<p class="rcguess"><b>這筆錢${q.amt>0?"從哪裡來":"去哪了"}？</b>${q.amt<0?"記帳裡沒有找到，是不是漏記了？":""}</p><div class="rcbtns"><button data-q="${i}" data-l="晚點再說">晚點再說</button></div>`)
@@ -376,13 +398,13 @@ function openDetail(uid){
     return p ? `<div class="rcd" style="margin:10px 0 2px;font-weight:600">${when(p.date,p.t)} 記餘額 ${fmt(p.amt,dp)}${prev?`（比上一次 ${sgn(Math.round((p.amt-prev.amt)*100)/100,dp)}）`:""}</div>` : `<div class="rcd" style="margin:10px 0 2px;font-weight:600">${md(d)}${h2!=="99:99"?" "+h2:""}</div>`; };
   segs.forEach(g=>{
     const gk = kOf(g.to, g.toT);
-    g.items.forEach(f=>add(gk, `<div class="rcit"><span class="rcdot rc-ok">✓</span><div>${esc(f.label)}<div class="rcd">${md(f.date)}${f.t?(f.t.type==="div"?" 發放":" 成交"):String(f.id).startsWith("fx:")?" 換匯":String(f.id).startsWith("a:")?" 你回答":" 記帳"}・${span(g.from,g.fromT,g.to,g.toT)} 這段扣入帳</div>${wrong(`data-ovf="${esc(f.id)}" data-desc="${esc(f.label)}"`)}</div><span class="num ${f.amt>=0?"rcup":"rcdn"}">${sgn(f.amt,dp)}</span></div>`));
+    g.items.forEach(f=>add(gk, `<div class="rcit"><span class="rcdot rc-ok">✓</span><div>${esc(f.label)}<div class="rcd">${md(f.date)}${f.t?(f.t.type==="div"?" 發放":" 成交"):String(f.id).startsWith("fx:")?" 換匯":String(f.id).startsWith("a:")?" 你回答":" 記帳"}・${span(g.from,g.fromT,g.to,g.toT)} 這段扣入帳${f.bank?`・銀行明細：${esc(f.bank)}`:""}</div>${wrong(`data-ovf="${esc(f.id)}" data-desc="${esc(f.label)}"`)}</div><span class="num ${f.amt>=0?"rcup":"rcdn"}">${sgn(f.amt,dp)}</span></div>`));
     if (g.rule && g.rule!=="四捨五入") add(gk, `<div class="rcit"><span class="rcdot rc-ok">✓</span><div>${esc(g.rule)}<div class="rcd">${span(g.from,g.fromT,g.to,g.toT)}・依規則自動判斷</div>${g.rid?wrong(`data-ovs="${g.rdate||g.to}" data-rid="${esc(g.rid)}" data-desc="${esc(g.rule)}"`):""}</div><span class="num ${g.rem>=0?"rcup":"rcdn"}">${sgn(g.rem,dp)}</span></div>`);
   });
   x.okAsks.filter(q=>q.seen > s0.date).forEach(q=>{ const ps = q.parts || [], rest = Math.round((q.amt - ps.reduce((t,f)=>t+f.amt,0))*100)/100;
     const qk = kOf(q.seen, q.seenT);
     ps.forEach(f=>add(qk, `<div class="rcit"><span class="rcdot rc-ok">✓</span><div>${esc(f.label)}<div class="rcd">${when(q.seen,q.seenT)}・記帳</div>${wrong(`data-ovf="${esc(f.id)}" data-desc="${esc(f.label)}"`)}</div><span class="num ${f.amt>=0?"rcup":"rcdn"}">${sgn(f.amt,dp)}</span></div>`));
-    add(qk, `<div class="rcit"><span class="rcdot rc-ok">✓</span><div>${esc(q.pair || q.answer.label)}<div class="rcd">${when(q.seen,q.seenT)}・${q.pair?(q.pairWith?"自己帳戶互轉："+esc(q.pairWith):"自己帳戶互轉"):"Tony 回答"}</div></div><span class="num">${sgn(rest,dp)}</span></div>`); });
+    add(qk, `<div class="rcit"><span class="rcdot rc-ok">✓</span><div>${esc(q.pair || (q.ent && q.ent.label) || q.answer.label)}<div class="rcd">${when(q.seen,q.seenT)}・${q.pair?(q.pairWith?"自己帳戶互轉："+esc(q.pairWith):"自己帳戶互轉"):q.ent?"記帳":"Tony 回答"}${q.bank?"・銀行明細："+esc(q.bank):""}</div>${q.ent?wrong(`data-ovf="${esc(q.ent.id)}" data-desc="${esc(q.ent.label)}"`):""}</div><span class="num">${sgn(rest,dp)}</span></div>`); });
   okL.sort((a,b)=>byNew(a.k,b.k) || b.i-a.i);
   if (okL.length){ let lastK = null; h.push(`<div class="rclbl">已對上</div>` + okL.map(o=>{ const hd = o.k!==lastK ? shot(o.k) : ""; lastK = o.k; return hd + o.html; }).join("")); }
   else if (!open.length && !x.missing.length && !x.waits.length) h.push(`<div class="rcd" style="padding:10px 0">這段期間沒有進出。</div>`);
@@ -503,7 +525,7 @@ window.claude?.use?.("db")?.then?.(d=>{ if (!d) return; rcDb = d;
   d.collection("settings").doc("reconRules").onSnapshot?.(x=>{ const o = x?.data?.() || null; RULES = o ? {...o, fixed:(o.fixed||[]).map((f,i)=>({...f, id:f.id||("f"+i)})), off:o.off||[]} : {fixed:[], off:[]};
     FIXED = RULES.fixed.filter(f=>f.on!==false); rcRulesReady = !!o; rer(); }, ()=>{});
   d.collection("recon").onSnapshot(s=>{ const all = s.docs.map(x=>({id:x.id, ...x.data()}));
-    rcAns = all.filter(x=>x.unit && !x.kind); rcOv = all.filter(x=>x.kind==="override"); rcLog = all.filter(x=>x.kind==="log").sort((a,b)=>(b.at||"").localeCompare(a.at||"")); rer(); }, ()=>{});
+    rcAns = all.filter(x=>x.unit && !x.kind); rcOv = all.filter(x=>x.kind==="override"); rcLog = all.filter(x=>x.kind==="log").sort((a,b)=>(b.at||"").localeCompare(a.at||"")); rcTx = all.filter(x=>x.kind==="tx" && x.acct && Array.isArray(x.rows)); rer(); }, ()=>{});
 });
 window.reconResult = result;   // 測試／除錯用
 // 本金投入清單（12/17）：之後算本金／資產報酬率的地方讀這裡。含換匯成美金（美股本金，美元）與 Tony 回答「本金投入」（小C／小金庫，台幣）
