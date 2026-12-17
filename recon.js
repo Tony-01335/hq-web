@@ -8,7 +8,7 @@
 // Tony 回答過的差額當成已知的進出（12/17）：同一天餘額後來又變（例如早上記一次、下午換匯後再記一次），回答過的那部分照樣扣掉，只問多出來的
 const ANS_SKIP = new Set(["晚點再說","餘額記錯","股息"]);
 function ansFlows(u){ return rcAns.filter(a=>a.unit===u.id && !a.entry && a.seen && typeof a.amt==="number" && !ANS_SKIP.has(a.label))
-  .map(a=>({id:"a:"+a.id, acct:u.ids[0], amt:a.amt, lo:addD(a.seen,-3), hi:a.seen, date:a.seen, label:a.label+"（你確認過）", principal:/本金投入/.test(a.label) ? a.amt : 0})); }
+  .map(a=>({id:"a:"+a.id, acct:u.ids[0], amt:a.amt, lo:addD(a.seen,-3), hi:a.seen, date:a.seen, pin:true, label:a.label+(a.auto?"（已固定）":"（你確認過）"), principal:/本金投入/.test(a.label) ? a.amt : 0})); }
 // 證券戶 → 交割銀行帳戶（推定，Tony 確認後可改）
 const SETTLE = {"fubon-sec":"fubon-cash","cathay-us":"cathay-usd","ctbc-pocket":"ctbc-cash","c-sec":"c-cash","vault-sec":"vault-cash"};
 const REBATE = new Set(["fubon-cash","vault-cash","c-cash","ctbc-cash"]);   // 月初手續費折讓會入的帳戶
@@ -105,8 +105,9 @@ function bestSubset(cand, res, u, segFrom, segTo, bal, rDate){
   }
   if (best) return best;
   // 2) 規則（折讓、定存息、利息、房貸）：只能套在「這段一定已經發生的交易」扣完之後的餘數，避免湊數
-  const due = cand.filter(f=>f.acct!=="*tony" && f.hi <= segTo && f.lo >= segFrom);
-  for (const items of (due.length ? [due, []] : [[]])){
+  // 你確認過的金額（pin）一定要先扣掉，不能被規則連同別的錢一起吃掉（12/17 卡費＋換匯＋轉入同一天）
+  const due = cand.filter(f=>f.acct!=="*tony" && f.hi <= segTo && (f.lo >= segFrom || f.pin)), pins = due.filter(f=>f.pin);
+  for (const items of (due.length ? [due, pins] : [[]])){
     const rem = Math.round((res - items.reduce((t,f)=>t+f.amt,0))*100)/100, r = rule(u, rem, rDate, bal);
     if (r) return {rem, r, items, rid:lastRid, rdate:rDate};
   }
@@ -140,8 +141,13 @@ function compute(){
         if (m.rid){ const st = ruleStats[m.rid] = ruleStats[m.rid] || {n:0, last:""}; st.n++; if (b.date > st.last) st.last = b.date; }
         if (withCarry){ carry = 0; seen = null; carryFrom = null; }
       } else {
+        // 對不上整段時，你確認過的那幾筆照樣算對上，只把剩下的錢當差額
+        const pins = cand.filter(f=>f.pin && f.hi <= b.date); let dd = d;
+        if (pins.length){ pins.forEach(f=>used.add(f.id)); const ps = Math.round(pins.reduce((t,f)=>t+f.amt,0)*100)/100;
+          r.segs.push({from:a.date, to:b.date, d:ps, items:pins, rule:"", rem:0}); dd = Math.round((d - ps)*100)/100; }
+        if (Math.abs(dd) <= u.tol) continue;
         if (!carry){ carryFrom = a.date; seen = b.date; }
-        carry = Math.round((carry + d)*100)/100;
+        carry = Math.round((carry + dd)*100)/100;
         if (Math.abs(carry) <= u.tol){ carry = 0; seen = null; carryFrom = null; }
       }
     }
@@ -165,9 +171,17 @@ function compute(){
     r.segs.push({from:q.from, to:q.to, d:q.amt, items:f.tr.concat([{id:f.id, amt:f.x, date:q.seen, label:f.x>0?(Object.keys(SETTLE).some(k=>SETTLE[k]===r.u.ids.find(i=>i===SETTLE[k]))?"換匯：台幣換成美金（美股本金投入）":"換匯：台幣換成美金"):"換匯：美金換成台幣（美股本金取回）", principal:f.x}]), rule:"", rem:0}); });
   // 同一人兩個單位一進一出同金額 → 自己轉帳
   const all = Object.values(out);
-  all.forEach(x=>x.asks.forEach(q=>{ if (q.pair) return;
+  // 12/17：一筆轉出分到好幾個帳戶（例：中信轉一筆到國泰、一筆到永豐）→ 轉出金額＝幾筆轉入合計，前後 3 天內，也算自己轉帳
+  all.forEach(x=>x.asks.concat(x.waits).forEach(q=>{ if (q.pair || q.amt >= 0) return;
+    const ins = []; all.forEach(y=>{ if (y!==x && y.u.owner===x.u.owner && y.u.cur===x.u.cur) y.asks.concat(y.waits).forEach(p=>{ if (!p.pair && p.amt > 0 && Math.abs(Date.parse(p.seen)-Date.parse(q.seen)) <= 3*864e5) ins.push(p); }); });
+    const n = Math.min(ins.length, 10);
+    for (let mask = 3; mask < (1<<n); mask++){ if (!(mask & (mask-1))) continue; let s = 0; for (let i=0;i<n;i++) if (mask>>i&1) s += ins[i].amt;
+      if (Math.abs(s + q.amt) <= x.u.tol){ q.pair = "轉帳（轉到自己其他帳戶）"; for (let i=0;i<n;i++) if (mask>>i&1) ins[i].pair = "轉帳（從自己其他帳戶轉入）"; break; } }
+  }));
+  all.forEach(x=>x.asks.concat(x.waits).forEach(q=>{ if (q.pair) return;
     all.forEach(y=>{ if (y===x || q.pair) return; y.asks.concat(y.waits).forEach(p=>{ if (!p.pair && y.u.cur===x.u.cur && Math.abs(p.amt+q.amt) <= x.u.tol && Math.abs(Date.parse(p.seen)-Date.parse(q.seen)) <= 2*864e5){
       if (y.u.owner===x.u.owner){ q.pair = p.pair = "轉帳"; } else { q.hint = p.hint = "可能是"+(OWNER[x.u.owner]||"").replace("（代管）","")+"和"+(OWNER[y.u.owner]||"").replace("（代管）","")+"之間轉帳"; } } }); }); }));
+  all.forEach(x=>{ const pw = x.waits.filter(q=>q.pair); if (pw.length){ x.waits = x.waits.filter(q=>!q.pair); x.asks = x.asks.concat(pw); } });
   all.forEach(x=>{
     x.asks.forEach(q=>{ const a = answerFor(x.u, q.seen, q.amt); if (a){ q.answer = a; } });
     x.okAsks = x.asks.filter(q=>q.pair || (q.answer && q.answer.label!=="晚點再說"));
@@ -215,6 +229,10 @@ const rid = () => "r" + Date.now().toString(36) + Math.random().toString(36).sli
 // 猜原因（Tony 12/11：每個「?」先寫我猜是什麼，一鍵確認或更正）
 function guess(u, q){
   const day = +q.seen.slice(8), a = q.amt;
+  // 每月固定搬錢（reconRules.transfers：[{from, to:[...], day}]）：例如卡費日前後從薪資戶轉到其他自己的帳戶
+  for (const t of (Array.isArray(RULES.transfers) ? RULES.transfers : [])){ if (!dayNear(day, t.day)) continue;
+    if (a<0 && u.ids.includes(t.from)) return "轉到自己其他帳戶";
+    if (a>0 && (t.to||[]).some(i=>u.ids.includes(i))) return "轉帳進來"; }
   if (q.hint) return a>0 ? (u.owner!=="tony" ? "本金投入" : "轉帳進來") : (u.owner==="tony" ? "轉給小C／小金庫" : "轉帳出去");
   if (a>0){
     if (u.owner!=="tony" && a>=5000 && dayNear(day, 1)) return "本金投入";
@@ -239,9 +257,9 @@ const POS = ["股息","利息","折讓","轉帳進來","其他收入"], NEG = ["
 // 這種減少不等 2 個營業日，看到就問。和別的帳戶（含還在等的）一進一出同金額時，照舊判成轉帳
 const ATM_ACCTS = ["ctbc-cash","cathay-cash"];
 function isAtm(u, a){ const x = -a; return u.owner==="tony" && x >= 10000 && u.ids.some(id=>ATM_ACCTS.includes(id)) && Math.abs(x - Math.round(x/10000)*10000) <= 15; }
-const NO_RULE = new Set(["股息","餘額記錯","晚點再說","ATM 提款"]);   // 這些只回答這次，不變成規則
+const NO_RULE = new Set(["股息","餘額記錯","晚點再說","ATM 提款","轉到自己其他帳戶","轉帳進來"]);   // 這些只回答這次，不變成規則
 function choices(u, q){
-  const c = q.amt>0 ? (u.owner!=="tony" ? ["本金投入"] : []).concat(POS) : (u.owner==="tony" ? ["轉給小C／小金庫"] : []).concat(u.owner==="tony" && u.ids.some(id=>ATM_ACCTS.includes(id)) ? ["ATM 提款"] : [], NEG);
+  const c = q.amt>0 ? (u.owner!=="tony" ? ["本金投入"] : []).concat(POS) : (u.owner==="tony" ? ["轉到自己其他帳戶","轉給小C／小金庫"] : []).concat(u.owner==="tony" && u.ids.some(id=>ATM_ACCTS.includes(id)) ? ["ATM 提款"] : [], NEG);
   return c.concat(["餘額記錯"]);
 }
 const rng = (a, b) => { const x = Math.abs(a), y = Math.abs(b); return fmt(Math.min(x,y),0) + "～" + fmt(Math.max(x,y),0); };
