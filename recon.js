@@ -8,7 +8,7 @@
 // Tony 回答過的差額當成已知的進出（12/17）：同一天餘額後來又變（例如早上記一次、下午換匯後再記一次），回答過的那部分照樣扣掉，只問多出來的
 const ANS_SKIP = new Set(["晚點再說","餘額記錯","股息"]);
 function ansFlows(u){ return rcAns.filter(a=>a.unit===u.id && !a.entry && a.seen && typeof a.amt==="number" && !ANS_SKIP.has(a.label))
-  .map(a=>({id:"a:"+a.id, acct:u.ids[0], amt:a.amt, lo:addD(a.seen,-3), hi:a.seen, date:a.seen, label:a.label+"（你確認過）", principal:a.label==="本金投入" ? a.amt : 0})); }
+  .map(a=>({id:"a:"+a.id, acct:u.ids[0], amt:a.amt, lo:addD(a.seen,-3), hi:a.seen, date:a.seen, label:a.label+"（你確認過）", principal:/本金投入/.test(a.label) ? a.amt : 0})); }
 // 證券戶 → 交割銀行帳戶（推定，Tony 確認後可改）
 const SETTLE = {"fubon-sec":"fubon-cash","cathay-us":"cathay-usd","ctbc-pocket":"ctbc-cash","c-sec":"c-cash","vault-sec":"vault-cash"};
 const REBATE = new Set(["fubon-cash","vault-cash","c-cash","ctbc-cash"]);   // 月初手續費折讓會入的帳戶
