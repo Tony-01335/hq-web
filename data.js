@@ -27,11 +27,19 @@
 
   const clone = o => JSON.parse(JSON.stringify(o));
   const colOf = c => (data[c] = data[c] || {});
+  // 12/17 Tony：每次記餘額都要分開對帳。同一天再記一次會蓋掉同一列，被蓋掉的舊值留在 hist（最多 10 筆），對帳才能一次一次分開看
+  function keepHist(cur, d){
+    if (!cur || cur.amount == null || d.amount == null || (cur.date || "") !== (d.date || "")) return d;
+    const h = (Array.isArray(cur.hist) ? cur.hist : []).filter(x => x && x.at).slice(), at = cur.updatedAt || "";
+    if (Number(cur.amount) !== Number(d.amount) && at && !h.some(x => x.at === at)) h.push({amount:cur.amount, at, src:cur.src || ""});
+    if (h.length) d.hist = h.slice(-10); else delete d.hist;
+    return d;
+  }
   function applyOp(op){
     const c = colOf(op.col);
     if (op.op === "delete") delete c[op.id];
-    else if (op.op === "update" && c[op.id]) c[op.id] = Object.assign({}, c[op.id], op.data);
-    else c[op.id] = Object.assign({}, op.data);
+    else if (op.op === "update" && c[op.id]) c[op.id] = op.col === "balances" ? keepHist(c[op.id], Object.assign({}, c[op.id], op.data)) : Object.assign({}, c[op.id], op.data);
+    else c[op.id] = op.col === "balances" ? keepHist(c[op.id], Object.assign({}, op.data)) : Object.assign({}, op.data);
   }
   function docSnap(col, id){
     const o = data[col] && data[col][id];

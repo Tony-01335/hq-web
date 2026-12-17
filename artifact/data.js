@@ -21,11 +21,19 @@
   const colL = {}, docL = {};
   const clone = o => JSON.parse(JSON.stringify(o));
   const colOf = c => (data[c] = data[c] || {});
+  // 12/17 Tony：每次記餘額都要分開對帳。同一天再記一次會蓋掉同一列，被蓋掉的舊值留在 hist（最多 10 筆），對帳才能一次一次分開看
+  function keepHist(cur, d){
+    if (!cur || cur.amount == null || d.amount == null || (cur.date || "") !== (d.date || "")) return d;
+    const h = (Array.isArray(cur.hist) ? cur.hist : []).filter(x => x && x.at).slice(), at = cur.updatedAt || "";
+    if (Number(cur.amount) !== Number(d.amount) && at && !h.some(x => x.at === at)) h.push({amount:cur.amount, at, src:cur.src || ""});
+    if (h.length) d.hist = h.slice(-10); else delete d.hist;
+    return d;
+  }
   function applyOp(op){
     const c = colOf(op.col);
     if (op.op === "delete") delete c[op.id];
-    else if (op.op === "update" && c[op.id]) c[op.id] = Object.assign({}, c[op.id], op.data);
-    else c[op.id] = Object.assign({}, op.data);
+    else if (op.op === "update" && c[op.id]) c[op.id] = op.col === "balances" ? keepHist(c[op.id], Object.assign({}, c[op.id], op.data)) : Object.assign({}, c[op.id], op.data);
+    else c[op.id] = op.col === "balances" ? keepHist(c[op.id], Object.assign({}, op.data)) : Object.assign({}, op.data);
   }
   function docSnap(col, id){ const o = data[col] && data[col][id]; return { id, exists: !!o, data: () => o ? clone(o) : undefined, metadata:{fromCache:false} }; }
   function colSnap(col, fromCache){ const c = data[col] || {}; const docs = Object.keys(c).map(id => ({ id, exists:true, data: () => clone(c[id]) })); return { docs, size: docs.length, empty: !docs.length, metadata:{fromCache: !!fromCache} }; }
@@ -92,7 +100,9 @@
     let i = ids.indexOf(id);
     if (op.op === "delete"){ if (i >= 0) await call("batch_clear_values", {spreadsheetId:SID, ranges:[sh + "!A" + (i+2) + ":C" + (i+2)]}); return; }
     let d = Object.assign({}, op.data || {});
-    if (op.op === "update" && i >= 0){ let cur = {}; try { cur = JSON.parse(((await valuesOf(sh + "!B" + (i+2)))[0] || [])[0] || "{}"); } catch(e){} d = Object.assign(cur, d); }
+    if ((op.op === "update" || op.col === "balances") && i >= 0){ let cur = {}, at = ""; try { const v = (await valuesOf(sh + "!B" + (i+2) + ":C" + (i+2)))[0] || []; cur = JSON.parse(v[0] || "{}"); at = v[1] || ""; } catch(e){}
+      if (op.col === "balances"){ const prev = Object.assign({}, cur, {updatedAt: cur.updatedAt || at}); d = keepHist(prev, op.op === "update" ? Object.assign({}, cur, d) : d); }   // 以試算表上的值為準（不是手機上的）
+      else d = Object.assign(cur, d); }
     delete d.id;
     if (i < 0){ i = ids.indexOf(""); if (i < 0) i = ids.length; }   // 新資料：先補空列，沒有空列就接在最後
     const row = i + 2;
