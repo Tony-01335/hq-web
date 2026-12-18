@@ -87,6 +87,8 @@
           // 增量：改過的列覆蓋；id 清單裡沒有的就是被刪掉了
           Object.keys(j.ids || {}).forEach(c => { const m = colOf(c), keep = new Set((j.ids[c] || []).map(String)); Object.keys(m).forEach(id => { if (!keep.has(id)) delete m[id]; }); });
           Object.keys(j.collections || {}).forEach(c => { const m = colOf(c); (j.collections[c] || []).forEach(o => { m[String(o.id)] = toDoc(o); }); });
+          // 12/18 資料瘦身：id 清單裡有、手機卻沒有的列（從封存還原回來、或 03:00 搬到一半讀到少了的清單）→ 下一次改成全讀補回來
+          if (Object.keys(j.ids || {}).some(c => { const m = colOf(c); return (j.ids[c] || []).some(id => !(String(id) in m)); })) lastFull = 0;
         } else {
           data = {};
           Object.keys(j.collections || {}).forEach(c => { const m = data[c] = {}; (j.collections[c] || []).forEach(o => { m[String(o.id)] = toDoc(o); }); });

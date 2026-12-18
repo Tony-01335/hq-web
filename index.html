@@ -2898,15 +2898,24 @@ function engineOf(sym){
   if (!e || !(+e.P > 0) || !/^\d{4}-\d\d-\d\d$/.test(asOf) || (Date.parse(today()) - Date.parse(asOf))/864e5 > 10) return null;
   return {P:+e.P, Pdate:e.Pdate||"", tier:e.tier, stage:e.stage, asOf};
 }
+// 12/18 資料瘦身：db_prices 每檔只留最近 5 天，基準 P 備援（計算核心超過 10 天沒更新才用）改看「價格歷史」＋db_prices（同一天以 db_prices 為準），跟計算核心同一個來源
+const bpTried = new Set();
+function pxSeries(sym){
+  const m = {}, h = histCache[sym];
+  if (h) Object.keys(h).forEach(d=>{ if (h[d]>0) m[d]=h[d]; });
+  else if (window.hqHist && !bpTried.has(sym)){ bpTried.add(sym); window.hqHist(sym).then(x=>{ if (x && !histCache[sym]) histCache[sym]=x; renderBoard(); }).catch(()=>{}); }
+  prices.forEach(p=>{ if (p.symbol===sym && p.close>0) m[p.date]=p.close; });
+  return Object.keys(m).sort().reverse().map(d=>({date:d, close:m[d]}));
+}
 function baseP(sym){
   const en = engineOf(sym); if (en) return {P:en.P, from:(en.Pdate||en.asOf)+"（計算核心）", tier:en.tier};
   const sn = usOf(sym) && usSnap(), fixed = sn?.basePriceP?.[sym];
   if (fixed>0){
     let P=fixed, from=sn.d+"（E策略定稿）";
-    prices.filter(p=>p.symbol===sym && p.date>sn.d).sort((a,b)=>b.date.localeCompare(a.date)).slice(0,60).forEach(p=>{ if (p.close>P){ P=p.close; from=p.date; } });
+    pxSeries(sym).filter(p=>p.date>sn.d).slice(0,60).forEach(p=>{ if (p.close>P){ P=p.close; from=p.date; } });
     return {P, from};
   }
-  const list = prices.filter(p=>p.symbol===sym).sort((a,b)=>b.date.localeCompare(a.date)).slice(0,60);
+  const list = pxSeries(sym).slice(0,60);
   let P = 0, from = "";
   list.forEach(p=>{ if (p.close>P){ P=p.close; from=p.date; } });
   const s = strategy[sym];
