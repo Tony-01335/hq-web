@@ -169,6 +169,9 @@ function compute(){
         if (pins.length){ pins.forEach(f=>used.add(f.id)); const ps = Math.round(pins.reduce((t,f)=>t+f.amt,0)*100)/100;
           r.segs.push({from:a.date, to:b.date, fromT:a.t, toT:b.t, d:ps, items:pins, rule:"", rem:0}); dd = Math.round((d - ps)*100)/100; }
         if (Math.abs(dd) <= u.tol) continue;
+        // 12/19：前面那筆對不上的差額如果沒有待交割的交易可以等，就先單獨成一筆，不和這次的新差額混在一起（Tony：每次記餘額要一筆一筆分開看）；剛好抵銷（例：前一次記錯、這次更正）就照舊合併
+        if (carry && Math.abs(carry + dd) > u.tol && !pool.some(f=>f.t && !used.has(f.id) && f.hi >= carryFrom && Math.sign(f.amt)===Math.sign(carry))){
+          r.asks.push({from:carryFrom, to:a.date, seen, seenT, fromT, toT:a.t, amt:carry}); carry = 0; seen = null; carryFrom = null; }
         if (!carry){ carryFrom = a.date; seen = b.date; fromT = a.t; seenT = b.t; }
         carry = Math.round((carry + dd)*100)/100;
         if (Math.abs(carry) <= u.tol){ carry = 0; seen = null; carryFrom = null; }
@@ -528,6 +531,7 @@ window.claude?.use?.("db")?.then?.(d=>{ if (!d) return; rcDb = d;
     rcAns = all.filter(x=>x.unit && !x.kind); rcOv = all.filter(x=>x.kind==="override"); rcLog = all.filter(x=>x.kind==="log").sort((a,b)=>(b.at||"").localeCompare(a.at||"")); rcTx = all.filter(x=>x.kind==="tx" && x.acct && Array.isArray(x.rows)); rer(); }, ()=>{});
 });
 window.reconResult = result;   // 測試／除錯用
+window.reconGuess = guess; window.reconChoices = choices;   // 第二階段（LINE 通知）用同一套猜法與選項
 // 本金投入清單（12/17）：之後算本金／資產報酬率的地方讀這裡。含換匯成美金（美股本金，美元）與 Tony 回答「本金投入」（小C／小金庫，台幣）
 window.reconPrincipal = () => { const R = result() || {}, out = [];
   Object.values(R).forEach(x=>{ (x.segs||[]).forEach(g=>{ g.items.forEach(f=>{ if (f.principal) out.push({owner:x.u.owner, cur:x.u.cur, date:f.date, amt:f.principal, src:String(f.id).startsWith("fx:")?"換匯":"回答"}); });
