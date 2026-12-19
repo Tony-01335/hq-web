@@ -5745,7 +5745,7 @@ function homeToday(o){
       return r;
     };
     const by = (a,b) => String(a.createdAt||"").localeCompare(String(b.createdAt||""));
-    const wait = hMsgs.filter(x=>x.status==="等Tony").sort(by), pend = hMsgs.filter(x=>x.status==="待處理" && !hIsDiv(x)).sort(by);   // 除權息留言已顯示在上面，不重複
+    const wait = hMsgs.filter(x=>x.status==="等Tony" && x.owner!=="recon-job" && !/^銀行對帳[：:]/.test(x.subject||"")).sort(by), pend = hMsgs.filter(x=>x.status==="待處理" && !hIsDiv(x)).sort(by);   // 除權息留言已顯示在上面，不重複；12/19 銀行對帳留言（owner=recon-job／標題「銀行對帳：」）只推 LINE，不顯示在今日（銀行頁本來就有「?」，12/10 約定對帳不上總覽）
     sec("留言板・等你決定", wait.map(x=>mrow(x, true)), true);   // 12/11 Tony：件＝今天的交易要你動手（下單／記帳／登錄），留言提醒只列出、不算件
     // 12/11 稽核第 22 項：顧問退場後只留「等你決定」；「對話之間還沒處理」「今天已處理 N 封」都是系統內部往來，對 Tony 沒有動作意義，拿掉
   }
