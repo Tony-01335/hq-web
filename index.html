@@ -5644,6 +5644,11 @@ function homeToday(o){
     // 12/08 Tony：不寫證券戶名稱（國泰複委託、富邦證券…），只留每股金額和估計
     // 12/10 Tony：股利行要寫參與除息股數；登錄後預估自動換成實際入帳（實際＝交易頁該帳戶除息日起的股息紀錄）
     let shN = 0;
+    // 12/19 Tony（小C 12/16 賣光 00713，12/21 除息仍列在總覽）：除權息／發放／受益人會議一律看「除息日（生效日、會議日）前一天以前成交」的持股（交易紀錄 FIFO），
+    //   0 股＝跟這個人無關，整列不出現（即將、發放了記得記帳、算件都一樣）；之後買回、除息前有股就照常列。留言沒寫帳戶時看這個人所有帳戶
+    { const accts = ev.acct ? [ev.acct] : [...new Set(allTrades.filter(x=>x.symbol===ev.sym && acctById(acctOf(x))?.owner===o).map(acctOf))];
+      const held = accts.reduce((q, a)=>{ const usdA = acctById(a)?.currency==="USD"; return q + (holdings(allTrades.filter(x=>x.symbol===ev.sym && acctOf(x)===a && tradeNy(x, usdA)<ev.ex))[ev.sym]?.shares||0); }, 0);
+      if (!(held>1e-9)) return; }
     let sub = [perTx, ev.est && (ev.kind==="split" ? "分割後約 " : "估 ")+ev.est].filter(Boolean).join("・");
     if (ev.kind!=="split" && !ev.vote && ev.acct){
       const mine = allTrades.filter(x=>x.symbol===ev.sym && acctOf(x)===ev.acct), usdA = acctById(ev.acct)?.currency==="USD";
