@@ -201,7 +201,8 @@ function compute(){
   // 1) 已對上的每一筆，找同日期範圍同金額的明細，標上銀行摘要  2) 對不上的差額，如果這段明細剛好加起來等於差額，就拆成一筆一筆，各自再去配轉帳／記帳
   const all = Object.values(out);
   all.forEach(x=>{
-    const rows = []; rcTx.forEach(t=>{ if (x.u.ids.includes(t.acct)) t.rows.forEach((r,i)=>{ if (r && r.d && isFinite(r.a) && r.d >= from) rows.push({id:"x:"+t.acct+"|"+r.d+"|"+i, d:r.d, s:String(r.s||""), a:+r.a}); }); });
+    const rows = []; rcTx.forEach(t=>{ if (x.u.ids.includes(t.acct)) t.rows.forEach((r,i)=>{ const d = r && r.seen && r.seen < r.d ? r.seen : r && r.d;   // 銀行預先列出的未來日期（利息、預約交易）：算在第一次看到的那天
+      if (r && d && isFinite(r.a) && d >= from) rows.push({id:"x:"+t.acct+"|"+r.d+"|"+i, d, s:String(r.s||"") + (d !== r.d ? `（${md(r.d)} 入帳）` : ""), a:+r.a}); }); });
     if (!rows.length) return; x.hasTx = true; const usedR = new Set();
     const inR = (r, lo, hi) => !usedR.has(r.id) && r.d >= lo && r.d <= hi;
     x.segs.forEach(g=>g.items.forEach(f=>{ const r = rows.find(r=>inR(r, g.from, g.to) && Math.abs(r.a - f.amt) <= x.u.tol); if (r){ usedR.add(r.id); f.bank = r.s; } }));
@@ -215,6 +216,9 @@ function compute(){
       return outL; };
     // 銀行說已經發生了，就不用再「等入帳」
     x.asks = split(x.asks.concat(x.waits.filter(q=>(q.to||q.seen) && rows.some(r=>inR(r, q.from, q.to||q.seen))))); x.waits = x.waits.filter(q=>!x.asks.includes(q) && !rows.some(r=>r.d >= q.from && r.d <= (q.to||q.seen)));
+    // 12/19：銀行明細摘要寫「利息」的入帳＝銀行自己的紀錄，不用問，記成利息（和國泰定存息自動標同一個原則）
+    x.asks = x.asks.filter(q=>{ if (!(q.amt > 0 && /^利息/.test(q.bank||""))) return true;
+      x.segs.push({from:q.from, to:q.seen, fromT:q.fromT, toT:q.seenT, d:q.amt, items:[{id:"b:"+x.u.id+"|"+q.seen+"|"+q.amt, amt:q.amt, date:q.seen, label:"利息（銀行明細）", bank:q.bank}], rule:"", rem:0}); return false; });
   });
   // 12/17：一筆轉出分到好幾個帳戶（例：中信轉一筆到國泰、一筆到永豐）→ 轉出金額＝幾筆轉入合計，前後 3 天內，也算自己轉帳
   all.forEach(x=>x.asks.concat(x.waits).forEach(q=>{ if (q.pair || q.amt >= 0) return;
