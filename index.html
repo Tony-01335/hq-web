@@ -264,6 +264,24 @@ document.addEventListener("DOMContentLoaded",()=>{
 #pg-trade #list .tx .ops .btn{flex:1;margin:0;padding:8px 0;border-radius:10px;background:var(--panel);font-size:.9rem;font-weight:600}
 #pg-trade #list .tx .ops .btn[data-a="del"],#pg-trade #list .tx .ops .btn[data-a="del-yes"]{color:var(--buy)}
 #pg-trade #list .tx .ops .ask{font-size:.8rem;color:var(--buy);white-space:nowrap}
+/* 個股損益總結（Tony 12/20）：交易紀錄上方一條，預設收合；點一下展開成本／市值／未實現／已實現／股息／年化＋算式 */
+#pg-trade .plsum{margin:6px 0 2px;background:var(--t-soft);border-radius:12px;padding:8px 12px;cursor:pointer;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+#pg-trade .plsum .ps1{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+#pg-trade .plsum .ps-k{font-size:.8rem;color:var(--muted);white-space:nowrap}
+#pg-trade .plsum .ps-k i{font-style:normal;font-size:.7rem;padding:1px 6px;border-radius:5px;margin-left:6px;background:var(--panel);color:var(--muted)}
+#pg-trade .plsum .ps-big{font:600 1.15rem/1.1 var(--font-num,inherit);font-variant-numeric:tabular-nums;white-space:nowrap}
+#pg-trade .plsum .ps-big small{font-size:.86rem;margin-left:6px}
+#pg-trade .plsum .ps-big em{font-style:normal;font-size:.7rem;color:var(--muted);margin-left:4px}
+#pg-trade .plsum .ps2{display:flex;justify-content:space-between;gap:6px;font-size:.76rem;color:var(--muted);margin-top:3px;white-space:nowrap}
+#pg-trade .plsum .ps2 b{font-weight:500;font-family:var(--font-num,inherit)}
+#pg-trade .plsum .psg{display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;margin-top:8px;padding-top:7px;border-top:1px solid var(--line)}
+#pg-trade .plsum .psg div{display:flex;flex-direction:column;min-width:0}
+#pg-trade .plsum .psg span{font-size:.72rem;color:var(--muted)}
+#pg-trade .plsum .psg b{font:600 1rem/1.25 var(--font-num,inherit);font-variant-numeric:tabular-nums}
+#pg-trade .plsum .psg small{font-size:.72rem;color:var(--muted)}
+#pg-trade .plsum .psf{font-size:.72rem;color:var(--muted);line-height:1.55;margin-top:7px;padding-top:6px;border-top:1px solid var(--line)}
+#pg-trade .plsum .up{color:var(--buy)} #pg-trade .plsum .down{color:var(--sell)}
+#pg-trade .plsum .psg small.up{color:var(--buy)} #pg-trade .plsum .psg small.down{color:var(--sell)}
 </style>
 </head><body>
 <title>Tony 財務總部</title>
@@ -1812,6 +1830,7 @@ body{-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
       <div class="lgseg" id="lgSeg" hidden><button type="button" data-v="list" aria-pressed="true">紀錄</button><button type="button" data-v="trend" aria-pressed="false">走勢</button></div>
       <label class="flagonly"><input type="checkbox" id="onlyFlag"><span id="flagTxt">待確認</span></label>
     </div>
+    <div id="plSum" class="plsum" hidden></div>
     <div class="list" id="list"><div class="empty">正在讀取交易紀錄。還沒有資料時，從上方表單新增第一筆。</div></div>
     <div id="trTrend" hidden><div class="trp" id="trProbe"></div><div class="trrng" id="trRng"><button type="button" data-m="1">1月</button><button type="button" data-m="3">3月</button><button type="button" data-m="6">6月</button><button type="button" data-m="12">1年</button><button type="button" data-m="0" aria-pressed="true">全部</button></div><div class="trfig" id="trFig"><svg id="trSvg"></svg></div><div class="trleg" id="trLeg"></div></div>
   </section>
@@ -2384,6 +2403,7 @@ function render(){
   $("pg-trade").classList.toggle("trend-on", trView==="trend"); $("list").hidden = trView==="trend"; $("trTrend").hidden = trView!=="trend";
   document.querySelectorAll("#lgSeg button").forEach(b=>b.setAttribute("aria-pressed", b.dataset.v===trView));
   if (trView==="trend") renderTradeTrend();
+  try{ renderPlSum(); }catch(e){ $("plSum").hidden = true; }
   refreshTicket();
   const list=$("list"); list.textContent="";
   if (!rows.length){ list.innerHTML=`<div class="empty">${trades.length?"沒有符合條件的紀錄。":"還沒有交易紀錄，從上方表單新增第一筆。"}</div>`; return; }
@@ -2406,6 +2426,53 @@ function render(){
   });
 }
 $("onlyFlag").addEventListener("change",render);
+// ---------- 個股損益總結（Tony 12/20）：選了某一檔才出現，算這個帳戶的這一檔 ----------
+// 口徑全部沿用現有：成本／已實現＝holdings()（FIFO）；未實現＝股數×現價（lastClose，跟上方「現價」同一個價）−持股成本；
+// 總報酬＝未實現＋已實現＋股息；總報酬率＝÷ 自己投入（netInvested，Tony 12/10）＝跟持股明細「總報酬 / 率」同一個數；
+// 已出清（股數 0）：總報酬率改 ÷ 累計買進（Tony 12/20 同意；照 ÷ 自己投入，虧錢的會一律變 −100%）；年化只用 XIRR（xirrOf）。
+// 展開狀態只記在記憶體、跟著這一檔：10 秒重畫不會收起來，換股票或重開 APP 回到收合（Tony 12/20 定預設收合，交易紀錄一進頁面要看得到）。
+let plOpenSym = "";
+$("plSum").addEventListener("click", ()=>{ plOpenSym = plOpenSym===filterSym ? "" : filterSym; renderPlSum(); });
+function renderPlSum(){
+  const box = $("plSum"), s = filterSym, L = s ? trades.filter(t=>t.symbol===s) : [];
+  if (!s || !L.length){ box.hidden = true; box.textContent = ""; return; }
+  const h = holdings(L)[s], usd = isUS(), d = usd ? 2 : 0, open = plOpenSym===s;
+  const held = h.shares > 1e-9, closed = !held;
+  let lc = null; try { lc = lastClose(s); } catch(e){}
+  const mv = held ? (lc && lc.close>0 ? h.shares*lc.close : null) : 0;
+  const un = held ? (mv!=null ? mv-h.cost : null) : 0;
+  const ni = netInvested(L), tot = (un||0) + h.realized + h.div;
+  const rate = closed ? (ni.buy>0.005 ? tot/ni.buy : null) : totRate(tot, ni.net);
+  const n = v => fmt(Math.abs(v), d), sg = v => (v>0.0000001?"+":v<-0.0000001?"-":"")+n(v), cl = v => v>0.0000001?"up":v<-0.0000001?"down":"";
+  const pc = v => v==null ? "" : pctS(v,1);
+  const okTot = held && un==null ? null : tot;   // 缺價：總報酬算不出來
+  const rateTxt = okTot==null ? "缺價" : rate!=null ? pc(rate) : (!closed && ni.net<=0.005 ? "已全數回收" : "");
+  const nSell = L.filter(t=>t.type==="sell").length, nDiv = L.filter(t=>t.type==="div").length;
+  const head = `<div class="ps1"><span class="ps-k">損益總結${closed?"<i>已出清</i>":""}</span><span class="ps-big ${okTot==null?"":cl(tot)}">${okTot==null?"—":sg(tot)}<small>${rateTxt}</small><em>${open?"▲":"▼"}</em></span></div>`;
+  if (!open){
+    box.innerHTML = head + `<div class="ps2"><span>未實現 <b class="${cl(un||0)}">${closed?"—":un==null?"缺價":sg(un)}</b></span><span>已實現 <b class="${cl(h.realized)}">${sg(h.realized)}</b></span><span>股息 <b class="${cl(h.div)}">${sg(h.div)}</b></span></div>`;
+  } else {
+    // 年化起點照 XIRR 實際用的投入日（xirrDate，例：4545 期初合計 2023-01-01）；已出清的看「第一筆到最後一筆」滿不滿 1 年（拿今天算會把幾週的波段年化成好幾十 %）
+    const ds = L.map(t=>t.xirrDate||t.date).sort(), first = ds[0] || "", last = L.map(t=>t.date).sort().pop() || "";
+    const x = closed && first && (Date.parse(last)-Date.parse(first))/864e5 < 365 ? {r:null, why:"持有未滿 1 年"} : xirrOf(L, mv);
+    const cell = (k, v, c, sm, smc) => `<div><span>${k}</span><b class="${c||""}">${v}</b><small class="${smc||""}">${sm||""}</small></div>`;
+    box.innerHTML = head + `<div class="psg">`
+      + cell(closed ? "持股成本" : `持股成本（${fmtSh(h.shares)} 股）`, closed ? "—" : n(h.cost), "", closed ? "已全部賣出" : "剩下股票的買進金額")
+      + cell("市值", closed ? "—" : mv==null ? "缺價" : n(mv), "", closed ? "" : "股數 × 現價")
+      + cell("未實現", closed ? "—" : un==null ? "缺價" : sg(un), cl(un||0), !closed && un!=null && h.cost>0 ? pc(un/h.cost) : "", cl(un||0))
+      + cell("已實現（先進先出）", sg(h.realized), cl(h.realized), `賣出 ${nSell} 筆`)
+      + cell(h.sdiv ? "股息／配股" : "股息", sg(h.div), cl(h.div), `${nDiv} 次入帳${h.sdiv ? `、配股 ${fmtSh(h.sdiv)} 股` : ""}`)
+      + cell("年化報酬率（XIRR）", x.r!=null ? pc(x.r) : (x.why || "—"), x.r!=null ? cl(x.r) : "", first ? `自 ${first.replace(/-/g,"/")}` : "")
+      + `</div><div class="psf">`
+      + (closed
+        ? `總報酬＝已實現 ${sg(h.realized)}＋股息 ${sg(h.div)}<br>已出清：總報酬率＝總報酬 ÷ 累計買進 ${n(ni.buy)}`
+        : `總報酬＝未實現 ${un==null?"—":sg(un)}＋已實現 ${sg(h.realized)}＋股息 ${sg(h.div)}<br>總報酬率＝總報酬 ÷ 自己投入 ${ni.net>0.005?n(ni.net):"（≤0，已全數回收）"}<br>自己投入＝買進 ${n(ni.buy)} − 賣出 ${n(ni.sell)} − 股息 ${n(ni.div)}`)
+      + (h.sdiv ? `<br>配股的成本算 0，價值已含在未實現裡` : "")
+      + `</div>`;
+  }
+  box.setAttribute("role","button"); box.setAttribute("aria-expanded", open); box.setAttribute("aria-label", open ? "收合損益總結" : "展開損益總結");
+  box.hidden = false;
+}
 
 async function act(a,t){
   const ref = db.collection("trades").doc(t.id);
