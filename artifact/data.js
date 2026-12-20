@@ -78,9 +78,9 @@
           const m = next[c] = {}; rows.forEach(r => { const id = r && r[0] != null ? String(r[0]) : ""; if (!id) return; let d = {}; try { d = JSON.parse(r[1] || "{}"); } catch(e){} delete d.id; m[id] = d; }); });
         let q = quotes; try { q = (await valuesOf(QUOTES)).filter(r => r && r[0]); } catch(e){}
         data = next; quotes = q; pulledAt = Date.now(); denied = false;
+        sent = sent.filter(o => Date.now() - o._done < 10 * 60000); sent.filter(o => o._done >= t0).forEach(applyOp);   // 補套用後才存快取
         ls.set(LS_CACHE, JSON.stringify({collections:data, quotes, at:new Date().toISOString()}));
         queue.forEach(applyOp);
-        sent = sent.filter(o => Date.now() - o._done < 10 * 60000); sent.filter(o => o._done >= t0).forEach(applyOp);
         emitAll(false); badge();
       } catch(e){ badge(explain(e)); }
       finally { pulling = null; }

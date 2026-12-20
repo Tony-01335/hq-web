@@ -100,9 +100,9 @@
         lastAt = j.at || new Date().toISOString();
         quotes = j.quotes || [];
         pulledAt = Date.now();
+        sent = sent.filter(o => Date.now() - o._done < 10 * 60000); sent.filter(o => o._done >= t0).forEach(applyOp);   // 補套用後才存快取，這時重新整理也不會短暫少這筆
         ls.set(LS_CACHE, JSON.stringify({collections:data, quotes, at:j.at}));
         queue.forEach(applyOp);
-        sent = sent.filter(o => Date.now() - o._done < 10 * 60000); sent.filter(o => o._done >= t0).forEach(applyOp);
         emitAll(false);
         fails = 0; badge();
         // 12/10 Tony：同一個次數只提示一次（點一下或 10 秒後收起，記住看過了），次數有增加才再提示；以前每次讀資料都重新浮出來
