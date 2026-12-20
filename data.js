@@ -21,6 +21,8 @@
   let lastAt = "", lastFull = 0;
   const FULL_MS = 30 * 60000;
   let queue = [];           // ops not yet confirmed by the server
+  // 12/21：剛送到伺服器的寫入，在那之前就出發的讀取回來時不一定有它（伺服器先讀才寫）→ 讀取回來後補套用，不然畫面會短暫退回舊值（例：對帳回答完又跳回去問）
+  let sent = [];
   try { queue = JSON.parse(ls.get(LS_QUEUE) || "[]") || []; } catch(e){ queue = []; }
   if (VAULT) queue = [];
   const colL = {}, docL = {};
@@ -70,6 +72,7 @@
   async function pull(){
     if (!KEY) return;
     if (pulling){ pullAgain = true; return pulling; }   // 12/17：讀到一半又要讀（例如剛記完餘額回到 APP），這次讀完再補讀一次，不會拿到舊資料就停
+    const t0 = Date.now();   // 這次讀取出發的時間：之後才確認寫入的，伺服器回的資料可能還沒有
     pulling = (async () => {
       try {
         const full = !lastAt || Date.now() - lastFull > FULL_MS;
@@ -99,6 +102,7 @@
         pulledAt = Date.now();
         ls.set(LS_CACHE, JSON.stringify({collections:data, quotes, at:j.at}));
         queue.forEach(applyOp);
+        sent = sent.filter(o => Date.now() - o._done < 10 * 60000); sent.filter(o => o._done >= t0).forEach(applyOp);
         emitAll(false);
         fails = 0; badge();
         // 12/10 Tony：同一個次數只提示一次（點一下或 10 秒後收起，記住看過了），次數有增加才再提示；以前每次讀資料都重新浮出來
@@ -130,6 +134,7 @@
       const j = await r.json();
       if (!j.ok) throw new Error(j.error || "write_failed");
       queue = queue.slice(batch.length); ls.set(LS_QUEUE, JSON.stringify(queue));
+      const done = Date.now(); batch.forEach(o => { o._done = done; sent.push(o); });
       retryMs = 3000; wFails = 0; lastWErr = ""; badge(); renderBadge();
     } catch(e){
       lastWErr = String(e && e.message || e);

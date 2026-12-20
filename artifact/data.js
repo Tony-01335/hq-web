@@ -17,6 +17,8 @@
 
   let data = {}, quotes = [], pulledAt = 0, pulling = null, denied = false;
   let queue = [];
+  // 12/21：剛寫進試算表的，在那之前就開始的讀取不一定讀得到 → 讀完補套用（同網頁版），不然畫面會短暫退回舊值
+  let sent = [];
   try { queue = JSON.parse(ls.get(LS_QUEUE) || "[]") || []; } catch(e){ queue = []; }
   const colL = {}, docL = {};
   const clone = o => JSON.parse(JSON.stringify(o));
@@ -67,6 +69,7 @@
   // ---- 讀：每張 db_ 工作表各讀一次 ----
   async function pull(){
     if (pulling) return pulling;
+    const t0 = Date.now();
     pulling = (async () => {
       try {
         const next = {};
@@ -77,6 +80,7 @@
         data = next; quotes = q; pulledAt = Date.now(); denied = false;
         ls.set(LS_CACHE, JSON.stringify({collections:data, quotes, at:new Date().toISOString()}));
         queue.forEach(applyOp);
+        sent = sent.filter(o => Date.now() - o._done < 10 * 60000); sent.filter(o => o._done >= t0).forEach(applyOp);
         emitAll(false); badge();
       } catch(e){ badge(explain(e)); }
       finally { pulling = null; }
@@ -116,7 +120,7 @@
       let failed = [], lastErr = null;
       const todo = queue.slice();
       for (const op of todo){
-        try { await writeOne(op); } catch(e){ lastErr = e; failed.push(op); if (!(e && e.code === "tool_error")){ failed = failed.concat(todo.slice(todo.indexOf(op)+1)); break; } }
+        try { await writeOne(op); op._done = Date.now(); sent.push(op); } catch(e){ lastErr = e; failed.push(op); if (!(e && e.code === "tool_error")){ failed = failed.concat(todo.slice(todo.indexOf(op)+1)); break; } }
         queue = queue.filter(o => o !== op).concat(); ls.set(LS_QUEUE, JSON.stringify(failed.concat(queue.filter(o => todo.indexOf(o) < 0))));
       }
       queue = failed.concat(queue.filter(o => todo.indexOf(o) < 0)); ls.set(LS_QUEUE, JSON.stringify(queue));
