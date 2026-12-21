@@ -8,7 +8,7 @@
 // Tony 回答過的差額當成已知的進出（12/17）：同一天餘額後來又變（例如早上記一次、下午換匯後再記一次），回答過的那部分照樣扣掉，只問多出來的
 const ANS_SKIP = new Set(["晚點再說","餘額記錯","股息"]);
 function ansFlows(u){ return rcAns.filter(a=>a.unit===u.id && !a.entry && a.seen && typeof a.amt==="number" && !ANS_SKIP.has(a.label))
-  .map(a=>({id:"a:"+a.id, acct:u.ids[0], amt:a.amt, lo:addD(a.seen,-3), hi:a.seen, date:a.seen, pin:true, label:a.label+(a.auto?"（已固定）":"（你確認過）"), principal:/本金投入/.test(a.label) ? a.amt : 0})); }
+  .map(a=>({id:"a:"+a.id, acct:u.ids[0], amt:a.amt, lo:addD(a.seen,-3), hi:a.seen, date:a.seen, pin:true, pinT:a.seenT||null, label:a.label+(a.auto?"（已固定）":"（你確認過）"), principal:/本金投入/.test(a.label) ? a.amt : 0})); }
 // 證券戶 → 交割銀行帳戶（推定，Tony 確認後可改）
 const SETTLE = {"fubon-sec":"fubon-cash","cathay-us":"cathay-usd","ctbc-pocket":"ctbc-cash","c-sec":"c-cash","vault-sec":"vault-cash"};
 const REBATE = new Set(["fubon-cash","vault-cash","c-cash","ctbc-cash"]);   // 月初手續費折讓會入的帳戶
@@ -154,7 +154,8 @@ function compute(){
       const lo = carryFrom || a.date;
       // 換匯（估計值）如果後面同期間另一段剛好就是這個金額（例：早上記卡費、下午換匯後再記），留給那一段
       const later = f => S.some((z,k)=>k>i+1 && z.date <= f.hi && Math.abs((z.amt - S[k-1].amt) - f.amt) <= f.flex);
-      const cand = pool.filter(f=>!used.has(f.id) && f.lo <= b.date && f.hi >= lo && !(f.flex && later(f)))
+      // 12/21：回答記了是哪一次記餘額（seenT）→ 只套在那次以後的段；同一天有好幾次記餘額時，後面才記的差額不會被扣到前面那一段
+      const cand = pool.filter(f=>!used.has(f.id) && f.lo <= b.date && f.hi >= lo && !(f.flex && later(f)) && !(f.pinT && b.t && String(b.t) < f.pinT))
         .sort((x,y)=>((x.acct==="*tony")-(y.acct==="*tony")) || Math.abs(Date.parse(x.date)-Date.parse(b.date))-Math.abs(Date.parse(y.date)-Date.parse(b.date)));   // 交易優先，記帳其次
       let m = carry ? bestSubset(cand, carry+d, u, carryFrom, b.date, b.amt, seen) : null, withCarry = !!m;
       if (!m) m = bestSubset(cand, d, u, a.date, b.date, b.amt);
@@ -471,6 +472,7 @@ async function log(rec){ if (!rcDb) return; const id = "log-" + Date.now().toStr
 async function saveAnswer(u, q, label, entry){
   if (!rcDb) return;
   const id = key(u, q.seen, q.amt).replace(/[|]/g,"_"), rec = {unit:u.id, seen:q.seen, amt:q.amt, label, at:nowIso(), updatedAt:nowIso()};
+  if (q.seenT) rec.seenT = q.seenT;   // 這筆差額是哪一次記餘額看到的（同一天記好幾次時，答案只套到那一次）
   if (entry) rec.entry = entry;
   if (label==="晚點再說") rec.until = addD(today(), 3);
   rcAns = rcAns.filter(a=>a.id!==id).concat([{id, ...rec}]);
