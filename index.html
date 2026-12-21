@@ -5734,6 +5734,8 @@ function homeToday(o){
     const md = d => d.slice(5).replace("-","/"), shift = (ds, n) => { const d = new Date(ds+"T12:00:00"); d.setDate(d.getDate()+n); return tdYmd(d); };
     const pTW = payTW(ev.pay, ev.acct), usdP = pTW!==ev.pay, usNote = usdP ? `美東 ${md(ev.pay)} 發放` : "";
     const end = pTW || ev.ex; if (end < shift(t,-7) || ev.ex > shift(t,120)) return;   // 發放（生效）後留 7 天；120 天內的才列
+    // 12/21 Tony：沒有「下一件事」的過期項目不再列——受益人會議開完（結果與下一步日期要等新公告）、分割／合併生效日過了，都當天之後就消失
+    if ((ev.vote || ev.kind==="split") && ev.ex < t) return;
     const tag = ev.tent ? `（${ev.tent}）` : "";
     const perTx = !ev.per ? "" : ev.kind==="split" ? ev.per : ev.per==="未公告" ? "每股金額未公告" : ev.adjFrom!=null ? "每股 已調整 "+ev.adjFrom+"→"+ev.per : "每股 "+ev.per;
     // 12/08 Tony：不寫證券戶名稱（國泰複委託、富邦證券…），只留每股金額和估計
