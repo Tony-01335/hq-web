@@ -2863,6 +2863,12 @@ let dbPrices = [], livePx = {}, liveAt = 0, liveBusy2 = false, liveNext = 0, liv
 function liveMktOn(tw){ if (tw) return mktOpen("Asia/Taipei", 9*60, 13*60+36);
   const nyD = new Intl.DateTimeFormat("en-CA",{timeZone:"America/New_York"}).format(new Date());   // 美股半天市（engineState.halfDays.US，如 12/24）13:00 收
   return mktOpen("America/New_York", 9*60+30, (window.engineSt?.halfDays?.US||[]).includes(nyD) ? 13*60+3 : 16*60+3); }
+// 12/21 根因（Tony：小金庫 0050 週一 09:01 還寫「今買 44 股」＝12/18 定期定額）：今日損益以前用「每一檔自己最新報價的日期」當這一盤，
+//   開盤後還沒成交（沒有今天報價）的那檔停在上一個交易日，就把上一個交易日的買賣當成今天的，同一個畫面混了兩天。
+//   改成整個帳戶同一個「這一盤」＝帳戶裡最新的報價日：比它舊的那檔＝這一盤還沒成交，漲跌 0、昨收＝它最新的收盤，只算這一盤的買賣。
+//   （不看時鐘：整個帳戶都還沒有今天的價時，照舊整個顯示上一盤「收盤 MM/DD」，Google 停更也不會冒充今天。）
+function sessOf(lcs){ let sd = ""; lcs.forEach(lc=>{ if (lc && lc.date > sd) sd = lc.date; }); return sd; }
+const sessPrev = (lc, sd) => lc && lc.date < sd ? lc.close : prevOf(lc);   // 這一盤還沒成交的那檔：昨收＝它最新的收盤
 function liveDropOld(){   // 換日：各市場自己的日期過了，前一天的即時價丟掉（收盤後沒在抓也要丟；以前只在抓報價時才丟）
   const tdTW = new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Taipei"}).format(new Date()), tdNY = new Intl.DateTimeFormat("en-CA",{timeZone:"America/New_York"}).format(new Date());
   let n = 0; Object.keys(livePx).forEach(s=>{ if (livePx[s].date < (/^\d/.test(s) ? tdTW : tdNY)){ delete livePx[s]; n++; } }); return n; }
@@ -3395,8 +3401,9 @@ function renderToday(rows, usd){
   // 報價日之後才記的交易（例如開盤前先記）不算進這一天。分母＝昨收×留著的股數＋今天買進實付＋昨收×今天賣出股數。
   // 12/14：美股報價日是美東日期、記帳日是美東成交日＋1 → 美股帳戶比對前把交易日期換回美東（tradeNy）
   const tdT = allTrades.filter(t=>acctOf(t)===bAcct && (t.type==="buy"||t.type==="sell") && t.shares>0).map(t=>Object.assign({}, t, {date:tradeNy(t, usd)}));
-  const sold0 = [...new Set(tdT.filter(t=>t.type==="sell").map(t=>t.symbol))].filter(s=>!rows.some(r=>r.s===s)).map(s=>({s, h:{shares:0}, lc:lastClose(s), mv:0})).filter(r=>r.lc && tdT.some(t=>t.symbol===r.s && t.type==="sell" && t.date===r.lc.date));
-  const list = rows.concat(sold0).filter(r=>r.lc).map(r=>{ const pv=prevOf(r.lc), d = pv!=null ? r.lc.close-pv : null, D=r.lc.date;
+  const sd = sessOf(rows.map(r=>r.lc)), dOf = lc => lc.date < sd ? sd : lc.date;   // 12/21：整個帳戶同一個「這一盤」日期（見 sessOf）
+  const sold0 = [...new Set(tdT.filter(t=>t.type==="sell").map(t=>t.symbol))].filter(s=>!rows.some(r=>r.s===s)).map(s=>({s, h:{shares:0}, lc:lastClose(s), mv:0})).filter(r=>r.lc && tdT.some(t=>t.symbol===r.s && t.type==="sell" && t.date===dOf(r.lc)));
+  const list = rows.concat(sold0).filter(r=>r.lc).map(r=>{ const pv=sessPrev(r.lc, sd), d = pv!=null ? r.lc.close-pv : null, D=dOf(r.lc);
     let held=r.h.shares, pl=null, bs=null;
     if (d!=null){ let bq=0,bc=0,sq=0,sv=0;
       tdT.forEach(t=>{ if (t.symbol!==r.s || t.date<D) return; const amt = t.amount>0 ? t.amount : t.shares*(t.price||0);
@@ -3445,7 +3452,7 @@ function renderToday(rows, usd){
     const lf = liveFlash[r.s], lfOn = lf && Date.now()-lf.at < 2500;   // 即時價剛跳動（12/09 Tony：像券商一樣閃紅綠）   // 只有現價有底色；漲跌、漲跌幅照一般文字（Tony 12/08）
     const c3=document.createElement("span"); c3.className="tpl"; const c=document.createElement("b"); c.className=sg(pl??0);
     c.textContent = pl!=null ? (pl>0?"+":"")+money(pl,usd) : "—";
-    const sp=document.createElementNS("http://www.w3.org/2000/svg","svg"); sp.setAttribute("class","tspark"); sp.setAttribute("aria-hidden","true"); sp.dataset.s=r.s; sp.dataset.d=r.lc.date; sp.dataset.px=r.lc.close; sp.dataset.pv=pv??"";   // 12/14 Tony：今日走勢小圖，資料等大盤分時回來再畫（drawSparks）
+    const sp=document.createElementNS("http://www.w3.org/2000/svg","svg"); sp.setAttribute("class","tspark"); sp.setAttribute("aria-hidden","true"); sp.dataset.s=r.s; sp.dataset.d=r.lc.date<sd?sd:r.lc.date; sp.dataset.px=r.lc.close; sp.dataset.pv=pv??"";   // 12/14 Tony：今日走勢小圖，資料等大盤分時回來再畫（drawSparks）
     c3.append(sp, c);
     if (lfOn){ b.classList.add(lf.up?"fl-up":"fl-dn"); c.classList.add(lf.up?"fl-up":"fl-dn"); }
     row.append(c1,c2,c3); box.append(row, det);
@@ -4410,7 +4417,8 @@ function idxRender(onlyFig){
   let ap = null;
   { const S = J.stk || {}, parts = [];
     // 昨收用跟下面今日損益同一個來源（prevOf），線尾用畫面上的即時價，藍線標籤才會跟「漲跌幅」一致（12/10）
-    hs.forEach(h=>{ const s = S[h.s], lc = lastClose(h.s); const pv = prevOf(lc) || (s && s.prev); if (!(pv>0)) return; parts.push({q:h.q, pv, now: lc && lc.close, t:s?s.t:[], c:s?s.c:[], i:0, cur:pv}); });
+    const sdI = sessOf(hs.map(h=>lastClose(h.s)));   // 12/21：今天還沒成交的那檔，昨收＝它最新的收盤（跟今日損益同一條）
+    hs.forEach(h=>{ const s = S[h.s], lc = lastClose(h.s); const pv = sessPrev(lc, sdI) || (s && s.prev); if (!(pv>0)) return; parts.push({q:h.q, pv, now: lc && lc.close, t:s?s.t:[], c:s?s.c:[], i:0, cur:pv}); });
     const base = parts.reduce((a,p)=>a+p.q*p.pv, 0);
     if (parts.length && base>0 && parts.some(p=>p.t.length)){
       ap = x.t.map(t=>{ let v=0; parts.forEach(p=>{ while (p.i < p.t.length && p.t[p.i] <= t + 30) { p.cur = p.c[p.i]; p.i++; } v += p.q*p.cur; }); return (v/base-1)*100; });
@@ -4735,8 +4743,16 @@ async function fetchLive(force){
       if (/^\d/.test(s) && /^\d{4}-\d{2}-\d{2} \d\d:\d\d/.test(tt) && tt.slice(0,10) > tpeToday()){   // 12/18：台股 F 欄曾多加 8 小時（上櫃 5381/3491/6182），跳到明天 → 扣回 8 小時（還原成當天 21:30 這種，仍算收盤）
         const t0 = new Date(Date.parse(tt.slice(0,16).replace(" ","T")+"Z") - 8*36e5).toISOString(); tt = t0.slice(0,10)+" "+t0.slice(11,16); }
       const day = /^\d{4}-\d{2}-\d{2}/.test(tt) ? tt.slice(0,10) : today();
-      const chg = gsNum(r[3]), prev = gsNum(r[4]);
+      let chg = gsNum(r[3]), prev = gsNum(r[4]);
       const id = `${s}_${day}`, cur = dbPrices.find(p=>p.id===id);   // 12/09：跟試算表裡的比，不跟即時價比（不然每次都會重寫）
+      // 12/21 根因：隔天（週一）開盤前 Google 會把「前收」換成上一盤的收盤、漲跌% 變 0，報價時間還是上一盤 → 以前直接蓋掉上一盤那列，
+      //   12/18 那天的漲跌變成 0（今日損益開盤前看上一盤時全部 0、當天買的還算成虧）。上一盤（比當地今天舊）的列，漲跌 0 或前收＝現價就不採用這兩欄：
+      //   有舊列→沿用舊列的前收；沒有→用再前一筆的收盤；都沒有→留空（畫面會往前找）。
+      const mDay = new Intl.DateTimeFormat("en-CA",{timeZone:/^\d/.test(s) ? "Asia/Taipei" : "America/New_York"}).format(new Date());
+      if (day < mDay && (chg===0 || (prev!=null && Math.abs(prev-px)<1e-9))){
+        const pb = cur?.prevClose>0 && Math.abs(cur.prevClose-px)>1e-9 ? cur.prevClose : (dbPrices.filter(p=>p.symbol===s && p.date<day && p.close>0).sort((a,b)=>a.date<b.date?1:-1)[0]?.close ?? null);
+        prev = pb; chg = pb>0 ? Math.round((px/pb-1)*1e4)/100 : null;
+      }
       if (!cur || Math.abs(cur.close-px)>1e-9 || (cur.chg??null)!==chg || cur.src!=="Google Finance")
         writes.push(db.collection("prices").doc(id).set({symbol:s, date:day, close:px, chg, prevClose:prev, time:tt||null, src:"Google Finance", updatedAt:new Date().toISOString()}));
       n++;
