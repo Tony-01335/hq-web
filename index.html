@@ -2566,7 +2566,6 @@ function renderAcctPage(){
   }
   // 資金勾稽（12/10）：有待確認才出現的黃色提示條
   if (typeof reconBanner==="function"){ try{ const rb=reconBanner(); if (rb) box.appendChild(rb); }catch(e){} }
-  if (typeof reconWeekly==="function"){ try{ const rw=reconWeekly(); if (rw) box.appendChild(rw); }catch(e){} }   // 週一才有：上週對帳校準摘要
   const rate = usdRate();
   ["tony","c","vault"].concat([...new Set(banks.map(a=>a.owner))].filter(o=>!OWNER[o])).forEach(o=>{
     const rows = banks.filter(a=>a.owner===o).sort((a,b)=>(a.order||0)-(b.order||0));
@@ -2635,6 +2634,8 @@ function renderAcctPage(){
   if (off){ const t=document.createElement("button"); t.type="button"; t.className="btn small"; t.style.alignSelf="flex-start";
     t.textContent = showOffAcct ? "隱藏停用的帳戶" : `顯示停用的帳戶（${off}）`;
     t.addEventListener("click",()=>{ showOffAcct=!showOffAcct; renderAcctPage(); }); box.appendChild(t); }
+  // Tony 12/21：校準摘要放最下面（週一才有）
+  if (typeof reconWeekly==="function"){ try{ const rw=reconWeekly(); if (rw){ rw.style.marginTop="6px"; box.appendChild(rw); } }catch(e){} }
 }
 function asay(t,err){ const m=$("amsg"); m.textContent=t; m.className="msg"+(err?" err":""); }
 function shortVis(){ $("a-short-wrap").hidden = true; }
