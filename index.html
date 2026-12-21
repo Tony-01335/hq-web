@@ -5689,7 +5689,8 @@ function homeToday(o){
       const lo = usd ? -2 : -1; if (usd) e = shift(e, 1);
       if (e===t){
         if (dcaSyms.has(sym)) return;
-        if (sym==="4545") dRows.push(row("📅", `${tdName(bk,sym)}　${amt}`, "信託自動買入，月底傳截圖記帳", null));
+        if (sym==="4545"){ const ym4 = t.slice(0,7), got = allTrades.some(x=>acctOf(x)==="ctbc-4545" && (x.date||"").slice(0,7)===ym4);   // 12/21 Tony：做完的事當天要留著打勾
+          dRows.push(row("📅", `${tdName(bk,sym)}　${amt}`, got ? "信託自動買入・本月截圖已記帳" : "信託自動買入，月底傳截圖記帳", got ? hEl("span","td-ok","✓ 已登錄") : null)); }
         else dRows.push(row("📅", `${tdName(bk,sym)}　${amt}`, "自動扣款，成交後記一筆", bought(usd ? shift(t,-1) : t, t) ? hEl("span", "td-ok", "✓ 已登錄") : (m=>tdGate(goBtn("記帳", a, sym), m.st==="pre" || m.st==="early" || m.st==="off", m.why))(mktState(usd, t))));   // 定期定額也要有記帳按鈕（Tony 12/07）
       } else if (sym!=="4545" && e<shift(t,-1) && e>=shift(t,-14) && e>=TD_START && !bought(shift(e,lo), shift(e,4))){
         const days = Math.round((Date.parse(t)-Date.parse(e))/864e5);
@@ -5703,14 +5704,21 @@ function homeToday(o){
   if (o==="tony"){
     const ym = t.slice(0,7), dd = +t.slice(8), lastDay = new Date(now.getFullYear(), now.getMonth()+1, 0).getDate();
     if (dd>=21){
+      // 12/21 Tony 規則：要做的事沒做＝提醒（算件）；當天做完＝留著打勾（不算件），隔天消失
+      const tpDay = iso => { const d = new Date(iso||0); return isNaN(d) ? "" : tdYmd(new Date(d.getTime() + (8*60 + d.getTimezoneOffset())*60000)); };
+      const tr45 = allTrades.filter(x=>acctOf(x)==="ctbc-4545" && (x.date||"").slice(0,7)===ym);
+      const pb = lastBal("tony-pension"), penDone = !!(pb && (pb.date||"") >= ym+"-21");
+      const done45Today = tr45.length && tr45.some(x=>tpDay(x.updatedAt)===t), donePenToday = penDone && (pb.date===t || tpDay(pb.updatedAt)===t);
       const need = []; let needPen = false;
-      if (acctById("ctbc-4545") && !allTrades.some(x=>acctOf(x)==="ctbc-4545" && (x.date||"").slice(0,7)===ym)) need.push("4545 信託截圖");
-      // 12/21 Tony：勞退每月 21 日結算 → 要「21 日起」記過的餘額才算本月完成（以前只看同月份，月初的舊紀錄會讓提醒整個月不出現）
-      const pb = lastBal("tony-pension"); if (acctById("tony-pension") && !(pb && (pb.date||"") >= ym+"-21")){ need.push("勞退新制餘額"); needPen = true; }
+      if (acctById("ctbc-4545") && !tr45.length) need.push("4545 信託截圖");
+      if (acctById("tony-pension") && !penDone){ need.push("勞退新制餘額"); needPen = true; }
       if (need.length){
         const go = needPen ? hEl("button", "td-go", "去輸入") : null; if (go){ go.type = "button"; go.addEventListener("click", ()=>showPage("acct")); }
-        rRows.push(row("📷", need.join("、"), (need.includes("4545 信託截圖") ? "4545：把兩張截圖傳給總管記帳" : "") + (need.length>1 ? "；" : "") + (needPen ? "勞退：到「銀行」頁的勞退新制輸入餘額" : ""), go));   // 每月 21 日起提醒，輸入完（或總管記完）就消失
+        const r0 = row("📷", need.join("、"), (need.includes("4545 信託截圖") ? "4545：把兩張截圖傳給總管記帳" : "") + (need.length>1 ? "；" : "") + (needPen ? "勞退：到「銀行」頁的勞退新制輸入餘額" : ""), go);
+        rRows.push(r0);
       }
+      if (done45Today) rRows.push(row("✅", "4545 信託截圖", "已記帳", hEl("span","td-ok","✓ 已登錄")));
+      if (donePenToday) rRows.push(row("✅", "勞退新制餘額", "已輸入", hEl("span","td-ok","✓ 已輸入")));
     }
     if (dd===lastDay) rRows.push(row("🗓️", "本月退休檢討", "每月最後一天・退休金計劃對話", null));
     const ret = books.find(b=>b.id==="tony-retirement"), cap = ret?.usAssetCap;
