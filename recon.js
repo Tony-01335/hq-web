@@ -472,7 +472,7 @@ async function log(rec){ if (!rcDb) return; const id = "log-" + Date.now().toStr
 async function saveAnswer(u, q, label, entry){
   if (!rcDb) return;
   const id = key(u, q.seen, q.amt).replace(/[|]/g,"_"), rec = {unit:u.id, seen:q.seen, amt:q.amt, label, at:nowIso(), updatedAt:nowIso()};
-  if (q.seenT) rec.seenT = q.seenT;   // 這筆差額是哪一次記餘額看到的（同一天記好幾次時，答案只套到那一次）
+  const sT = q.seenT || q.toT; if (sT) rec.seenT = sT;   // 這筆差額是哪一次記餘額看到的（同一天記好幾次時，答案只套到那一次；明細拆開的小筆沒有 seenT 就用那段結束的時間）
   if (entry) rec.entry = entry;
   if (label==="晚點再說") rec.until = addD(today(), 3);
   rcAns = rcAns.filter(a=>a.id!==id).concat([{id, ...rec}]);
