@@ -5798,6 +5798,9 @@ function homeToday(o){
           const mine = mineAll.filter(x=>x.symbol===sym), shN = Math.round((holdings(mine.filter(x=>tradeNy(x, usdA)<e.ex))[sym]?.shares||0)*1e5)/1e5;
           if (!(shN>0)) return;
           if (evs.some(v=>v.owner===o && v.sym===sym && (!v.acct||v.acct===ac.id) && !v.vote && Math.abs(dcDays(v.ex,e.ex))<=5)) return;   // 顧問已經報了（比對在顧問那一列上做）
+          // 12/22 同一條規則（跟顧問來源上面那條 end＜今天−7 一樣）：不管股息來自留言還是日曆，發放（沒發放日就除息）後第 7 天消失；
+          //   留言被封存搬走（發放 +10 天）後，日曆不再把已經消失的提醒重新列出來
+          { const end0 = (usdA ? payTW(e.pay, ac.id) : e.pay) || e.ex; if (end0 < shift(t,-7)) return; }
           const recd = mine.some(x=>(x.type==="div"||x.type==="sdiv") && x.date>=e.ex && x.date<=shift(e.ex,60));
           const pT0 = usdA ? payTW(e.pay, ac.id) : e.pay, payNow = e.kind!=="split" && pT0 && pT0<=t && e.ex>=FLOOR;
           if (recd && !(payNow && pT0===t)) return;   // 已記帳：發放當天留一列「✓ 已登錄」，隔天就不列（和顧問來源的列同一條）
