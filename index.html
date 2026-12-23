@@ -138,13 +138,17 @@ body{height:100%;overflow-y:auto;overscroll-behavior-y:none;-webkit-overflow-scr
 .wrap:has(#pg-board:not([hidden])) > .tabs{position:sticky;top:0;z-index:9;background:var(--bg);box-shadow:0 -8px 0 var(--bg)}
 #pg-board > #bAccts{position:sticky;top:calc(var(--tabsH,41px) + 8px);z-index:8;background:var(--bg);box-shadow:0 -12px 0 var(--bg)}
 #pg-board > .btitle{top:calc(var(--tabsH,41px) + var(--acctsH,52px) + 16px)!important;z-index:7;box-shadow:0 -80px 0 var(--bg);padding-bottom:6px}
+/* 策略分頁：「持股明細／今日損益／策略／股息」這排也鎖住，只捲下面的策略內容（Tony 12/23）。標題列撐到卡片外框，連同圓角上緣一起固定，捲動時畫面上半部完全不動 */
+#pg-board.strat #bListT{position:sticky;top:calc(var(--tabsH,41px) + var(--acctsH,52px) + var(--titleH,29px) + 24px);z-index:6;background:var(--bg);margin:-11px -13px 1px;padding:11px 13px 3px}
+#pg-board.strat #bListT::before{content:"";position:absolute;inset:0;z-index:-1;background:var(--panel);border:1px solid var(--line);border-bottom:0;border-radius:18px 18px 0 0}
+#pg-board.strat #bListT::after{content:"";position:absolute;left:0;right:0;bottom:100%;height:calc(var(--tabsH,41px) + var(--acctsH,52px) + var(--titleH,29px) + 24px);background:var(--bg)}   /* 蓋住上面幾列之間的縫：不透出內容，也不會點到藏在後面的個股 */
 </style>
 <script>
 document.addEventListener("DOMContentLoaded",()=>{
-  const r=document.documentElement, t=document.querySelector(".wrap > .tabs"), a=document.getElementById("bAccts");
+  const r=document.documentElement, t=document.querySelector(".wrap > .tabs"), a=document.getElementById("bAccts"), h=document.getElementById("bTitle");
   if(!t||!a) return;
-  const set=()=>{ if(t.offsetHeight) r.style.setProperty("--tabsH",t.offsetHeight+"px"); if(a.offsetHeight) r.style.setProperty("--acctsH",a.offsetHeight+"px"); };
-  if(window.ResizeObserver){ const o=new ResizeObserver(set); o.observe(t); o.observe(a); }
+  const set=()=>{ if(t.offsetHeight) r.style.setProperty("--tabsH",t.offsetHeight+"px"); if(a.offsetHeight) r.style.setProperty("--acctsH",a.offsetHeight+"px"); if(h&&h.offsetHeight) r.style.setProperty("--titleH",h.offsetHeight+"px"); };
+  if(window.ResizeObserver){ const o=new ResizeObserver(set); o.observe(t); o.observe(a); if(h) o.observe(h); }
   set();
 });
 // 12/12 Tony 回報：iPhone 上偶爾最上方分頁列整個不見、畫面最下面空一條。原因：真正會捲的是 body，但 iPhone 有時仍會把整頁（html／視窗）往上推一段
@@ -3169,7 +3173,7 @@ function renderBoard(){
   idxApply(usd);
   renderAllSum();
   renderDivs(H, usd);
-  if (bView===3){ stModeApply(); renderStrat(); }
+  if (bView===3){ stModeApply(); renderStrat(); if (stTopAcct!==bAcct){ stTopAcct = bAcct; document.body.scrollTop = 0; } }
   hotSyms.clear();
   // 權重分母：台股照顧問 playbook 的帳戶合計（Tony 台股＝富邦＋4545 信託＋口袋證券的股票市值，不含現金；Tony 12/07），美股照本帳戶
   const wBook = usd ? null : bookFor(bAcct), wMulti = !!(wBook && (wBook.accounts||[]).length>1), wDen = wMulti ? twTotalMV() : totMV;
@@ -4249,7 +4253,7 @@ function stModeApply(){
   else { const h=$("bHeroP"); if (h) h.hidden = false; }
 }
 // 持股明細 ⇄ 今日損益 改成按鈕切換；左右滑留給切換證券戶（Tony 12/08）
-let bView = 0;
+let bView = 0, stTopAcct = null;   // stTopAcct：策略分頁目前顯示的帳戶，換帳戶才捲回最上面
 function setBView(i){
   const was = bView; bView = i;
   // 12/10 策略分頁：按鈕順序（持股明細／今日損益／策略／股息）跟 data-v 不同，一律用 data-v 對應，不靠順序
@@ -4257,8 +4261,10 @@ function setBView(i){
   document.querySelectorAll("#bSeg button").forEach(b=>b.setAttribute("aria-pressed", +b.dataset.v===i));
   const ld=$("bListDate"); ld.hidden = i!==1 || !ld.textContent;
   stModeApply();
-  if (i===3 && !$("pg-board").hidden){ renderStrat(); return; }
-  if (was===3 && !$("pg-board").hidden){ renderBoard(); return; }   // 從策略回來：上面三張卡要重畫回來
+  // 12/23 策略分頁上半部鎖住：進入、離開策略都從最上面開始（別的分頁沒鎖這排，停在半路會看不到分頁按鈕）；重按同一個分頁、資料重畫不動捲動位置
+  const top = () => { if (was!==i) document.body.scrollTop = 0; };
+  if (i===3 && !$("pg-board").hidden){ stTopAcct = bAcct; renderStrat(); top(); return; }
+  if (was===3 && !$("pg-board").hidden){ renderBoard(); top(); return; }   // 從策略回來：上面三張卡要重畫回來
   if (i===2 && !$("pg-board").hidden) renderBoard();   // 股息圖要在看得到時才量得到寬度
   if (typeof idxApply==="function" && !$("pg-board").hidden && i!==2) idxApply(curOf(bAcct)==="USD");   // 12/10 大盤走勢：今日損益才顯示
 }
