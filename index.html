@@ -3697,7 +3697,8 @@ function stProcText(list){ return list.length ? "處分資金 "+list.map(x=>x.to
 function stApply(book, s0, m, sym){
   const us = book.id==="tony-us", usd = us, n = stClone(s0) || {}, b = m.buy, sl = m.sell;
   if (m.role) n.role = m.role;
-  if ((s0?.currentStage ?? null)!==m.stage){ if (m.stage==null) delete n.currentStage; else n.currentStage = m.stage; }   // Tony 12/10：停利階段也可手動調
+  // Tony 12/10：停利階段也可手動調。12/23：有按才寫，並記設定時間（選回和上次一樣的數字，計算核心也認得出是新的一次）
+  if (m.stageSet){ if (m.stage==null){ delete n.currentStage; delete n.stageAt; } else { n.currentStage = m.stage; n.stageAt = new Date().toISOString(); } }
   // 股息去處：有改才寫，並把顧問文字規則裡講股息的那幾條換成一條新的（保留原本括號裡的補充說明，例如信託配息先轉富邦）
   { const d0 = stDivParse(book, sym, s0); const strip = x => JSON.stringify({mode:x.mode, split:x.split});
     if (strip(d0)!==strip(m.div)){
@@ -3916,7 +3917,28 @@ function stOpen(bookId, sym, log){
   let target = null;
   if (log){ target = log.before ?? null; }
   stEd = {bookId, sym, usd, orig, origJ: JSON.stringify(orig), m0: stModel(book, orig, sym), m: stModel(book, log ? target : orig, sym), tab:"buy", step: log ? "confirm" : "edit", reason:"", restore: log||null, err:[]};
+  { const e = stEngine(bookId, sym), m0 = stEd.m0;   // 12/23：「目前停利階段」顯示計算核心的實際階段（策略裡存的是上次手動設的，賣出後就舊了）
+    const pending = orig?.stageAt && !(Date.parse(window.engineSt?.[bookId]?.runAt) > Date.parse(orig.stageAt));   // 剛存、計算核心還沒算過：先顯示剛存的
+    if ((m0.sell.type==="tpA"||m0.sell.type==="stageLadder") && e && +e.stage>0 && !pending){ const same = !log || (target?.currentStage ?? null)===(orig?.currentStage ?? null); m0.stage = +e.stage; if (same) stEd.m.stage = +e.stage; } }
   stSheet().hidden = false; document.documentElement.classList.add("st-lock"); stDraw();
+}
+// 計算核心上次算單時記下的狀態（超過 10 天就當沒有）
+function stEngine(bookId, sym){
+  const bk = window.engineSt?.[bookId], e = bk?.symbols?.[sym], asOf = String(bk?.asOf||"").slice(0,10);
+  return e && /^\d{4}-\d\d-\d\d$/.test(asOf) && (Date.parse(tpeToday()) - Date.parse(asOf))/864e5 <= 10 ? e : null;
+}
+// 價位加碼：這一檔以前買過就不會再出單
+function stTierUsed(E, price){ const u = stEngine(E.bookId, E.sym)?.tierUsed, k = String(price); return u && k in u ? (u[k] ? stMd(u[k])+" " : "")+"已買過，不再出單" : ""; }
+// 儲存前要先讓 Tony 知道的事
+function stWarns(E, book){
+  const m = E.m, out = [];
+  if (m.buy.type==="priceTiers") m.buy.tiers.forEach((t,i)=>{ const w = stTierUsed(E, t.price); if (w) out.push(`第 ${i+1} 檔 ${t.price}：${w}。要再買請改一個沒用過的價位。`); });
+  if (m.stageSet && m.stage && (m.sell.type==="tpA"||m.sell.type==="stageLadder") && !((book.symbols||{})[E.sym]?.rules||[]).some(r=>/無回跌重置/.test(r))){
+    const H = holdings(allTrades.filter(t=>(book.accounts||[]).includes(acctOf(t))))[E.sym], lc = lastClose(E.sym), sg = m.sell.stages;
+    if (H && H.shares>1e-9 && H.cost>0 && lc){ const up = (lc.close/(H.cost/H.shares)-1)*100; let n = m.stage; while (n>1 && n<=sg.length && sg[n-1].r!=null && up<sg[n-1].r) n--;
+      if (n<m.stage) out.push(`目前報酬率 ${up.toFixed(1)}%，低於第 ${m.stage} 階的重置線 ${sg[m.stage-1].r}%。設了之後，計算核心會照規則降回第 ${n} 階。`); }
+  }
+  return out;
 }
 function stDraw(){
   const card = document.getElementById("stCard"); if (!card || !stEd) return;
@@ -3947,8 +3969,8 @@ function stDraw(){
         C[cur.type] = stClone(cur); m[side] = C[k] ? stClone(C[k]) : orig.type===k ? stClone(orig) : last ? stClone(last.v) : stDefault(k, cur, E); stDraw(); });
       card.append(r);
       if (cur.type===k){ const pw = stParams(isBuy ? m.buy : m.sell, E, mk);
-        if (!isBuy && (k==="tpA"||k==="stageLadder")) pw.append(stStep("目前在第幾階", ()=>m.stage, v=>{ m.stage=v; }, {min:1, max:(m.sell.stages||[]).length||9, optional:true, start:1}),
-          mk("div","st-note","一般由計算核心照規則自己升降階；只有你確定要手動調時才改。按到「不設」＝交給計算核心算。"));
+        if (!isBuy && (k==="tpA"||k==="stageLadder")) pw.append(stStep("目前在第幾階", ()=>m.stage, v=>{ m.stage=v; m.stageSet = v!==E.m0.stage; }, {min:1, max:Math.max((m.sell.stages||[]).length||9, E.m0.stage||0), optional:true, start:1}),
+          mk("div","st-note",((E.m0.stage||0)>(m.sell.stages||[]).length ? "停利階梯已經走完。" : "這裡是計算核心現在的實際階段；一般由它照規則自己升降階，只有你確定要手動調時才改。")+"按到「不設」＝交給計算核心算。"));
         if (last) pw.prepend(mk("div","st-back", `已帶回上次用到 ${MD(last.at)} 的設定（${stBrief(side, last.v, E.usd)}），要改再調。`));
         card.append(pw); }
     });
@@ -4085,14 +4107,15 @@ function stParams(x, E, mk){
     const sym = stEd?.sym, usd = !!E.usd;
     if (x.tiers.length){ const h = mk("div","st-prow st-phd"); h.append(mk("span","q","　　　"), mk("span",null, usd ? "跌到（美元）" : "跌到（元）"), mk("span",null,"買幾股"), mk("span","st-x")); w.append(h); }   // 欄名常駐：填了數字後 placeholder 會消失
     x.tiers.forEach((t,i)=>{ const r = mk("div","st-prow"); r.append(mk("span","q",`第 ${i+1} 檔`));
+      const used = mk("div","st-note st-used"), updUsed = ()=>{ const w = stTierUsed(E, t.price); used.textContent = w ? `第 ${i+1} 檔 ${t.price}：${w}` : ""; used.hidden = !w; };
       const p = document.createElement("input"), a = document.createElement("input"); [p,a].forEach(e=>{ e.type="number"; e.step="any"; e.className="st-in"; }); p.inputMode="decimal"; a.inputMode="numeric"; a.step="1";
       p.placeholder = usd ? "跌到（美元）" : "跌到（元）"; a.placeholder = "買幾股"; p.value=t.price??""; a.value=t.shares??"";
       p.setAttribute("aria-label", `第 ${i+1} 檔 跌到多少`+(usd?"美元":"元")); a.setAttribute("aria-label", `第 ${i+1} 檔 買幾股`);
       const hint = mk("div","st-note st-phint");
       const upd = ()=>{ const px = stTierPx(t.price, usd, sym), sh = t.shares;
         hint.textContent = px && sh>0 ? `掛 ${px} 買 ${fmt(sh,0)} 股，約 ${stAmt(Math.round(px*sh*(usd?100:1))/(usd?100:1), usd)}` + (t.was!=null ? `（原本寫 ${stAmt(t.was, usd)}，已換算成股數）` : "") : (t.was!=null ? `原本寫 ${stAmt(t.was, usd)}，請填股數` : ""); hint.hidden = !hint.textContent; };
-      p.addEventListener("input",()=>{ t.price=stNum(p.value); upd(); }); a.addEventListener("input",()=>{ t.shares=stNum(a.value); delete t.was; upd(); });
-      const x2 = mk("button","st-x","×"); x2.type="button"; x2.setAttribute("aria-label", `刪除第 ${i+1} 檔`); x2.addEventListener("click",()=>{ x.tiers.splice(i,1); stDraw(); }); r.append(p, a, x2); w.append(r, hint); upd(); });
+      p.addEventListener("input",()=>{ t.price=stNum(p.value); upd(); updUsed(); }); a.addEventListener("input",()=>{ t.shares=stNum(a.value); delete t.was; upd(); });
+      const x2 = mk("button","st-x","×"); x2.type="button"; x2.setAttribute("aria-label", `刪除第 ${i+1} 檔`); x2.addEventListener("click",()=>{ x.tiers.splice(i,1); stDraw(); }); r.append(p, a, x2); w.append(r, hint, used); upd(); updUsed(); });
     const a = mk("button","st-add","＋ 加一檔"); a.type="button"; a.addEventListener("click",()=>{ x.tiers.push({price:null, shares:null}); stDraw(); }); w.append(a, mk("div","st-note","左邊填跌到幾"+(usd?"美元":"元")+"、右邊填買幾股；價格由高到低，同一天跌破多檔只買最低一檔，每檔只觸發一次。掛單價已內扣手續費。"));
   }
   if (x.type==="tpA"){ w.append(stStages(x, mk, true), stStep("每次賣出", ()=>x.n, v=>x.n=v, {unit:" 股", min:1}), stStep("佔比低於就停賣", ()=>x.minWeightPct, v=>x.minWeightPct=v, {unit:"%", optional:true, start:3})); }
@@ -4142,7 +4165,8 @@ function stDrawConfirm(card, book, mk){
   if (!E.m.rebuy.on && E.m0.rebuy.on) imp.push("不再掛買回單；已經買回的紀錄保留。");
   const who = ST_WHO[E.bookId]||E.bookId;
   const f = mk("div","rs-f st-imp");
-  [["改了會怎樣", imp.join(" ") || "下一次出單起照新規則算。"], ["什麼時候生效", "計算核心下一次算「今買賣」開始用；今天已出的單不變，到價推播照舊。"], ["紀錄", "這次修改會留在改動紀錄，可以一鍵還原。"]]
+  const warns = stWarns(E, book);
+  [...(warns.length ? [["要注意", warns.join(" ")]] : []), ["改了會怎樣", imp.join(" ") || "下一次出單起照新規則算。"], ["什麼時候生效", "雲端收到後約 10 分鐘內重算。盤中改，今天的單和到價推播會跟著換；收盤後改，新單在說「收盤」後或開盤前換上。"], ["紀錄", "這次修改會留在改動紀錄，可以一鍵還原。"]]
     .forEach(([k,v])=>{ f.append(mk("b",null,k), mk("div",null,v)); });
   card.append(f);
   const rl = mk("label","st-f st-reason"); rl.append(mk("span",null,"原因（選填）")); const ri = document.createElement("input"); ri.className="st-in st-rin"; ri.placeholder="例：想多留一點空間"; ri.value=E.reason; ri.addEventListener("input",()=>E.reason=ri.value); rl.append(ri); card.append(rl);
@@ -4214,7 +4238,7 @@ async function stAcctSave(d){
     await db.collection("playbooks").doc(E.bookId).update({...up, updatedAt: iso, lastEdit:{by:"Tony", via:"APP", symbol:"帳戶規則", at:iso}});
     await db.collection("strategylog").add({at:iso, by:"Tony", via:"APP", book:E.bookId, account:bAcct, symbol:"帳戶規則", before:cur, after, summary, reason:E.reason||"", restoreOf: E.restore ? E.restore.id||E.restore.at : null});
     // 12/11 Tony：完全不用顧問 → 不再寄留言給顧問；改動紀錄留在 strategylog，計算核心直接讀 playbooks
-    stBusy = false; stClose(); renderStrat(); alertSoft(`已儲存帳戶規則，下一次計算就會照新規則。`);
+    stBusy = false; stClose(); renderStrat(); alertSoft(`已送出帳戶規則。右下角沒有「還沒存到雲端」的話，約 10 分鐘內照新規則重算。`);
   }catch(e){ stBusy = false; E.err = ["儲存失敗："+(e && e.message || e)]; stDraw(); }
 }
 async function stSave(){
@@ -4231,13 +4255,14 @@ async function stSave(){
     const book = E.bookId==="tony-us" ? {id:"tony-us", ...fresh} : {id:E.bookId, ...fresh};
     const target = E.restore ? stClone(E.restore.before ?? null) : stApply(book, cur, E.m, E.sym);
     if (E.restore && target){ const rb = stRebuyApply(cur?.rebuy, stRebuyModel(target.rebuy), tpeToday()); if (rb) target.rebuy = rb; else delete target.rebuy; }   // 還原也要保留買回紀錄，不然已買回的會再買一次
+    if (E.restore && target){ if ((target.currentStage ?? null)===(cur?.currentStage ?? null)){ if (cur?.stageAt) target.stageAt = cur.stageAt; else delete target.stageAt; } else if (target.currentStage!=null) target.stageAt = new Date().toISOString(); else delete target.stageAt; }   // 還原沒動到階段就不要把舊階段又套一次
     const symbols = {...(fresh.symbols||{})}; if (target==null) delete symbols[E.sym]; else symbols[E.sym] = target;
     const now = new Date(), iso = new Date(now.getTime()+8*36e5).toISOString().slice(0,19)+"+08:00", diff = stDiff(E.m0, E.m, E.usd);
     const summary = diff.map(([k,a,b])=>`${k} ${a} → ${b}`).join("；");
     await db.collection("playbooks").doc(E.bookId).update({symbols, updatedAt: iso, lastEdit:{by:"Tony", via:"APP", symbol:E.sym, at:iso}});
     await db.collection("strategylog").add({at:iso, by:"Tony", via:"APP", book:E.bookId, account:bAcct, symbol:E.sym, before:cur, after:target, summary, reason:E.reason||"", restoreOf: E.restore ? E.restore.id||E.restore.at : null});
     // 12/11 Tony：完全不用顧問 → 不再寄留言給顧問；改動紀錄留在 strategylog
-    stBusy = false; stClose(); renderStrat(); alertSoft(`已儲存 ${E.sym}，下一次計算就會照新策略。`);
+    stBusy = false; stClose(); renderStrat(); alertSoft(`已送出 ${E.sym}。右下角沒有「還沒存到雲端」的話，約 10 分鐘內照新策略重算。`);
   }catch(e){ stBusy = false; E.err = ["儲存失敗："+(e && e.message || e)]; stDraw(); }
 }
 function alertSoft(t){
