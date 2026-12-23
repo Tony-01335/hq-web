@@ -197,6 +197,18 @@
     } catch(e){ return null; }
   };
 
+  // 12/24 策略頁「＋」新增股票（AddSym.gs）：look=true 只查代號；否則補報價列、歷史收盤。回 {sym,name,px,…} 或 {list:[…]}，失敗丟中文錯誤
+  if (!VAULT) window.hqAddSym = async (sym, mkt, look) => {
+    if (!KEY || !API || readOnly) throw new Error("還沒連上試算表，請稍後再試。");
+    const ac = new AbortController(), t = setTimeout(()=>ac.abort(), 60000);
+    let j;
+    try { j = await (await fetch(API, {method:"POST", body:JSON.stringify({key:KEY, addSym:{sym, mkt, look:!!look}}), signal:ac.signal})).json(); }
+    catch(e){ throw new Error("連不上，請檢查網路後再試一次。"); }
+    finally { clearTimeout(t); }
+    if (j && j.ok && j.addSym) return j.addSym;
+    throw new Error(j && !j.ok && j.addSym && j.error ? j.error : "資料服務沒有回應這個功能，請稍後再試。");
+  };
+
   // 12/10 除息日曆（DivCal.gs）：整張「除息日曆」一檔一列；伺服器還沒裝時回整包資料 → noCal，畫面照舊
   window.hqDivCal = async () => {
     if (!KEY || !API) return null;
