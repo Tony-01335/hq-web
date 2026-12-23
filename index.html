@@ -797,7 +797,13 @@ a.oside{padding:6px 12px}
 .ldate{font-family:var(--font-num);font-size:.8rem;font-weight:600;color:var(--muted);margin:0 2px}
 .ldate.ld-live{display:inline-flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.15;text-align:center}
 #bListT .cchip{display:none}   /* 12/09 Tony：持股明細／今日損益標題的 TWD 拿掉 */
-#bListDate{margin-left:auto}
+#bListDate{margin-left:auto;flex:none}
+/* 12/24 Tony：分頁按鈕（持股明細…平倉）放不下時這一排自己左右滑，右邊「即時／收盤」燈號固定不動。被切掉的那一側淡出，看得出還有。min-width:0＝讓這排縮小，不把燈號擠出去 */
+#bListT .hic{flex:none}
+#bSeg{flex:1 1 auto;min-width:0;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch;scrollbar-width:none;--fl:0px;--fr:0px;-webkit-mask-image:linear-gradient(90deg,transparent 0,#000 var(--fl),#000 calc(100% - var(--fr)),transparent 100%);mask-image:linear-gradient(90deg,transparent 0,#000 var(--fl),#000 calc(100% - var(--fr)),transparent 100%)}
+#bSeg::-webkit-scrollbar{display:none}
+#bSeg button{flex:none}
+#bSeg.ml{--fl:14px} #bSeg.mr{--fr:14px}
 /* 12/10 大盤走勢（G 款） */
 :root{--acct:#587086}
 @media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--acct:#7fa6cc}}
@@ -1692,7 +1698,7 @@ body{-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
       <div class="dist" id="bDist"></div><div class="ixbox" id="bIdx" hidden></div><div class="dvgbox" id="bDvg" hidden></div>
     </section>
     <section class="panel" id="bListP" aria-labelledby="bListT">
-      <h3 class="sh" id="bListT"><svg class="hic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M8 9.5h8M8 12h8M8 14.5h5"/></svg><span class="bseg" id="bSeg" role="group" aria-label="持股明細、今日損益、策略或股息"><button type="button" data-v="0" aria-pressed="true">持股明細</button><button type="button" data-v="1" aria-pressed="false">今日損益</button><button type="button" data-v="3" aria-pressed="false">策略</button><button type="button" data-v="2" aria-pressed="false">股息</button></span><span id="bListDate" class="ldate" hidden></span><span class="cchip" data-cur></span></h3>
+      <h3 class="sh" id="bListT"><svg class="hic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M8 9.5h8M8 12h8M8 14.5h5"/></svg><span class="bseg" id="bSeg" role="group" aria-label="持股明細、今日損益、策略、股息或平倉"><button type="button" data-v="0" aria-pressed="true">持股明細</button><button type="button" data-v="1" aria-pressed="false">今日損益</button><button type="button" data-v="3" aria-pressed="false">策略</button><button type="button" data-v="2" aria-pressed="false">股息</button><button type="button" data-v="4" aria-pressed="false">平倉</button></span><span id="bListDate" class="ldate" hidden></span><span class="cchip" data-cur></span></h3>
       <div class="pager" id="bPager">
         <div class="pane" data-v="0" aria-label="持股明細">
           <div class="hrow hhead"><span><button type="button" class="nmtog" id="nmTog" aria-label="切換代號或名稱"><span id="nmLab">代號</span> <i aria-hidden="true">⇆</i></button> <span id="wLab">股數 / 權重</span></span><span><button type="button" class="nmtog" id="mvTog" aria-label="切換市值或成本"><span id="mvLab">市值 / 成本</span> <i aria-hidden="true">⇆</i></button></span><span><button type="button" class="nmtog" id="plTog" aria-label="切換未實現或總報酬"><span id="plLab">未實現 / 率</span> <i aria-hidden="true">⇆</i></button></span></div>
@@ -1711,6 +1717,11 @@ body{-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
         </div>
         <div class="pane" data-v="3" aria-label="策略" hidden>
           <div id="bStrat"></div>
+        </div>
+        <div class="pane" data-v="4" aria-label="平倉" hidden>
+          <div class="tday" id="bClosedSum"></div>
+          <div class="hrow hhead" id="bClosedHd"><span>股票 / 平倉日</span><span>已實現 / 股息</span><span>總報酬 / 率</span></div>
+          <div id="bClosed"></div>
         </div>
       </div>
     </section>
@@ -2440,6 +2451,8 @@ $("onlyFlag").addEventListener("change",render);
 // 已出清（股數 0）：總報酬率改 ÷ 累計買進（Tony 12/20 同意；照 ÷ 自己投入，虧錢的會一律變 −100%）；年化只用 XIRR（xirrOf）。
 // 展開狀態只記在記憶體、跟著這一檔：10 秒重畫不會收起來，換股票或重開 APP 回到收合（Tony 12/20 定預設收合，交易紀錄一進頁面要看得到）。
 let plOpenSym = "";
+// 已出清一檔的總報酬：股票頁「平倉」和這張卡共用，兩邊一定同數
+function closedPL(h, L){ const buy = netInvested(L).buy, tot = h.realized + h.div; return {tot, buy, rate: buy>0.005 ? tot/buy : null}; }
 $("plSum").addEventListener("click", ()=>{ plOpenSym = plOpenSym===filterSym ? "" : filterSym; renderPlSum(); });
 function renderPlSum(){
   const box = $("plSum"), s = filterSym, L = s ? trades.filter(t=>t.symbol===s) : [];
@@ -2450,7 +2463,7 @@ function renderPlSum(){
   const mv = held ? (lc && lc.close>0 ? h.shares*lc.close : null) : 0;
   const un = held ? (mv!=null ? mv-h.cost : null) : 0;
   const ni = netInvested(L), tot = (un||0) + h.realized + h.div;
-  const rate = closed ? (ni.buy>0.005 ? tot/ni.buy : null) : totRate(tot, ni.net);
+  const rate = closed ? closedPL(h, L).rate : totRate(tot, ni.net);
   const n = v => fmt(Math.abs(v), d), sg = v => (v>0.0000001?"+":v<-0.0000001?"-":"")+n(v), cl = v => v>0.0000001?"up":v<-0.0000001?"down":"";
   const pc = v => v==null ? "" : pctS(v,1);
   const okTot = held && un==null ? null : tot;   // 缺價：總報酬算不出來
@@ -3173,6 +3186,7 @@ function renderBoard(){
   idxApply(usd);
   renderAllSum();
   renderDivs(H, usd);
+  renderClosed(H, acctL, usd);
   if (bView===3){ stModeApply(); renderStrat(); if (stTopAcct!==bAcct){ stTopAcct = bAcct; document.body.scrollTop = 0; } }
   hotSyms.clear();
   // 權重分母：台股照顧問 playbook 的帳戶合計（Tony 台股＝富邦＋4545 信託＋口袋證券的股票市值，不含現金；Tony 12/07），美股照本帳戶
@@ -3242,14 +3256,14 @@ function prevOf(lc){
   let best=null; prices.forEach(p=>{ if (p.symbol===lc.symbol && p.date<lc.date && (!best||p.date>best.date)) best=p; });
   return best ? best.close : null;
 }
-// 交易頁的「返回」：從哪裡來就回哪裡（Tony 12/07）。from＝"home"（總覽今日的按鈕）或 "board"（持股明細，預設）
+// 交易頁的「返回」：從哪裡來就回哪裡（Tony 12/07）。from＝"home"（總覽今日的按鈕）、"closed"（股票頁平倉）或 "board"（持股明細，預設）
 let tradeFrom = "board", tradeFromY = 0;
 // 買賣單數量：顧問只寫數字（例：NVDA 的 1）就補「股」；已經寫「張」「股」「元」的照原樣（Tony 12/08）
 function qtyTx(q){ if (q==null || q==="") return ""; const t=String(q).trim(); return /^[\d.,]+$/.test(t) ? t+"股" : t; }
 function goTrade(sym, from){
-  tradeFrom = from==="home" ? "home" : "board";
+  tradeFrom = from==="home" || from==="closed" ? from : "board";
   tradeFromY = tradeFrom==="home" ? (document.body.scrollTop || window.scrollY || 0) : 0;
-  $("backToday").setAttribute("aria-label", tradeFrom==="home" ? "返回總覽" : "返回持股明細");
+  $("backToday").setAttribute("aria-label", tradeFrom==="home" ? "返回總覽" : tradeFrom==="closed" ? "返回平倉" : "返回持股明細");
   showPage("trade");
   if (acct!==bAcct) setAcct(bAcct);
   if (editingId) resetForm();
@@ -3399,8 +3413,9 @@ $("backToday").addEventListener("click", ()=>{
     return;
   }
   bAcct = acct; try{ localStorage.setItem("board-acct", acct); }catch(e){}
+  const v = tradeFrom==="closed" ? 4 : 0; tradeFrom = "board";
   showPage("board"); document.body.scrollTo({top:0});
-  requestAnimationFrame(()=>{ setBView(0); $("bListP")?.scrollIntoView({block:"start"}); });
+  requestAnimationFrame(()=>{ setBView(v); $("bListP")?.scrollIntoView({block:"start"}); });
 });
 function renderToday(rows, usd){
   const box=$("bToday"), sumB=$("bTodaySum"); box.textContent=""; sumB.textContent="";
@@ -3467,6 +3482,31 @@ function renderToday(rows, usd){
     row.append(c1,c2,c3); box.append(row, det);
   });
   if (!list.length) box.innerHTML='<div class="empty">還沒有今日報價。</div>'; else drawSparks();
+}
+// ---------- 平倉（Tony 12/24）：這個帳戶已經全部賣光（現在 0 股）的個股；只賣一部分、賣光後又買回來還持有的不列 ----------
+// 數字跟交易頁「損益總結」同一個函式（closedPL）；排序只有一條：平倉日（最後一筆賣出）近的在上面，同一天照代號。點一列＝交易頁看這一檔的紀錄，返回回到平倉。
+function renderClosed(H, list, usd){
+  const box=$("bClosed"), sumB=$("bClosedSum"), hd=$("bClosedHd"); box.textContent=""; sumB.textContent="";
+  const rows = Object.keys(H).filter(s=>H[s].shares<=1e-9).map(s=>{ const L=list.filter(t=>t.symbol===s);
+    return {s, h:H[s], day:L.filter(t=>t.type==="sell").map(t=>t.date).sort().pop()||"", ...closedPL(H[s], L)}; }).filter(r=>r.day);
+  rows.sort((a,b)=>b.day.localeCompare(a.day) || a.s.localeCompare(b.s));
+  sumB.hidden = hd.hidden = !rows.length;
+  if (!rows.length){ box.innerHTML='<div class="empty">這個帳戶還沒有全部賣光的股票。</div>'; return; }
+  const d = usd ? 2 : 0, cl = v => v>0.0000001?"up":v<-0.0000001?"down":"", m = v => (v>0.0000001?"+":v<-0.0000001?"-":"")+"$ "+fmt(Math.abs(v), d);   // 美股寫到分，跟損益總結同位數
+  const mk = (tag, txt, cls) => { const e=document.createElement(tag); e.textContent=txt; if (cls) e.className=cls; return e; };
+  const tot = rows.reduce((x,r)=>x+r.tot,0), buy = rows.reduce((x,r)=>x+r.buy,0), up = rows.filter(r=>r.tot>0).length, dn = rows.filter(r=>r.tot<0).length, eq = rows.length-up-dn;
+  const g=mk("div","","tdg"), k1=mk("div","","tdc1"), k2=mk("div","","tdc2"), k3=mk("div","","tdc3");
+  k1.append(mk("b",`平倉 ${rows.length} 檔`), mk("small",`賺 ${up}・賠 ${dn}`+(eq?`・平 ${eq}`:"")));
+  k2.append(mk("small","總報酬率"), mk("b", buy>0.005 ? pctS(tot/buy,1) : "—", cl(tot)));
+  k3.append(mk("small","平倉總報酬"), mk("b", m(tot), cl(tot)));
+  g.append(k1,k2,k3); sumB.append(g);
+  rows.forEach(r=>{
+    const row=document.createElement("button"); row.type="button"; row.className="hrow"; row.setAttribute("aria-label", r.s+" 看交易紀錄");
+    const c1=mk("span",""), nm=mk("b","","sym"+(showNames?" nm":"")); symFill(nm, r.s); c1.append(nm, mk("small", r.day.replace(/-/g,"/")));
+    const c2=mk("span",""); c2.append(mk("b", m(r.h.realized), cl(r.h.realized)), mk("small", r.h.div ? m(r.h.div) : "—"));
+    const c3=mk("span",""); c3.append(mk("b", m(r.tot), cl(r.tot)), mk("small", r.rate!=null ? pctS(r.rate,1) : "—", cl(r.tot)));
+    row.append(c1,c2,c3); row.addEventListener("click", ()=>goTrade(r.s, "closed")); box.append(row);
+  });
 }
 // ---------- 股息年度總表（Tony 12/08）：本帳戶每月領多少（依個股堆疊），過去年份照實際入帳；明年預估＝過去 12 個月每股股息 × 現在股數，月份照去年同月 ----------
 let dvYear = null;
@@ -4281,10 +4321,11 @@ function stModeApply(){
 let bView = 0, stTopAcct = null;   // stTopAcct：策略分頁目前顯示的帳戶，換帳戶才捲回最上面
 function setBView(i){
   const was = bView; bView = i;
-  // 12/10 策略分頁：按鈕順序（持股明細／今日損益／策略／股息）跟 data-v 不同，一律用 data-v 對應，不靠順序
+  // 12/10 策略分頁：按鈕順序（持股明細／今日損益／策略／股息／平倉）跟 data-v 不同，一律用 data-v 對應，不靠順序
   document.querySelectorAll("#bPager > .pane").forEach(p=>p.hidden = +p.dataset.v!==i);
   document.querySelectorAll("#bSeg button").forEach(b=>b.setAttribute("aria-pressed", +b.dataset.v===i));
   const ld=$("bListDate"); ld.hidden = i!==1 || !ld.textContent;
+  segHand = false; segShow();
   stModeApply();
   // 12/23 策略分頁上半部鎖住：進入、離開策略都從最上面開始（別的分頁沒鎖這排，停在半路會看不到分頁按鈕）；重按同一個分頁、資料重畫不動捲動位置
   const top = () => { if (was!==i) document.body.scrollTop = 0; };
@@ -4292,6 +4333,23 @@ function setBView(i){
   if (was===3 && !$("pg-board").hidden){ renderBoard(); top(); return; }   // 從策略回來：上面三張卡要重畫回來
   if (i===2 && !$("pg-board").hidden) renderBoard();   // 股息圖要在看得到時才量得到寬度
   if (typeof idxApply==="function" && !$("pg-board").hidden && i!==2) idxApply(curOf(bAcct)==="USD");   // 12/10 大盤走勢：今日損益才顯示
+}
+// 12/24 分頁按鈕那排可左右滑（Tony）：
+// segFade＝哪一側還有被切掉的就淡出；segShow＝把選中的按鈕捲進看得到的範圍（只動這一排的 scrollLeft，不用 scrollIntoView，免得整頁跟著捲）。
+// 只有切換分頁才捲；還沒用手滑過時，這排寬度改變（燈號出現、轉向）也會補捲；資料每 10 秒重畫不會動到手指正在滑的位置。
+let segHand = false;   // 切到這個分頁後，手指滑過這排＝true：燈號字寬改變（收盤→即時）時不要把他滑到的位置拉回去
+function segFade(){ const e=$("bSeg"), m=e.scrollWidth-e.clientWidth; e.classList.toggle("ml", e.scrollLeft>2); e.classList.toggle("mr", m-e.scrollLeft>2); }
+function segShow(){
+  const e=$("bSeg"), b=e.querySelector('[aria-pressed="true"]'); if (!b || !e.clientWidth) return;
+  const R=e.getBoundingClientRect(), r=b.getBoundingClientRect(), pad=18;   // 18＝留出淡出的寬度，選中的字不會被淡掉
+  if (r.left-pad<R.left) e.scrollLeft += r.left-pad-R.left; else if (r.right+pad>R.right) e.scrollLeft += r.right+pad-R.right;
+  segFade();
+}
+{ const e=$("bSeg");
+  e.addEventListener("scroll", segFade, {passive:true});
+  new ResizeObserver(()=>segHand ? segFade() : segShow()).observe(e);
+  // 這排的觸控不往外傳：外框的左右滑是切換證券戶，滑按鈕時不能跟著換帳戶（四個事件都擋，外框不會留下上一次的起點）
+  ["touchstart","touchmove","touchend","touchcancel"].forEach(k=>e.addEventListener(k, ev=>{ ev.stopPropagation(); if (k==="touchmove") segHand = true; }, {passive:true}));
 }
 document.querySelectorAll("#bSeg button").forEach(b=>b.addEventListener("click", ()=>setBView(+b.dataset.v)));
 setBView(0);
