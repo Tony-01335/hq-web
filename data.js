@@ -209,6 +209,14 @@
     throw new Error(j && !j.ok && j.addSym && j.error ? j.error : "資料服務沒有回應這個功能，請稍後再試。");
   };
 
+  // 12/24 新增台股策略時馬上查除息資料；最多等 20 秒，查不到回 null（不擋存檔，每天 07:30 會再查）
+  if (!VAULT) window.hqAddDiv = async sym => {
+    if (!KEY || !API || readOnly) return null;
+    const ac = new AbortController(), t = setTimeout(()=>ac.abort(), 20000);
+    try { const j = await (await fetch(API, {method:"POST", body:JSON.stringify({key:KEY, addSym:{sym, mkt:"TW", div:true}}), signal:ac.signal})).json(); return j && j.ok && j.addSym && j.addSym.div ? j.addSym.cal : null; }
+    catch(e){ return null; } finally { clearTimeout(t); }
+  };
+
   // 12/10 除息日曆（DivCal.gs）：整張「除息日曆」一檔一列；伺服器還沒裝時回整包資料 → noCal，畫面照舊
   window.hqDivCal = async () => {
     if (!KEY || !API) return null;

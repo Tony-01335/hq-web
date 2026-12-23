@@ -3950,8 +3950,13 @@ function renderStrat(){
     if (strat && stEngine(book.id, s)?.noPrice){   // 12/24：計算核心找不到收盤價＝策略存了也不會出單，要看得見
       const n = mk("div","st-np"); n.append(mk("span",null,`${s} 還沒有股價，今買賣不會出單`));
       if (window.hqAddSym){ const f = mk("button","st-undo","補股價"); f.type="button"; f.addEventListener("click", async ()=>{ f.disabled = true; f.textContent = "補股價中…";
-        try { const g = await window.hqAddSym(s, usd?"US":"TW", false); alertSoft(`${s} 已補上 ${g.days} 天股價，下一次算今買賣就會用到。`); f.textContent = "已補上"; }
+        try { const g = await window.hqAddSym(s, usd?"US":"TW", false); alertSoft(`${s} 已補上 ${g.days} 天股價，下一次算今買賣就會用到。`); f.textContent = "已補上"; if (!usd) stDivFetch(s); }
         catch(e){ alertSoft(e.message); f.disabled = false; f.textContent = "補股價"; } }); n.append(f); }
+      card.append(n); }
+    else if (strat && !usd && stDivMiss(s) && stModel(book, strat, s).buy.type==="dailyDrop"){   // 12/24：沒有除息資料，除息日的昨收沒扣息、買價會偏高（只有「單日跌幅」用得到）
+      const n = mk("div","st-np"); n.append(mk("span",null,`${s} 還沒有除息資料，除息日買價會偏高（每天 07:30 自動再查）`));
+      if (window.hqAddDiv){ const f = mk("button","st-undo","現在查"); f.type="button"; f.addEventListener("click", async ()=>{ f.disabled = true; f.textContent = "查詢中…";
+        if (await stDivFetch(s)){ alertSoft(`${s} 已補上除息資料。`); renderStrat(); } else { alertSoft(`${s} 還是查不到，明天 07:30 會自動再查。`); f.disabled = false; f.textContent = "現在查"; } }); n.append(f); }
       card.append(n); }
   });
   if (!list.length) card.append(mk("div","st-empty","這個帳戶目前沒有持股。"+(window.HQ_VAULT ? "" : "按右下角的＋可以替還沒買的股票訂策略。")));
@@ -4386,6 +4391,9 @@ async function stAcctSave(d){
     stBusy = false; stClose(); renderStrat(); alertSoft(`已送出帳戶規則。畫面下方沒有「還沒存到雲端」的話，約 10 分鐘內照新規則重算。`);
   }catch(e){ stBusy = false; E.err = ["儲存失敗："+(e && e.message || e)]; stDraw(); }
 }
+// 除息日曆有沒有這一檔：日曆還沒載入時不判斷；lastOk＝null 是從來沒抓成功過
+function stDivMiss(s){ const c = window.divCal; if (!c || !Object.keys(c).length) return false; return !c[s] || (c[s].lastOk===null && !(c[s].events||[]).length); }
+async function stDivFetch(s){ const d = window.hqAddDiv ? await window.hqAddDiv(s) : null; if (d && window.divCal) window.divCal[s] = d; return d; }
 async function stSave(){
   const E = stEd; if (!E || stBusy) return;
   if (!db){ E.err=["還沒連上試算表，請稍後再試"]; stDraw(); return; }
@@ -4395,6 +4403,7 @@ async function stSave(){
     try { added = await window.hqAddSym(E.sym, E.usd?"US":"TW", false); }
     catch(e){ stBusy = false; if (stEd===E){ E.err = [`沒有存：${e.message}`]; stDraw(); } else alertSoft(`${E.sym} 沒有存：${e.message}`); return; }
   }
+  if (!E.usd && !E.del && E.origJ==="null"){ const c = window.divCal?.[E.sym]; if (!(c && c.lastOk && Date.now()-Date.parse(c.lastOk) < 36*36e5)) await stDivFetch(E.sym); }   // 12/24：台股先查除息資料再存，計算核心 10 分鐘內重算時就有；查不到不擋存檔
   try{
     try{ if (mcpNS) await mcpNS.callTool(GS, "get_values", {spreadsheetId:GS_ID, range:GS_RANGE}, {cache:{staleTime:0, gcTime:36e5, refresh:true}}); }catch(e){}
     await new Promise(r=>setTimeout(r, 300));
@@ -6118,8 +6127,9 @@ function homeToday(o){
             r.classList.add("td-wrap"); dcPend.push(r);
           }
         }); }); });
-    const fa = Object.values(cal).map(c=>c&&c.fetchedAt||"").sort().pop(), bad = Object.keys(cal).filter(k=>cal[k] && (cal[k].status==="stale" || cal[k].status==="fail"));
-    const heldNow = holdings(allTrades.filter(x=>acctById(acctOf(x))?.owner===o)), nd = Object.keys(cal).filter(k=>cal[k] && cal[k].status==="nodata" && (heldNow[k]?.shares||0)>0);   // 只列這個人目前還持有的（12/11 稽核第 14 項）
+    const heldNow = holdings(allTrades.filter(x=>acctById(acctOf(x))?.owner===o)), calH = Object.keys(cal).filter(k=>(heldNow[k]?.shares||0)>0);   // 12/24：日曆也有「只有策略、還沒買」的股票，頁尾只看持有的
+    const fa = calH.map(k=>cal[k]&&cal[k].fetchedAt||"").sort().pop(), bad = calH.filter(k=>cal[k] && (cal[k].status==="stale" || cal[k].status==="fail"));
+    const nd = Object.keys(cal).filter(k=>cal[k] && cal[k].status==="nodata" && (heldNow[k]?.shares||0)>0);   // 只列這個人目前還持有的（12/11 稽核第 14 項）
     if (fa){ const age = (Date.now()-Date.parse(fa))/36e5, ft = new Date(Date.parse(fa)+8*36e5).toISOString().slice(5,16).replace("T"," ").replace("-","/");
       dcFoot = age>36 ? `日曆沒更新（上次 ${ft}）` : `日曆更新 ${ft}`; if (bad.length) dcFoot += `・${bad.length} 檔沿用舊資料`; if (nd.length) dcFoot += `・查無資料：${nd.map(symTx).join("、")}`;
       const sg = Object.keys(cal).filter(k=>cal[k] && cal[k].schedGap && (heldNow[k]?.shares||0)>0); if (sg.length) dcFoot += `・${sg.join("、")} 之後的除息日程還沒公布`; }   // 12/14 美股時差 E：ETF 年度日程用完了要看得到，不可靜默漏掉
