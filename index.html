@@ -2478,10 +2478,10 @@ function closedPL(h, L){ const buy = netInvested(L).buy, tot = h.realized + h.di
 // ---------- 殖利率（Tony 12/24）：損益總結「股息」格的小字 ----------
 // 殖利率＝最近一年配的 n 次「每股實領股息」合計 ÷ 現價；n 看這一檔自己的配息間隔（中位數）：<45 天月配 12、<75 天雙月配 6、<135 天季配 4、<270 天半年配 2、其餘年配 1，只有 1 次紀錄當年配。
 // 不用「往回 365 天」：入帳日每年差幾天，季配會多算或少算一次（VT 2025/12/26 與 2026/12/24）。不自行年化。
-// 每股實領：同一次配息拆好幾筆入帳（相隔 ≤7 天）合成一次；每筆股數都一樣＝每筆都填全部持股 → 合計金額 ÷ 該股數；股數不一樣＝分批填 → ÷ 股數合計。
+// 每股實領：同一次配息拆好幾筆入帳合成一次（月配只合併同一天、其他相隔 ≤20 天）；每筆股數都一樣＝每筆都填全部持股 → 合計金額 ÷ 該股數；股數不一樣＝分批填 → ÷ 股數合計。
 //   股數空白或 0 → 用入帳日前的持股；股數比入帳前 90 天內最多持股還多 2% 以上（填錯）→ 也改用入帳日前持股。之後有分割／合併 → 每股金額照比例還原到現在的股數。配股不算。
 //   入帳前 90 天都沒有持股的那筆（開始記帳前累積的股息）、備註寫「期初」的股息不算。
-// 不顯示（寫原因在算式區）：已出清、沒配過息、第一筆買進到今天未滿 1 年、最近一次配息超過「間隔 ×1.5＋45 天」沒有新紀錄（可能停配或漏記）、缺現價。
+// 不顯示（寫原因在算式區）：已出清、沒配過息、第一筆買進到今天未滿 1 年、紀錄次數不到 n 次、最近一次配息超過「間隔中位數＋60 天」沒有新紀錄（可能停配或漏記；年配 425 天）、缺現價。
 const FREQ = [[45,12,"月配"],[75,6,"雙月配"],[135,4,"季配"],[270,2,"半年配"],[1e9,1,"年配"]];
 function divYield(L, h, px){
   if (!(h.shares>1e-9)) return {why:"已出清"};
@@ -2493,9 +2493,10 @@ function divYield(L, h, px){
   if (!firstBuy || (Date.parse(today())-Date.parse(firstBuy))/864e5 < 365) return {why:"持有未滿 1 年，不算殖利率"};
   const shAt = d => { let sh=0; for (const t of asc){ if (t.date>=d) break; if (t.type==="buy"||t.type==="sdiv") sh+=t.shares; else if (t.type==="sell") sh-=t.shares; else if ((t.type==="split"||t.type==="merge") && t.ratioFrom>0) sh*=t.ratioTo/t.ratioFrom; } return Math.max(sh,0); };
   const maxAt = d => { const d0 = ymdAdd(d,-90); let m = shAt(d0); asc.forEach(t=>{ if (t.date>d0 && t.date<d) m = Math.max(m, shAt(ymdAdd(t.date,1))); }); return Math.max(m, shAt(d)); };
-  const ev = [];   // 合併同一次配息
-  dv.forEach(t=>{ const g = ev[ev.length-1]; if (g && (Date.parse(t.date)-Date.parse(g.last))/864e5 <= 7){ g.rs.push(t); g.last = t.date; } else ev.push({first:t.date, last:t.date, rs:[t]}); });
-  const ps = [];
+  // 合併同一次配息：先用 7 天合併、算出頻率；不是月配（間隔中位數 ≥45 天）就改用 20 天重新合併（VT 年底補發可能晚 2 週入帳）；月配只合併同一天的（月配兩次入帳可能只隔 4 天）
+  const group = win => { const ev = []; dv.forEach(t=>{ const g = ev[ev.length-1]; if (g && (Date.parse(t.date)-Date.parse(g.last))/864e5 <= win){ g.rs.push(t); g.last = t.date; } else ev.push({first:t.date, last:t.date, rs:[t]}); }); return ev; };
+  const medOf = ps => { const gaps = []; for (let i=Math.max(1, ps.length-6); i<ps.length; i++) gaps.push((Date.parse(ps[i].d)-Date.parse(ps[i-1].d))/864e5); return gaps.length ? gaps.slice().sort((a,b)=>a-b)[Math.floor((gaps.length-1)/2)] : null; };
+  const perShare = ev => { const ps = [];
   ev.forEach(g=>{ const before = shAt(g.first), mx = maxAt(g.first);
     if (!(mx>0)) return;   // 入帳前 90 天都沒有持股（例：開始記帳前累積的股息記在第一天）：不是這段持股領的，跳過
     const sh = g.rs.map(t=> (t.shares>0 && t.shares <= mx*1.02+1e-9) ? t.shares : (before>0 ? before : mx));
@@ -2503,15 +2504,17 @@ function divYield(L, h, px){
     let S = same ? sh[0] : sh.reduce((a,b)=>a+b,0); if (mx>0 && S > mx*1.02) S = mx;
     let k = 1; asc.forEach(t=>{ if ((t.type==="split"||t.type==="merge") && t.ratioFrom>0 && t.date>g.last) k *= t.ratioFrom/t.ratioTo; });
     ps.push({d:g.last, v: g.rs.reduce((a,t)=>a+t.amount,0)/S*k, n:g.rs.length}); });
+  return ps; };
+  let ps = perShare(group(7)), m7 = medOf(ps);
+  ps = perShare(group(m7!=null && m7 < 45 ? 0 : 20));   // 月配只合併同一天的（富邦 00937B 2025/12/12、12/16 是兩次不同的月配，隔 4 天）
   if (!ps.length) return {why:"配息紀錄都在開始有持股之前，不算殖利率"};
-  const gaps = []; for (let i=Math.max(1, ps.length-6); i<ps.length; i++) gaps.push((Date.parse(ps[i].d)-Date.parse(ps[i-1].d))/864e5);
-  const med = gaps.length ? gaps.slice().sort((a,b)=>a-b)[Math.floor((gaps.length-1)/2)] : 365;
+  const one = ps.length===1, med = one ? 365 : medOf(ps);
   const [gapMax, n, lab] = FREQ.find(f=>med < f[0]);
-  const lastD = ps[ps.length-1].d, stale = med*1.5 + 45;
+  const lastD = ps[ps.length-1].d, stale = med + 60;   // 12/24 總管審查：超過「間隔中位數＋60 天」沒有新配息就不顯示（年配 425 天），維持「近 1 年」的意思
   if ((Date.parse(today())-Date.parse(lastD))/864e5 > stale) return {why:`最近一次配息 ${lastD.replace(/-/g,"/")} 之後超過 ${Math.round(stale)} 天沒有紀錄，不算殖利率`};
   if (ps.length < n) return {why:`${lab}一年 ${n} 次，配息紀錄只有 ${ps.length} 次，未滿 1 年不算殖利率`};
   const use = ps.slice(-n), sum = use.reduce((a,x)=>a+x.v,0);
-  return {y: sum/px, n, lab, use, sum, px};
+  return {y: sum/px, n, lab: one ? "只有 1 次紀錄，先當年配" : lab, use, sum, px, med, stale, all: ps};
 }
 $("plSum").addEventListener("click", ()=>{ plOpenSym = plOpenSym===filterSym ? "" : filterSym; renderPlSum(); });
 function renderPlSum(){
