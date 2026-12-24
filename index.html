@@ -2501,7 +2501,8 @@ function divEvents(L){
     const same = sh.every(x=>Math.abs(x-sh[0]) <= sh[0]*0.005);
     let S = same ? sh[0] : sh.reduce((a,b)=>a+b,0); if (mx>0 && S > mx*1.02) S = mx;
     let k = 1; asc.forEach(t=>{ if ((t.type==="split"||t.type==="merge") && t.ratioFrom>0 && t.date>g.last) k *= t.ratioFrom/t.ratioTo; });
-    ps.push({d:g.last, v: g.rs.reduce((a,t)=>a+t.amount,0)/S*k, n:g.rs.length}); });
+    const yr = g.first.slice(0,4), vy = g.rs.filter(t=>t.date.slice(0,4)===yr).reduce((a,t)=>a+t.amount,0)/S*k;
+    ps.push({d:g.last, f:g.first, v: g.rs.reduce((a,t)=>a+t.amount,0)/S*k, vy, n:g.rs.length}); });   // d＝最後一筆（殖利率停配判斷）、f＝第一筆（預估的月份日期：VT 年底補發併進來不會把 12 月變 1 月）
   return ps; };
   let ps = perShare(group(7)), m7 = medOf(ps);
   ps = perShare(group(m7!=null && m7 < 45 ? 0 : 20));   // 月配只合併同一天的（富邦 00937B 2025/12/12、12/16 是兩次不同的月配，隔 4 天）
@@ -3626,33 +3627,45 @@ function dcaSharesBy(acct, sym, until, tr){
 }
 function divEstItems(tr, H, opt={}){
   const items = [], td = today(), Y = opt.year || (+td.slice(0,4)+1), skipped = opt.skipped || [];
-  const usd = acctById(opt.acct || acctOf(tr[0]||{}))?.currency==="USD", tax = usd ? 0.7 : 1, cal = opt.cal!==undefined ? opt.cal : (window.divCal || null);
+  const acct = opt.acct || acctOf(tr[0]||{}), usd = acctById(acct)?.currency==="USD", tax = usd ? 0.7 : 1, cal = opt.cal!==undefined ? opt.cal : (window.divCal || null);
+  const medN = ds => { const g = []; for (let i=Math.max(1, ds.length-6); i<ds.length; i++) g.push((Date.parse(ds[i])-Date.parse(ds[i-1]))/864e5); if (!g.length) return null; const med = g.slice().sort((a,b)=>a-b)[Math.floor((g.length-1)/2)]; return {med, n: FREQ.find(f=>med < f[0])[1]}; };
   Object.keys(H).filter(k=>H[k].shares>1e-9).forEach(k=>{
     const L = tr.filter(t=>t.symbol===k && !(t.type==="div" && dvLump(t)));
-    const E = divEvents(L), rounds = E.ps.map(x=>({d:x.d, v:x.v}));
+    const E = divEvents(L), rounds = E.ps.map(x=>({d:x.f||x.d, v:x.v, vy:x.vy, dl:x.d}));
     const recs = L.filter(t=>t.type==="div" && t.amount>0);
-    const ann = ((cal && cal[k] && cal[k].events) || []).filter(e=>e.kind==="cash" && e.amt>0 && e.ex && (e.pay || ymdAdd(e.ex,14)) >= td)
+    // 已公告、還沒入帳：發放日在 30 天前以後（剛過發放日還沒記帳的也算，見下面的寬限）；入帳紀錄落在除息前 7 天～發放後 30 天＝已入帳
+    const ann = ((cal && cal[k] && cal[k].events) || []).filter(e=>e.kind==="cash" && e.amt>0 && e.ex && (e.pay || ymdAdd(e.ex,14)) >= ymdAdd(td,-30))
       .filter(e=>!recs.some(r=>r.date>=ymdAdd(e.ex,-7) && r.date<=ymdAdd(e.pay||e.ex,30))).sort((x,y)=>x.ex.localeCompare(y.ex));
     const monthly = E.med!=null && E.med < 45;
     ann.forEach(e=>{ const d = e.pay || ymdAdd(e.ex, usd ? 7 : 25), p = rounds[rounds.length-1];
-      if (p && !monthly && (Date.parse(d)-Date.parse(p.d))/864e5 <= 20){ p.v += e.amt*tax; p.ann = true; p.ex = p.ex || e.ex; }
+      if (p && !monthly && Math.abs(Date.parse(d)-Date.parse(p.d))/864e5 <= 20){ p.v += e.amt*tax; p.ann = true; p.ex = p.ex || e.ex; }
       else rounds.push({d, v:e.amt*tax, ann:true, ex:e.ex}); });
     if (!rounds.length) return;
-    const last = rounds[rounds.length-1], stale = E.ps.length ? E.stale : 425;
-    if (!last.ann && (Date.parse(td)-Date.parse(last.d))/864e5 > stale){ skipped.push({symbol:k, last:last.d}); return; }
-    const n = E.ps.length ? E.n : 1, one = E.ps.length<=1 && !ann.length, R = rounds.slice(-Math.max(n, rounds.filter(x=>x.ann).length));   // 已公告的一定算（還沒有入帳紀錄、只有公告的也算）
+    const last = rounds[rounds.length-1], lastRec = E.ps.length ? E.ps[E.ps.length-1].d : null, stale = E.ps.length ? E.stale : 425;
+    if (!rounds.some(x=>x.ann) && (Date.parse(td)-Date.parse(lastRec))/864e5 > stale){ skipped.push({symbol:k, last:lastRec}); return; }
+    // 一年幾次（審查第 2 次）：本帳戶紀錄 ≥2 次 → 照紀錄；不夠 → 紀錄＋公告一起看間隔；還不夠 → 借同一檔在其他帳戶的紀錄；都沒有 → 1 次，標「只有 1 次紀錄」
+    let fq = E.ps.length>=2 ? {med:E.med, n:E.n} : medN(rounds.map(x=>x.d));
+    if (!fq) (typeof allTrades!=="undefined" ? [...new Set(allTrades.filter(t=>t.symbol===k && t.type==="div" && acctOf(t)!==acct).map(acctOf))] : []).forEach(a=>{ if (fq) return;
+      const o = divEvents(allTrades.filter(t=>acctOf(t)===a && t.symbol===k && !t.check && !(t.type==="div" && dvLump(t)))); if (o.ps.length>=2) fq = {med:o.med, n:o.n}; });
+    const one = !fq, n = fq ? fq.n : 1, win = Math.min(30, (fq ? fq.med : 365)/2);
+    const R = rounds.slice(-Math.max(n, rounds.filter(x=>x.ann).length));   // 已公告的一定算（只有公告、還沒有入帳紀錄的也算）
     const vs = R.map(x=>x.v), fluct = vs.some((v,i)=>i>0 && v < vs[i-1]*0.97);
     const etf = /^00/.test(k) || US_ETF.has(k) || (usd && fluct);
-    const latest = last.v, slots = R.map(x=>({...x}));
-    const step = Math.round(12/n), used = new Set(slots.map(x=>+x.d.slice(5,7)));
-    for (let j=1; slots.length<n && j<=12; j++){ const m = ((last.d.slice(5,7)-1 - j*step)%12+12)%12+1; if ([...used].some(u=>Math.min((u-m+12)%12,(m-u+12)%12) <= (n>=6?0:1))) continue; used.add(m); slots.push({d:`${last.d.slice(0,4)}-${String(m).padStart(2,"0")}-${last.d.slice(8,10)}`, v:latest, fill:true}); }
+    const latest = last.v, slots = [];
+    // 跨年的那一次（VT 12/23 配息＋隔年 1/7 年底補發）拆成兩段：同年的放在第一筆的月份，跨到隔年的那段放在它實際入帳的 1 月，不會把隔年 1 月的錢算進今年 12 月
+    R.forEach(x=>{ if (x.vy!=null && x.vy < x.v-1e-9 && x.dl && x.dl.slice(0,4)!==x.d.slice(0,4)){ slots.push({...x, v:x.vy}); slots.push({d:x.dl, v:x.v-x.vy, tail:true}); } else slots.push({...x}); });
+    const step = Math.round(12/n), used = new Set(slots.filter(x=>!x.tail).map(x=>+x.d.slice(5,7)));
+    for (let j=1; slots.filter(x=>!x.tail).length<n && j<=12; j++){ const m = ((last.d.slice(5,7)-1 - j*step)%12+12)%12+1; if ([...used].some(u=>Math.min((u-m+12)%12,(m-u+12)%12) <= (n>=6?0:1))) continue; used.add(m); slots.push({d:`${last.d.slice(0,4)}-${String(m).padStart(2,"0")}-${last.d.slice(8,10)}`, v:latest, fill:true}); }
     slots.forEach(x=>{
       const y = +x.d.slice(0,4); if (y > Y) return;   // 公告在更後面的年份（例：今年分頁看到明年 1 月發的）：不算這一年
       const when = y===Y ? x.d : `${Y}-${x.d.slice(5,7)}-${String(Math.min(+x.d.slice(8,10),28)).padStart(2,"0")}`;
-      if (opt.after && when <= opt.after) return;
-      const vps = x.ann ? x.v : (etf || x.fill ? x.v : latest);
+      if (opt.after){   // 今年分頁「還沒領的」：已經有對應入帳紀錄的不算（不重複）；預計日過了 30 天還沒入帳才放掉（剛過幾天還沒記帳不會讓全年數字掉下去再跳回來）
+        if (recs.some(r=>r.date>=ymdAdd(when,-win) && r.date<=opt.after && r.date.slice(0,4)===String(Y))) return;
+        if (when <= opt.after && (Date.parse(opt.after)-Date.parse(when))/864e5 > 30) return;
+      }
+      const vps = (x.ann || x.tail) ? x.v : (etf || x.fill ? x.v : latest);
       const cut = (x.ann && y===Y) ? x.ex : ymdAdd(when, -20);
-      const dc = (opt.dca && cut > td) ? dcaSharesBy(opt.acct, k, cut, tr) : {sh:0, n:0};
+      const dc = (opt.dca && cut > td) ? dcaSharesBy(acct, k, cut, tr) : {sh:0, n:0};
       const sh0 = cut <= td ? E.shAt(cut) : H[k].shares;   // 除息日已過：照除息日前一天的持股（之後買的領不到）
       items.push({symbol:k, m:+when.slice(5,7), d:when, v: vps*(sh0+dc.sh), base: vps*sh0, dcaSh: dc.sh, fill: !!x.fill, ann: !!x.ann && y===Y, one, est:true});
     });
