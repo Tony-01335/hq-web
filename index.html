@@ -2898,7 +2898,7 @@ let prices = [], strategy = {}, bAcct = "cathay-us";
 let livePend = false, liveTouch = 0, liveFlash = {};
 document.addEventListener("touchstart", ()=>{ liveTouch = Date.now(); }, {passive:true, capture:true});
 ["touchend","touchcancel"].forEach(t=>document.addEventListener(t, e=>{ if (!e.touches || !e.touches.length) liveTouch = 0; }, {passive:true, capture:true}));
-let dbPrices = [], livePx = {}, liveAt = 0, liveBusy2 = false, liveNext = 0, liveSymC = null, liveSymAt = 0;
+let dbPrices = [], livePx = {}, liveAt = 0, liveBusy2 = false, liveNext = 0, liveFail = 0, liveNoLive = 0, liveSymC = null, liveSymAt = 0;
 // 12/18 根因（收盤報告串查出：12/17 美股今日損益 +$672，正確 +$747）：以前即時價一律蓋在試算表同一天那列上，APP 一直開著（iPhone 背景回來）時，
 //   盤中最後抓到的價格收盤後還蓋著正式收盤價，畫面卻寫「收盤」。改成：盤中用即時價；收盤後只要試算表那天的報價已經是收盤（F 欄時間到 台股 13:30／美股 16:00，半天市 13:00）
 //   就用試算表（和收盤報告、計算核心同一個來源）；試算表還沒更新到收盤（Google 約延遲 20 分鐘）才暫用即時價，標「即時」不標「收盤」
@@ -2945,7 +2945,7 @@ function liveSyms(){
   liveSymAt = Date.now(); return liveSymC = {tw:[...tw], us:[...us]};
 }
 async function liveTick(){
-  if (document.hidden || liveBusy2 || !window.hqLive || Date.now() < liveNext || !allTrades.length) return;
+  if (document.hidden || liveBusy2 || !window.hqLive || Date.now() < liveNext || Date.now() < liveNoLive || !allTrades.length) return;
   const twOn = liveMktOn(true), usOn = liveMktOn(false);   // 12/17：台股 09:00、美股 09:30 才抓（開盤前是試撮價）
   const nOld = liveDropOld();
   if (!twOn && !usOn){ if ((Object.keys(livePx).length || nOld) && mergeLive()) renderBoard(); return; }   // 12/18 收盤後：試算表一變成收盤價就換回來（APP 一直開著也會換）
@@ -2953,8 +2953,9 @@ async function liveTick(){
   liveBusy2 = true;
   try {
     const j = await window.hqLive(syms);
-    if (!j){ liveNext = Date.now() + 2*60e3; return; }          // 連不上：2 分鐘後再試
-    if (j.noLive){ liveNext = Date.now() + 30*60e3; return; }    // 伺服器還沒裝即時報價
+    if (!j){ liveFail++; liveNext = Date.now() + Math.min(10e3 * Math.pow(2, liveFail-1), 2*60e3); return; }   // 12/24 連不上：10 秒後再試，連續失敗才 20、40、80、最多 120 秒；成功就歸零（以前一次失敗停 2 分鐘）
+    liveFail = 0;
+    if (j.noLive){ liveNoLive = Date.now() + 30*60e3; return; }    // 伺服器還沒裝即時報價
     const tdTW = new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Taipei"}).format(new Date());
     let n = 0;
     Object.keys(j.q||{}).forEach(s=>{ const q = j.q[s]; if (!(q && q.px>0 && q.date)) return;
@@ -2970,7 +2971,7 @@ async function liveTick(){
   } finally { liveBusy2 = false; }
 }
 setInterval(liveTick, 10e3);   // 12/09 Tony：10 秒更新（伺服器快取 8 秒）
-document.addEventListener("visibilitychange", ()=>{ if (!document.hidden) setTimeout(liveTick, 800); });
+document.addEventListener("visibilitychange", ()=>{ if (!document.hidden){ liveFail = 0; liveNext = 0; setTimeout(liveTick, 800); } });   // 12/24 回到前景：失敗計次和等待歸零（背景中斷的抓取不該讓回來還在等）；noLive 30 分鐘另記，不清
 setTimeout(liveTick, 4000);
 let twBook = null, usBook = null, orders = [];
 // 今買賣：orders/{顧問 id} = {accounts:[…], date:"YYYY-MM-DD"(台北), buys:[{symbol,type,condition,price,qty,amount}], sells:[…]}；只認當天
