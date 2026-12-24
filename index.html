@@ -1144,7 +1144,8 @@ body.rcopen{overflow:hidden}
 .dvfig svg text{font-size:10.5px;fill:var(--muted)}
 #dvList .dvr{display:grid;grid-template-columns:12px 1fr auto;gap:8px;align-items:center;padding:7px 2px;border-top:1px solid var(--line);font-size:.9rem}
 #dvList .dvr i{width:10px;height:10px;border-radius:3px;display:block}
-#dvList .dvr small{display:block;color:var(--muted);font-size:.72rem}
+#dvList .dvr small{display:block;color:var(--muted);font-size:.72rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}   /* 12/24 一行放不下時用…，不讓列高跳動 */
+#dvList .dvr > span{min-width:0}
 #dvList .dvr b{font-family:var(--font-num)}
 #dvList .empty{padding:16px 0;color:var(--muted);text-align:center;font-size:.85rem}
 </style>
@@ -2487,9 +2488,9 @@ const FREQ = [[45,12,"月配"],[75,6,"雙月配"],[135,4,"季配"],[270,2,"半�
 function divEvents(L){
   const asc = [...L].sort((a,b)=>a.date.localeCompare(b.date) || (ORDER[a.type]-ORDER[b.type]));
   const dv = asc.filter(t=>t.type==="div" && !t.check && t.amount>0 && !isOpeningDiv(t));
-  if (!dv.length) return {asc, ps:[]};
   const shAt = d => { let sh=0; for (const t of asc){ if (t.date>=d) break; if (t.type==="buy"||t.type==="sdiv") sh+=t.shares; else if (t.type==="sell") sh-=t.shares; else if ((t.type==="split"||t.type==="merge") && t.ratioFrom>0) sh*=t.ratioTo/t.ratioFrom; } return Math.max(sh,0); };
   const maxAt = d => { const d0 = ymdAdd(d,-90); let m = shAt(d0); asc.forEach(t=>{ if (t.date>d0 && t.date<d) m = Math.max(m, shAt(ymdAdd(t.date,1))); }); return Math.max(m, shAt(d)); };
+  if (!dv.length) return {asc, ps:[], shAt};
   // 合併同一次配息：先用 7 天合併、算出頻率；不是月配（間隔中位數 ≥45 天）就改用 20 天重新合併（VT 年底補發可能晚 2 週入帳）；月配只合併同一天的（月配兩次入帳可能只隔 4 天）
   const group = win => { const ev = []; dv.forEach(t=>{ const g = ev[ev.length-1]; if (g && (Date.parse(t.date)-Date.parse(g.last))/864e5 <= win){ g.rs.push(t); g.last = t.date; } else ev.push({first:t.date, last:t.date, rs:[t]}); }); return ev; };
   const medOf = ps => { const gaps = []; for (let i=Math.max(1, ps.length-6); i<ps.length; i++) gaps.push((Date.parse(ps[i].d)-Date.parse(ps[i-1].d))/864e5); return gaps.length ? gaps.slice().sort((a,b)=>a-b)[Math.floor((gaps.length-1)/2)] : null; };
@@ -2504,10 +2505,10 @@ function divEvents(L){
   return ps; };
   let ps = perShare(group(7)), m7 = medOf(ps);
   ps = perShare(group(m7!=null && m7 < 45 ? 0 : 20));   // 月配只合併同一天的（富邦 00937B 2025/12/12、12/16 是兩次不同的月配，隔 4 天）
-  if (!ps.length) return {asc, ps, early:true};
+  if (!ps.length) return {asc, ps, early:true, shAt};
   const one = ps.length===1, med = one ? 365 : medOf(ps);
   const [gapMax, n, lab] = FREQ.find(f=>med < f[0]);
-  return {asc, ps, one, med, n, lab, stale: med + 60};
+  return {asc, ps, one, med, n, lab, stale: med + 60, shAt};
 }
 function divYield(L, h, px){
   if (!(h.shares>1e-9)) return {why:"已出清"};
@@ -3597,10 +3598,14 @@ function dvLump(t){ return allTrades.some(b=>b.type==="buy" && acctOf(b)===acctO
 //   ① 一次配息照 divEvents（跟殖利率同一套）：同一次分好幾筆入帳合成一次（VT 12 月 11.41＋36.83），不再一筆佔一個名額把 3 月擠掉。
 //   ② 一年配幾次照配息間隔中位數（月 12／雙月 6／季 4／半年 2／年 1），取最近那幾次；月份照原本月份。
 //   ③ 每股金額：ETF（台股 00 開頭、美股 US_ETF）每次照實際（季節性：VT 12 月特別高）；個股（公司配息）一律用最近一次每股（NVDA 0.01→0.25 調高後不再被舊配息拉低）。
-//   ④ 紀錄次數不到一年該有的次數（新買的）：缺的那幾次照間隔往前補，每股用最近一次（ETF 用已有幾次的平均）。
-//   ⑤ 最近一次配息超過「間隔中位數＋60 天」沒有新紀錄（停配或漏記）→ 不估，列在 skipped。已出清的不估。
-//   ⑥ opt.dca：股數＝現在股數＋到那次配息前 20 天（約除息日）為止的定期定額（每期金額 ÷ 現價；台股零股無條件捨去；4545 信託公提雙份）。
+//   ④ 紀錄次數不到一年該有的次數（新買的）：缺的那幾次照間隔往前補，每股用最近一次（含已公告）。只有 1 次紀錄的先當年配，清單註明。
+//   ⑤ 最近一次配息超過「間隔中位數＋60 天」沒有新紀錄也沒有公告（停配或漏記）→ 不估，列在 skipped。已出清的不估。
+//   ⑥ opt.dca：股數＝現在股數＋到除息日（已公告的用公告除息日，其他用配息日前 20 天）為止的定期定額（每期金額 ÷ 現價；台股零股捨去；4545 雙份）；除息日已過照現在股數。
 //      退休頁高股息門檻（12 萬）不帶 dca，照現在股數。
+//   ⑦ 審查第 1 次補：除息日曆已公告、還沒入帳的（發放日 ≥ 今天；入帳紀錄落在除息前 7 天～發放後 30 天算已入帳）當成接下來的配息，用公告金額（美股 ×0.7），
+//      跟最近那幾次一起排、不重複算；非月配跟前一次相隔 ≤20 天的併進前一次（VT 年底補發）。個股的「最近一次每股」也含已公告的。
+//   ⑧ opt.year 要估哪一年（預設明年）、opt.after 只要這天以後的：今年分頁＝已入帳＋還沒領的預估（跨年後 2027 整年仍看得到）。
+//   ⑨ 美股 ETF：在 US_ETF 名單，或最近幾次每股有升有降（公司配息只會持平或調高）→ 新增的美股 ETF 不在名單也不會被當成個股。
 const US_ETF = new Set(["VT","VTI","VOO","VXUS","SPY","IVV","QQQ","QQQM","SCHD","VYM","VIG","BND","BNDW","TLT","SGOV","YMAX","JEPI","JEPQ"]);
 const isEtfSym = s => /^00/.test(s) || US_ETF.has(s);
 function dcaSharesBy(acct, sym, until, tr){
@@ -3620,21 +3625,36 @@ function dcaSharesBy(acct, sym, until, tr){
   return {sh: n*one, n};
 }
 function divEstItems(tr, H, opt={}){
-  const items = [], yEst = +today().slice(0,4)+1, skipped = opt.skipped || [];
+  const items = [], td = today(), Y = opt.year || (+td.slice(0,4)+1), skipped = opt.skipped || [];
+  const usd = acctById(opt.acct || acctOf(tr[0]||{}))?.currency==="USD", tax = usd ? 0.7 : 1, cal = opt.cal!==undefined ? opt.cal : (window.divCal || null);
   Object.keys(H).filter(k=>H[k].shares>1e-9).forEach(k=>{
     const L = tr.filter(t=>t.symbol===k && !(t.type==="div" && dvLump(t)));
-    const E = divEvents(L); if (!E.ps.length) return;
-    const ps = E.ps, last = ps[ps.length-1];
-    if ((Date.parse(today())-Date.parse(last.d))/864e5 > E.stale){ skipped.push({symbol:k, last:last.d}); return; }
-    const n = E.n, use = ps.slice(-n).map(x=>({m:+x.d.slice(5,7), dd:+x.d.slice(8,10), v:x.v}));
-    const etf = isEtfSym(k), avg = use.reduce((a,x)=>a+x.v,0)/use.length;
-    const step = Math.round(12/n), used = new Set(use.map(x=>x.m));
-    for (let j=1; use.length<n && j<=12; j++){ const m = ((last.d.slice(5,7)-1 - j*step)%12+12)%12+1; if (used.has(m)) continue; used.add(m); use.push({m, dd:+last.d.slice(8,10), v: etf ? avg : last.v, fill:true}); }
-    use.forEach(x=>{
-      const vps = etf ? x.v : last.v;
-      const when = `${yEst}-${String(x.m).padStart(2,"0")}-${String(Math.min(x.dd,28)).padStart(2,"0")}`;
-      const dc = opt.dca ? dcaSharesBy(opt.acct, k, ymdAdd(when, -20), tr) : {sh:0, n:0};
-      items.push({symbol:k, m:x.m, v: vps*(H[k].shares+dc.sh), base: vps*H[k].shares, dcaSh: dc.sh, fill: !!x.fill});
+    const E = divEvents(L), rounds = E.ps.map(x=>({d:x.d, v:x.v}));
+    const recs = L.filter(t=>t.type==="div" && t.amount>0);
+    const ann = ((cal && cal[k] && cal[k].events) || []).filter(e=>e.kind==="cash" && e.amt>0 && e.ex && (e.pay || ymdAdd(e.ex,14)) >= td)
+      .filter(e=>!recs.some(r=>r.date>=ymdAdd(e.ex,-7) && r.date<=ymdAdd(e.pay||e.ex,30))).sort((x,y)=>x.ex.localeCompare(y.ex));
+    const monthly = E.med!=null && E.med < 45;
+    ann.forEach(e=>{ const d = e.pay || ymdAdd(e.ex, usd ? 7 : 25), p = rounds[rounds.length-1];
+      if (p && !monthly && (Date.parse(d)-Date.parse(p.d))/864e5 <= 20){ p.v += e.amt*tax; p.ann = true; p.ex = p.ex || e.ex; }
+      else rounds.push({d, v:e.amt*tax, ann:true, ex:e.ex}); });
+    if (!rounds.length) return;
+    const last = rounds[rounds.length-1], stale = E.ps.length ? E.stale : 425;
+    if (!last.ann && (Date.parse(td)-Date.parse(last.d))/864e5 > stale){ skipped.push({symbol:k, last:last.d}); return; }
+    const n = E.ps.length ? E.n : 1, one = E.ps.length<=1 && !ann.length, R = rounds.slice(-Math.max(n, rounds.filter(x=>x.ann).length));   // 已公告的一定算（還沒有入帳紀錄、只有公告的也算）
+    const vs = R.map(x=>x.v), fluct = vs.some((v,i)=>i>0 && v < vs[i-1]*0.97);
+    const etf = /^00/.test(k) || US_ETF.has(k) || (usd && fluct);
+    const latest = last.v, slots = R.map(x=>({...x}));
+    const step = Math.round(12/n), used = new Set(slots.map(x=>+x.d.slice(5,7)));
+    for (let j=1; slots.length<n && j<=12; j++){ const m = ((last.d.slice(5,7)-1 - j*step)%12+12)%12+1; if ([...used].some(u=>Math.min((u-m+12)%12,(m-u+12)%12) <= (n>=6?0:1))) continue; used.add(m); slots.push({d:`${last.d.slice(0,4)}-${String(m).padStart(2,"0")}-${last.d.slice(8,10)}`, v:latest, fill:true}); }
+    slots.forEach(x=>{
+      const y = +x.d.slice(0,4); if (y > Y) return;   // 公告在更後面的年份（例：今年分頁看到明年 1 月發的）：不算這一年
+      const when = y===Y ? x.d : `${Y}-${x.d.slice(5,7)}-${String(Math.min(+x.d.slice(8,10),28)).padStart(2,"0")}`;
+      if (opt.after && when <= opt.after) return;
+      const vps = x.ann ? x.v : (etf || x.fill ? x.v : latest);
+      const cut = (x.ann && y===Y) ? x.ex : ymdAdd(when, -20);
+      const dc = (opt.dca && cut > td) ? dcaSharesBy(opt.acct, k, cut, tr) : {sh:0, n:0};
+      const sh0 = cut <= td ? E.shAt(cut) : H[k].shares;   // 除息日已過：照除息日前一天的持股（之後買的領不到）
+      items.push({symbol:k, m:+when.slice(5,7), d:when, v: vps*(sh0+dc.sh), base: vps*sh0, dcaSh: dc.sh, fill: !!x.fill, ann: !!x.ann && y===Y, one, est:true});
     });
   });
   return items;
@@ -3645,26 +3665,30 @@ function renderDivs(H, usd){
   const yEst = yNow+1; years.push(yEst);
   if (!years.includes(dvYear)) dvYear = yNow;
   const yb=$("dvYears"); yb.textContent=""; years.forEach(y=>{ const b=document.createElement("button"); b.type="button"; b.textContent = y===yEst ? y+" 預估" : String(y); b.setAttribute("aria-pressed", y===dvYear); b.addEventListener("click",()=>{ dvYear=y; renderDivs(H, usd); }); yb.append(b); });
-  // 預估（Tony 12/08）：每檔看過去配息間隔判斷一年配幾次（月／季／半年／年），取最近那幾次的實際入帳，照現在股數等比放大，月份照原本的月份
-  const est = dvYear===yEst;
+  // 預估（Tony 12/08；12/24 重寫見 divEstItems）。今年分頁＝已入帳（實心）＋今天以後還沒領的預估（淡色），跨年後今年整年仍看得到（總管審查 12/24）
+  const est = dvYear===yEst, cur = dvYear===yNow, trA = allTrades.filter(t=>acctOf(t)===bAcct && !t.check);
   let items;
   const estSkip = [];
-  if (est){ items = divEstItems(allTrades.filter(t=>acctOf(t)===bAcct && !t.check), H, {acct:bAcct, dca:true, skipped:estSkip});
+  if (est){ items = divEstItems(trA, H, {acct:bAcct, dca:true, skipped:estSkip});
   } else items = list.filter(t=>+t.date.slice(0,4)===dvYear).map(t=>({symbol:t.symbol, m:+t.date.slice(5,7), v:t.amount}));
-  const bySym = {}; items.forEach(x=>{ const o = bySym[x.symbol] ||= {v:0, ms:new Set(), dca:0, fill:false}; o.v+=x.v; o.ms.add(x.m); o.dca = Math.max(o.dca, x.dcaSh||0); if (x.fill) o.fill = true; });
+  const nAct = est ? 0 : items.length, act = est ? 0 : items.reduce((a,x)=>a+x.v,0);
+  if (cur){ const rest = divEstItems(trA, H, {acct:bAcct, dca:true, year:yNow, after:today()}); items = items.concat(rest); }
+  const bySym = {}; items.forEach(x=>{ const o = bySym[x.symbol] ||= {v:0, ms:new Set(), dca:0, fill:false, ann:false, one:false, est:0}; o.v+=x.v; o.ms.add(x.m); o.dca = Math.max(o.dca, x.dcaSh||0); if (x.fill) o.fill = true; if (x.ann) o.ann = true; if (x.one) o.one = true; if (x.est) o.est++; });
   const syms = Object.keys(bySym).sort((a,b)=>bySym[b].v-bySym[a].v);
   const RING=["var(--fg)","#587086","#879a78","#c18c5c","#c9a4a1","#dbcba0","#a8a297","#cfcabd"], col = s => RING[syms.indexOf(s)%RING.length];
-  const total = items.reduce((a,x)=>a+x.v,0);
-  const sm=$("dvSum"); sm.textContent=""; const l=document.createElement("span"); l.textContent = est ? `${yEst} 預估・最近一輪配息 × ${items.some(x=>x.dcaSh>0) ? "明年股數" : "現在股數"}` : (dvYear===yNow ? `${dvYear} 到今天` : `${dvYear} 全年`)+`・${items.length} 筆`;
-  const r=document.createElement("b"); r.textContent = money(total, usd); sm.append(l, r);
+  const total = items.reduce((a,x)=>a+x.v,0), restV = cur ? total-act : 0;
+  const sm=$("dvSum"); sm.textContent=""; const l=document.createElement("span");
+  l.textContent = est ? `${yEst} 預估・每股配息 × ${items.some(x=>x.dcaSh>0) ? "明年股數" : "現在股數"}` : (cur ? `${dvYear} 到今天` : `${dvYear} 全年`)+`・${nAct} 筆`;
+  if (cur && restV>0.005){ const q=document.createElement("small"); q.style.display="block"; q.textContent = `還沒領的預估 ${money(restV, usd)}・全年約 ${money(total, usd)}`; l.append(q); }
+  const r=document.createElement("b"); r.textContent = money(est ? total : act, usd); sm.append(l, r);
   // 月長條（依個股堆疊）
   const svg=$("dvSvg"), W=svg.clientWidth||330, Hh=170, top=12, bot=Hh-18, bw=(W-8)/12;
-  const mon = Array.from({length:12},()=>({}) ); items.forEach(x=>{ mon[x.m-1][x.symbol]=(mon[x.m-1][x.symbol]||0)+x.v; });
+  const mon = Array.from({length:12},()=>({}) ); items.forEach(x=>{ const key = x.symbol+(x.est?"\u0001e":""); mon[x.m-1][key]=(mon[x.m-1][key]||0)+x.v; });   // 預估另一段（淡色），疊在實際上面
   const mmax = Math.max(1, ...mon.map(o=>Object.values(o).reduce((a,v)=>a+v,0)));
   const kf=v=>v>=1e6?(+(v/1e6).toFixed(1))+"M":v>=1000?(+(v/1000).toFixed(1))+"k":v>=10?String(Math.round(v)):String(+v.toFixed(1));
   let g=""; const curM = +today().slice(5,7);
   mon.forEach((o,i)=>{ const x=4+i*bw; let y=bot; const sum=Object.values(o).reduce((a,v)=>a+v,0);
-    syms.forEach(s=>{ const v=o[s]; if(!v) return; const h=v/mmax*(bot-top); y-=h; g+=`<rect x="${(x+bw*0.18).toFixed(1)}" y="${y.toFixed(1)}" width="${(bw*0.64).toFixed(1)}" height="${Math.max(h,1).toFixed(1)}" fill="${col(s)}"${est?' opacity=".55"':''}/>`; });
+    [false,true].forEach(e=>syms.forEach(s=>{ const v=o[s+(e?"\u0001e":"")]; if(!v) return; const h=v/mmax*(bot-top); y-=h; g+=`<rect x="${(x+bw*0.18).toFixed(1)}" y="${y.toFixed(1)}" width="${(bw*0.64).toFixed(1)}" height="${Math.max(h,1).toFixed(1)}" fill="${col(s)}"${e?' opacity=".55"':''}/>`; }));
     if (sum>=0.05) g+=`<text x="${(x+bw/2).toFixed(1)}" y="${(y-3).toFixed(1)}" text-anchor="middle" style="font-size:9.5px">${kf(sum)}</text>`;
     const future = dvYear===yNow && i+1>curM;
     g+=`<text x="${(x+bw/2).toFixed(1)}" y="${Hh-3}" text-anchor="middle"${future?' style="opacity:.45"':''}>${i+1}月</text>`; });
@@ -3674,7 +3698,8 @@ function renderDivs(H, usd){
   const box=$("dvList"); box.textContent="";
   if (!syms.length){ box.innerHTML = `<div class="empty">${est ? "最近沒有配息紀錄，無法預估。" : dvYear+" 沒有股息紀錄。"}</div>`; return; }
   syms.forEach(s=>{ const o=bySym[s], d=document.createElement("div"); d.className="dvr"; const i=document.createElement("i"); i.style.background=col(s);
-    const n=document.createElement("span"); symFill(n, s); const sm2=document.createElement("small"); sm2.textContent=[...o.ms].sort((a,b)=>a-b).map(m=>m+"月").join("、")+(est?"（預估"+(o.fill?"・未滿 1 年":"")+(o.dca>0?`・定投 +${Math.round(o.dca).toLocaleString()} 股`:"")+"）":""); n.append(sm2);
+    const n=document.createElement("span"); symFill(n, s); const sm2=document.createElement("small"); const tg = [!est && o.est ? "含預估" : "", o.one ? "只有 1 次紀錄" : o.fill ? "補足次數" : "", o.ann ? "含公告" : "", est && o.dca>0 ? `定投 +${Math.round(o.dca).toLocaleString()} 股` : ""].filter(Boolean);   // 今年分頁不寫定投股數（一行放不下；明年預估分頁才寫）
+    sm2.textContent=[...o.ms].sort((a,b)=>a-b).join("・")+" 月"+(tg.length ? "（"+tg.join("・")+"）" : ""); sm2.title = sm2.textContent; n.append(sm2);
     const v=document.createElement("b"); v.textContent=money(o.v, usd); d.append(i,n,v); box.append(d); });
   if (est && estSkip.length){ const f=document.createElement("div"); f.className="dvg-note"; f.textContent = "沒算進預估："+estSkip.map(x=>`${symLabel(x.symbol)}（${x.last.replace(/-/g,"/")} 之後沒有配息紀錄）`).join("、"); box.append(f); }
 }
