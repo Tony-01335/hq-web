@@ -305,8 +305,10 @@ document.addEventListener("DOMContentLoaded",()=>{
 #pg-trade .plsum .psg div{display:flex;flex-direction:column;min-width:0}
 #pg-trade .plsum .psg span{font-size:.72rem;color:var(--muted)}
 #pg-trade .plsum .psg b{font:600 1rem/1.25 var(--font-num,inherit);font-variant-numeric:tabular-nums}
-#pg-trade .plsum .psg small{font-size:.72rem;color:var(--muted)}
+#pg-trade .plsum .psg small{font-size:.72rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
 #pg-trade .plsum .psf{font-size:.72rem;color:var(--muted);line-height:1.55;margin-top:7px;padding-top:6px;border-top:1px solid var(--line)}
+#pg-trade .plsum .psf div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;height:18px;line-height:18px;font-variant-numeric:tabular-nums}
+@media (max-width:359px){#pg-trade .plsum .ps-rx{display:none}}
 #pg-trade .plsum .up{color:var(--buy)} #pg-trade .plsum .down{color:var(--sell)}
 #pg-trade .plsum .psg small.up{color:var(--buy)} #pg-trade .plsum .psg small.down{color:var(--sell)}
 </style>
@@ -2473,6 +2475,44 @@ $("onlyFlag").addEventListener("change",render);
 let plOpenSym = "";
 // 已出清一檔的總報酬：股票頁「平倉」和這張卡共用，兩邊一定同數
 function closedPL(h, L){ const buy = netInvested(L).buy, tot = h.realized + h.div; return {tot, buy, rate: buy>0.005 ? tot/buy : null}; }
+// ---------- 殖利率（Tony 12/24）：損益總結「股息」格的小字 ----------
+// 殖利率＝最近一年配的 n 次「每股實領股息」合計 ÷ 現價；n 看這一檔自己的配息間隔（中位數）：<45 天月配 12、<75 天雙月配 6、<135 天季配 4、<270 天半年配 2、其餘年配 1，只有 1 次紀錄當年配。
+// 不用「往回 365 天」：入帳日每年差幾天，季配會多算或少算一次（VT 2025/12/26 與 2026/12/24）。不自行年化。
+// 每股實領：同一次配息拆好幾筆入帳（相隔 ≤7 天）合成一次；每筆股數都一樣＝每筆都填全部持股 → 合計金額 ÷ 該股數；股數不一樣＝分批填 → ÷ 股數合計。
+//   股數空白或 0 → 用入帳日前的持股；股數比入帳前 90 天內最多持股還多 2% 以上（填錯）→ 也改用入帳日前持股。之後有分割／合併 → 每股金額照比例還原到現在的股數。配股不算。
+//   入帳前 90 天都沒有持股的那筆（開始記帳前累積的股息）、備註寫「期初」的股息不算。
+// 不顯示（寫原因在算式區）：已出清、沒配過息、第一筆買進到今天未滿 1 年、最近一次配息超過「間隔 ×1.5＋45 天」沒有新紀錄（可能停配或漏記）、缺現價。
+const FREQ = [[45,12,"月配"],[75,6,"雙月配"],[135,4,"季配"],[270,2,"半年配"],[1e9,1,"年配"]];
+function divYield(L, h, px){
+  if (!(h.shares>1e-9)) return {why:"已出清"};
+  if (!(px>0)) return {why:"缺現價"};
+  const asc = [...L].sort((a,b)=>a.date.localeCompare(b.date) || (ORDER[a.type]-ORDER[b.type]));
+  const firstBuy = asc.find(t=>t.type==="buy"||t.type==="sdiv")?.date;
+  const dv = asc.filter(t=>t.type==="div" && t.amount>0 && !isOpeningDiv(t));
+  if (!dv.length) return {why:""};
+  if (!firstBuy || (Date.parse(today())-Date.parse(firstBuy))/864e5 < 365) return {why:"持有未滿 1 年，不算殖利率"};
+  const shAt = d => { let sh=0; for (const t of asc){ if (t.date>=d) break; if (t.type==="buy"||t.type==="sdiv") sh+=t.shares; else if (t.type==="sell") sh-=t.shares; else if ((t.type==="split"||t.type==="merge") && t.ratioFrom>0) sh*=t.ratioTo/t.ratioFrom; } return Math.max(sh,0); };
+  const maxAt = d => { const d0 = ymdAdd(d,-90); let m = shAt(d0); asc.forEach(t=>{ if (t.date>d0 && t.date<d) m = Math.max(m, shAt(ymdAdd(t.date,1))); }); return Math.max(m, shAt(d)); };
+  const ev = [];   // 合併同一次配息
+  dv.forEach(t=>{ const g = ev[ev.length-1]; if (g && (Date.parse(t.date)-Date.parse(g.last))/864e5 <= 7){ g.rs.push(t); g.last = t.date; } else ev.push({first:t.date, last:t.date, rs:[t]}); });
+  const ps = [];
+  ev.forEach(g=>{ const before = shAt(g.first), mx = maxAt(g.first);
+    if (!(mx>0)) return;   // 入帳前 90 天都沒有持股（例：開始記帳前累積的股息記在第一天）：不是這段持股領的，跳過
+    const sh = g.rs.map(t=> (t.shares>0 && t.shares <= mx*1.02+1e-9) ? t.shares : (before>0 ? before : mx));
+    const same = sh.every(x=>Math.abs(x-sh[0]) <= sh[0]*0.005);
+    let S = same ? sh[0] : sh.reduce((a,b)=>a+b,0); if (mx>0 && S > mx*1.02) S = mx;
+    let k = 1; asc.forEach(t=>{ if ((t.type==="split"||t.type==="merge") && t.ratioFrom>0 && t.date>g.last) k *= t.ratioFrom/t.ratioTo; });
+    ps.push({d:g.last, v: g.rs.reduce((a,t)=>a+t.amount,0)/S*k, n:g.rs.length}); });
+  if (!ps.length) return {why:"配息紀錄都在開始有持股之前，不算殖利率"};
+  const gaps = []; for (let i=Math.max(1, ps.length-6); i<ps.length; i++) gaps.push((Date.parse(ps[i].d)-Date.parse(ps[i-1].d))/864e5);
+  const med = gaps.length ? gaps.slice().sort((a,b)=>a-b)[Math.floor((gaps.length-1)/2)] : 365;
+  const [gapMax, n, lab] = FREQ.find(f=>med < f[0]);
+  const lastD = ps[ps.length-1].d, stale = med*1.5 + 45;
+  if ((Date.parse(today())-Date.parse(lastD))/864e5 > stale) return {why:`最近一次配息 ${lastD.replace(/-/g,"/")} 之後超過 ${Math.round(stale)} 天沒有紀錄，不算殖利率`};
+  if (ps.length < n) return {why:`${lab}一年 ${n} 次，配息紀錄只有 ${ps.length} 次，未滿 1 年不算殖利率`};
+  const use = ps.slice(-n), sum = use.reduce((a,x)=>a+x.v,0);
+  return {y: sum/px, n, lab, use, sum, px};
+}
 $("plSum").addEventListener("click", ()=>{ plOpenSym = plOpenSym===filterSym ? "" : filterSym; renderPlSum(); });
 function renderPlSum(){
   const box = $("plSum"), s = filterSym, L = s ? trades.filter(t=>t.symbol===s) : [];
@@ -2497,20 +2537,28 @@ function renderPlSum(){
     const ds = L.map(t=>t.xirrDate||t.date).sort(), first = ds[0] || "", last = L.map(t=>t.date).sort().pop() || "";
     const x = closed && first && (Date.parse(last)-Date.parse(first))/864e5 < 365 ? {r:null, why:"持有未滿 1 年"} : xirrOf(L, mv);
     const cell = (k, v, c, sm, smc) => `<div><span>${k}</span><b class="${c||""}">${v}</b><small class="${smc||""}">${sm||""}</small></div>`;
+    const dy = divYield(L, h, lc?.close), f4 = v => fmt(v, 4).replace(/0{1,2}$/,"");
+    const dyTxt = dy.y!=null ? `・殖利率 ${(dy.y*100).toFixed(1)}%` : "";
+    const dyLine = dy.y!=null ? `<br>殖利率＝最近 ${dy.n} 次每股實領 ${f4(dy.sum)} ÷ 現價 ${fmtPx(s, dy.px)}<br>${dy.lab}${dy.n<=4 ? "："+dy.use.map(x=>f4(x.v)).join("＋") : `，${dy.use[0].d.slice(2).replace(/-/g,"/")} 起 ${dy.n} 次`}${usd ? "（稅後）" : ""}` : dy.why ? `<br>殖利率：${dy.why}` : "";
     box.innerHTML = head + `<div class="psg">`
       + cell(closed ? "持股成本" : `持股成本（${fmtSh(h.shares)} 股）`, closed ? "—" : n(h.cost), "", closed ? "已全部賣出" : "剩下股票的買進金額")
       + cell("市值", closed ? "—" : mv==null ? "缺價" : n(mv), "", closed ? "" : "股數 × 現價")
       + cell("未實現", closed ? "—" : un==null ? "缺價" : sg(un), cl(un||0), !closed && un!=null && h.cost>0 ? pc(un/h.cost) : "", cl(un||0))
       + cell("已實現（先進先出）", sg(h.realized), cl(h.realized), `賣出 ${nSell} 筆`)
-      + cell(h.sdiv ? "股息／配股" : "股息", sg(h.div), cl(h.div), `${nDiv} 次入帳${h.sdiv ? `、配股 ${fmtSh(h.sdiv)} 股` : ""}`)
+      + cell(h.sdiv ? "股息／配股" : "股息", sg(h.div), cl(h.div), `${nDiv} 次<span class="ps-rx">入帳</span>${dyTxt}`)
       + cell("年化報酬率（XIRR）", x.r!=null ? pc(x.r) : (x.why || "—"), x.r!=null ? cl(x.r) : "", first ? `自 ${first.replace(/-/g,"/")}` : "")
       + `</div><div class="psf">`
       + (closed
         ? `總報酬＝已實現 ${sg(h.realized)}＋股息 ${sg(h.div)}<br>已出清：總報酬率＝總報酬 ÷ 累計買進 ${n(ni.buy)}`
         : `總報酬＝未實現 ${un==null?"—":sg(un)}＋已實現 ${sg(h.realized)}＋股息 ${sg(h.div)}<br>總報酬率＝總報酬 ÷ 自己投入 ${ni.net>0.005?n(ni.net):"（≤0，已全數回收）"}<br>自己投入＝買進 ${n(ni.buy)} − 賣出 ${n(ni.sell)} − 股息 ${n(ni.div)}`)
-      + (h.sdiv ? `<br>配股的成本算 0，價值已含在未實現裡` : "")
+      + dyLine
+      + (h.sdiv ? `<br>配股 ${fmtSh(h.sdiv)} 股：成本 0、價值在未實現裡，不算殖利率` : "")
       + `</div>`;
   }
+  // 算式每一行固定一行：放不下就把字縮小（最小 9px），不換行 → 現價跳動時卡片高度不變、下面的交易紀錄不會跟著跳（12/24）
+  const fm = box.querySelector(".psf");
+  if (fm){ fm.innerHTML = fm.innerHTML.split("<br>").filter(x=>x.trim()).map(x=>`<div>${x}</div>`).join("");
+    box.hidden = false; fm.querySelectorAll("div").forEach(l=>{ let px = 11.5; l.style.fontSize = px+"px"; while (l.scrollWidth > l.clientWidth+1 && px > 9){ px -= 0.5; l.style.fontSize = px+"px"; } }); }
   box.setAttribute("role","button"); box.setAttribute("aria-expanded", open); box.setAttribute("aria-label", open ? "收合損益總結" : "展開損益總結");
   box.hidden = false;
 }
