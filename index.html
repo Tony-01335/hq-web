@@ -2312,6 +2312,28 @@ function hXirrFill(el, o){ o = o || "tony"; const ln = el || document.getElement
   ln.style.visibility=""; if (t.r!=null){ b.textContent = pctS(t.r,1); b.className = t.r>0?"up":t.r<0?"down":""; } else { b.textContent = t.why || "—"; b.className=""; } }
 // 寫進 db settings/xirr 給顧問讀（Tony 12/08）：一天最多寫一次，數字有變（差 ≥0.1 個百分點）才補寫；要等讀到舊資料、彙總表和報價都到了才寫
 let xirrDoc = null, xirrDocReady = false, xirrBusy = false, xirrLast = 0;
+// 12/25 把關：shownEstimate（畫面不變，只寫給把關程式核對）
+let shownEstStored = null, shownEstReady = false, shownEstBusy = false;
+// 要等「交易、股價、策略、書、除息日曆」都到齊才算（日曆晚到會算出不一樣的預估）；沒有日曆功能的版本（artifact）算出來不同，不寫，免得兩種版本互相覆蓋
+// 只在：雲端還沒有、台北日期換了、哪一檔多了／少了、或任一檔和雲端差超過 1% 才寫（定投股數跟股價變，不能每 10 分鐘都寫）；開啟時先讀雲端現值，第 2 台裝置看到第 1 台剛寫的就不寫
+function shownEstSame(old, acc){
+  if (!old || !old.accounts || String(old.at||"").length<10) return false;
+  if (new Date(Date.parse(old.at)+8*36e5).toISOString().slice(0,10) !== tpeToday()) return false;
+  const ka = Object.keys(acc).sort(), ko = Object.keys(old.accounts).sort(); if (ka.join()!==ko.join()) return false;
+  return ka.every(a=>{ const n = acc[a], o = old.accounts[a]||[]; if (n.length!==o.length) return false; const om = Object.fromEntries(o.map(x=>[x.symbol, x.amount]));
+    return n.every(x=>x.symbol in om && Math.abs(x.amount-om[x.symbol]) <= Math.max(1, Math.abs(om[x.symbol])*0.01)); });
+}
+async function saveShownEst(){
+  if (shownEstBusy || !shownEstReady || window.HQ_VAULT || !window.hqDivCal || !window.divCal || !db || !allTrades.length || !prices.length || !books.length || !Object.keys(strategy||{}).length) return; shownEstBusy = true;
+  try {
+    const accounts = {};
+    tradeAccts().forEach(a=>{ const tr = allTrades.filter(t=>acctOf(t)===a.id && !t.check); if (!tr.length) return; const H = holdings(tr), by = {};
+      divEstItems(tr, H, {acct:a.id, dca:true}).forEach(x=>{ by[x.symbol] = (by[x.symbol]||0) + x.v; });
+      accounts[a.id] = Object.keys(by).sort().map(k=>({symbol:k, amount:Math.round(by[k]*100)/100})); });
+    if (!shownEstSame(shownEstStored, accounts)){ const doc = {accounts, at:new Date().toISOString(), year:+today().slice(0,4)+1, src:"app"}; await db.collection("settings").doc("shownEstimate").set(doc); shownEstStored = doc; }
+  } catch(e){ console.error(e); }
+  shownEstBusy = false;
+}
 async function saveXirr(){
   if (Date.now()-xirrLast < 60e3 || xirrBusy || !db || !xirrDocReady || !hdbReady || !allTrades.length || !prices.length) return;
   xirrBusy = true; xirrLast = Date.now();
@@ -5142,6 +5164,8 @@ $("pxGo").addEventListener("click", async()=>{
   d.collection("settings").doc("closeReportGoals").onSnapshot?.(x=>{ const n = x?.data?.() || null; if (JSON.stringify(window.closeGoals||null)!==JSON.stringify(n)){ window.closeGoals = n; homeSoon(); } }, ()=>{});   // 12/25 小C 目標里程碑與保險費假設（推估線用）
   d.collection("settings").doc("xirr").onSnapshot?.(x=>{ xirrDoc = x?.data?.() || null; xirrDocReady = true; setTimeout(saveXirr, 1500); }, ()=>{ xirrDocReady = true; });
   setTimeout(()=>{ xirrDocReady = true; saveXirr(); }, 8000); setInterval(saveXirr, 5*60e3);
+  d.collection("settings").doc("shownEstimate").onSnapshot?.(x=>{ shownEstStored = x?.data?.() || null; shownEstReady = true; setTimeout(saveShownEst, 3000); }, ()=>{});
+  setTimeout(()=>{ shownEstReady = true; }, 20000); setInterval(saveShownEst, 5*60e3);   // 雲端現值讀不到（逾 20 秒）才當成沒有；之後每 5 分鐘看一次   // 12/25 把關：明年預估股息（畫面數字）
   d.collection("playbooks").onSnapshot(s=>{ const x=s.docs.find(x=>x.id==="tony-tw"), u=s.docs.find(x=>x.id==="tony-us"); twBook = x ? x.data() : null; usBook = u ? u.data() : null; books = s.docs.filter(d=>d.id!=="tony-us").map(d=>({id:d.id, ...d.data()})); renderBoard(); }, ()=>{});
   d.collection("strategylog").onSnapshot(s=>{ stLogs = s.docs.map(x=>({id:x.id, ...x.data()})); if (bView===3) renderStrat(); }, ()=>{});   // 12/10 策略分頁改動紀錄
   const sp = await window.claude?.use?.("sample"); if (sp && (await sp.limits().catch(()=>null))?.images) $("pxShot").hidden=false;
@@ -5947,7 +5971,7 @@ async function divCalLoad(){
   if (!window.hqDivCal || Date.now()-divCalAt < 30*60e3) return;   // 伺服器還沒裝日曆時回整包資料，所以一律 30 分鐘才問一次
   divCalAt = Date.now();
   try { const j = await window.hqDivCal(); if (!j){ divCalAt = Date.now()-25*60e3; return; }   // 連不上（還沒設定碼等）：5 分鐘後再試
-    if (j.cal){ const sg = JSON.stringify(j.cal); if (sg!==divCalSig){ divCalSig = sg; window.divCal = j.cal; homeSoon(); } } }
+    if (j.cal){ const sg = JSON.stringify(j.cal); if (sg!==divCalSig){ divCalSig = sg; window.divCal = j.cal; homeSoon(); setTimeout(saveShownEst, 1500); } } }
   catch(e){}
 }
 setTimeout(divCalLoad, 5000); setInterval(divCalLoad, 60e3);
