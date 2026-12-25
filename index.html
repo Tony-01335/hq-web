@@ -1104,6 +1104,9 @@ body.rcopen{overflow:hidden}
 .hm-proj b{color:var(--fg);font-family:var(--font-num)}
 .hm-proj .hm-band{display:block;font-size:.68rem;font-family:var(--font-num)}
 .hm-proj small{display:block;font-size:.68rem}
+.hm-proj .hm-ins{display:block;margin:2px auto 0;padding:4px 8px;border:0;background:none;color:var(--muted);font:inherit;font-size:.68rem;cursor:pointer} .hm-proj .hm-ins u{margin-left:6px;text-underline-offset:2px}
+.ins-f{display:flex;flex-direction:row;color:var(--fg);justify-content:space-between;align-items:center;gap:12px;padding:6px 0} .ins-f input{width:120px;font-size:16px;font-family:var(--font-num);text-align:right;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:transparent;color:var(--fg)}
+.ins-e{color:var(--buy);font-size:.82rem;min-height:1.2em;margin-top:6px} .rsheet .rs-x:disabled{opacity:.45}
 #pg-home .own-c .sh .cchip,#pg-home .own-vault .sh .cchip{letter-spacing:0}
 #bSum b{white-space:nowrap}
 .bsum b .pc{font-style:normal;font-size:.68em;font-weight:600;white-space:nowrap}
@@ -2213,20 +2216,18 @@ function xirr(cf){
   for (let i=0;i<200;i++){ const m=(lo+hi)/2, fm=f(m); if (Math.abs(fm)<1e-9 || hi-lo<1e-9) return m; if (flo*fm<0) hi=m; else { lo=m; flo=fm; } }
   return (lo+hi)/2;
 }
-// 「期初部位」（例如富邦 4545 期初部位；4545 信託 12/11 起改照實際自提金額，公提算賺到）不是那天才付出的錢：改用當天市值當投入，算的是「開始記帳以後」的報酬（Tony 12/08）
+// 「期初部位」（例如富邦 4545 期初部位；4545 信託 12/11 起改照實際自提金額，公提算賺到）是開始記帳前就投入的錢：用當初的成本（amount）當投入、日期照 xirrDate（Tony 12/25 改；12/08 原本用開始記帳那天的市值，日期卻是 2023/1/1，兩個對不上，年化會低估）
 const histCache = {};
-function closeOn(sym, d){ const h = histCache[sym]; if (!h) return null; let best=null; for (const k in h){ if (k<=d && (!best || k>best)) best=k; } return best ? h[best] : null; }
 function isOpening(t){ return (t.type==="buy"||t.type==="sdiv") && /期初/.test(t.note||""); }
 const isOpeningDiv = t => t.type==="div" && /期初/.test(t.note||"");   // 期初以前累積的股息：不算開始記帳以後的現金流
 function cashFlows(list, f){ const cf = []; f = f || (()=>1);
-  for (const t of list){ if (t.check || isOpeningDiv(t)) continue; const d = t.xirrDate || t.date, k = f(t.date);   // xirrDate：只給年化用的投入日（例如富邦 4545 期初合計視為 2023-01-01，Tony 12/08），不影響成本與持股
-    if (isOpening(t)){ const px = closeOn(t.symbol, t.date); if (px==null) return null; cf.push({d, v:-(t.shares*px)*k}); }
-    else if (t.type==="buy") cf.push({d, v:-(t.amount||0)*k}); else if (t.type==="sell"||t.type==="div") cf.push({d, v:(t.amount||0)*k}); }
+  for (const t of list){ if (t.check || isOpeningDiv(t)) continue; if (isOpening(t) && !(t.amount>0)) return null; const d = t.xirrDate || t.date, k = f(t.date);   // xirrDate：只給年化用的投入日（例如富邦 4545 期初合計視為 2023-01-01，Tony 12/08），不影響成本與持股
+    if (t.type==="buy" || isOpening(t)) cf.push({d, v:-(t.amount||0)*k}); else if (t.type==="sell"||t.type==="div") cf.push({d, v:(t.amount||0)*k}); }
   return cf; }
 // list＝某帳戶（或某帳戶某一檔）的交易；mv＝今天市值（缺價回 null）
 function xirrOf(list, mv){
   if (mv==null) return {r:null, why:"缺價"};
-  const cf = cashFlows(list); if (cf==null) return {r:null, why:"缺期初股價"};
+  const cf = cashFlows(list); if (cf==null) return {r:null, why:"缺期初成本"};
   if (!cf.length) return {r:null, why:""};
   const first = cf.map(c=>c.d).sort()[0], days = (Date.parse(today())-Date.parse(first))/864e5;
   if (days<365) return {r:null, why:"未滿 1 年"};
@@ -2301,7 +2302,7 @@ function ownerXirr(owner){
   const cf = []; let mv = 0, first = null;
   for (const a of accts){ const usd = (a.currency||"TWD")==="USD", m = acctStockMV(a.id); if (m==null || (usd && !rate)) return {r:null, why:"缺價"};
     mv += usd ? m*rate : m;
-    const c = cashFlows(allTrades.filter(t=>acctOf(t)===a.id), usd ? (d=>fxOn(d)||rate) : null); if (c==null) return {r:null, why:"缺期初股價"}; cf.push(...c); }
+    const c = cashFlows(allTrades.filter(t=>acctOf(t)===a.id), usd ? (d=>fxOn(d)||rate) : null); if (c==null) return {r:null, why:"缺期初成本"}; cf.push(...c); }
   if (!cf.length) return {r:null, why:""};
   first = cf.map(c=>c.d).sort()[0]; if ((Date.parse(today())-Date.parse(first))/864e5 < 365) return {r:null, why:"未滿 1 年", first};
   cf.push({d:today(), v:mv}); return {r:xirr(cf), why:"", first, mv:Math.round(mv)};
@@ -2315,9 +2316,8 @@ async function saveXirr(){
   if (Date.now()-xirrLast < 60e3 || xirrBusy || !db || !xirrDocReady || !hdbReady || !allTrades.length || !prices.length) return;
   xirrBusy = true; xirrLast = Date.now();
   try{
-    // 12/08：歷史收盤讀不到（例如連不上資料）就整次不算不存，下次再試，避免把「缺期初股價」寫進給顧問的年化
+    // 12/08：歷史收盤讀不到（例如連不上資料）就整次不算不存，下次再試，避免把錯的年化寫進給顧問的資料
     if (fxHist===null && window.hqHist) fxHist = await window.hqHist("USDTWD") || {};
-    for (const sym of [...new Set(allTrades.filter(isOpening).map(t=>t.symbol))]) if (!(sym in histCache) && window.hqHist) histCache[sym] = await window.hqHist(sym) || {};
     const r1 = v => v==null ? null : Math.round(v*10000)/100;   // 存成百分比、兩位小數
     const accounts = {};
     tradeAccts().forEach(a=>{ const L = allTrades.filter(t=>acctOf(t)===a.id); if (!L.length) return; const x = xirrOf(L, acctStockMV(a.id));
@@ -2329,7 +2329,7 @@ async function saveXirr(){
     const t = ownerXirr("tony");
     const doc = {asOf:today(), updatedAt:new Date().toISOString(), src:"app",
       defs:"unrealizedPct 未實現報酬率＝未實現損益÷持股成本（FIFO）；totalReturnPct 總報酬率＝totalPL÷netInvested；totalPL 累積總損益＝未實現＋已實現＋股息；netInvested 自己投入＝買進−賣出−股息（≤0 時 totalReturnPct 為 null＝已全數回收）；xirrPct 年化報酬率＝XIRR。Tony 2026-12-10 定案",
-      method:"XIRR：買進＝付出（負）、賣出與股息＝入帳（正）、今天持股市值＝期末入帳；「期初部位」（如富邦 4545 期初部位）用當天市值當投入；未滿 1 年不年化。Tony 合計＝富邦＋4545 信託＋口袋＋美股（美股照當天 USDTWD 換台幣）",
+      method:"XIRR：買進＝付出（負）、賣出與股息＝入帳（正）、今天持股市值＝期末入帳；「期初部位」（如富邦 4545 期初部位）用當初成本當投入、日期照推估投入日（Tony 2026-12-25 定案）；未滿 1 年不年化。Tony 合計＝富邦＋4545 信託＋口袋＋美股（美股照當天 USDTWD 換台幣）",
       accounts, tonyStock:{xirrPct:r1(t.r), note:t.why||"", firstTrade:t.first||null, marketValueTWD:t.mv??null, accounts:tradeAccts().filter(a=>a.owner==="tony").map(a=>a.id)}};
     const old = xirrDoc, same = old && old.asOf===doc.asOf && Math.abs((old.tonyStock?.xirrPct??0)-(doc.tonyStock.xirrPct??0))<0.1 && Object.keys(accounts).every(k=>Math.abs((old.accounts?.[k]?.xirrPct??0)-(accounts[k].xirrPct??0))<0.1 && Math.abs((old.accounts?.[k]?.totalReturnPct??-999)-(accounts[k].totalReturnPct??-999))<0.1);
     if (!same){ await db.collection("settings").doc("xirr").set(doc); xirrDoc = doc; }
@@ -3636,18 +3636,30 @@ function divEstItems(tr, H, opt={}){
     // 已公告、還沒入帳：發放日在 30 天前以後（剛過發放日還沒記帳的也算，見下面的寬限）；入帳紀錄落在除息前 7 天～發放後 30 天＝已入帳
     const ann = ((cal && cal[k] && cal[k].events) || []).filter(e=>e.kind==="cash" && e.amt>0 && e.ex && (e.pay || ymdAdd(e.ex,14)) >= ymdAdd(td,-30))
       .filter(e=>!recs.some(r=>r.date>=ymdAdd(e.ex,-7) && r.date<=ymdAdd(e.pay||e.ex,30))).sort((x,y)=>x.ex.localeCompare(y.ex));
-    const monthly = E.med!=null && E.med < 45;
+    // 月配要有 ≥2 個相隔不到 45 天的間隔才算（12/25）：只有 2 筆紀錄剛好隔 1 個月的，不能乘成 12 次
+    const near = E.ps.filter((x,i)=>i>0 && (Date.parse(x.d)-Date.parse(E.ps[i-1].d))/864e5 < 45).length, thin = E.ps.length<2 || (E.med<45 && near<2);
+    const monthly = E.med!=null && E.med < 45 && !thin;
     ann.forEach(e=>{ const d = e.pay || ymdAdd(e.ex, usd ? 7 : 25), p = rounds[rounds.length-1];
       if (p && !monthly && Math.abs(Date.parse(d)-Date.parse(p.d))/864e5 <= 20){ p.v += e.amt*tax; p.ann = true; p.ex = p.ex || e.ex; }
       else rounds.push({d, v:e.amt*tax, ann:true, ex:e.ex}); });
+    // 紀錄太少（沒領過、只領過 1 次、或上面那種 2 筆隔 1 個月）：改看除息日曆過去的除息（12/25，Tony 同意）。每股金額之後有分割的照比例還原；跟自己的紀錄是同一次的不重複
+    let calN = 0;
+    if (thin){ const ev = (cal && cal[k] && cal[k].events) || [], sp = ev.filter(e=>e.kind==="split" && /^[\d.]+:[\d.]+$/.test(e.ratio||"") && e.ex<=td);
+      ev.filter(e=>e.kind==="cash" && e.amt>0 && e.ex && e.ex<=td && !ann.includes(e) && !recs.some(r=>r.date>=ymdAdd(e.ex,-7) && r.date<=ymdAdd(e.pay||e.ex,30))).forEach(e=>{
+        const f = sp.filter(x=>x.ex>e.ex).reduce((a,x)=>{ const [p,q] = x.ratio.split(":").map(Number); return p>0 && q>0 ? a*q/p : a; }, 1);
+        rounds.push({d: e.pay || ymdAdd(e.ex, usd ? 7 : 25), v: e.amt*tax*f, ex:e.ex, cal:true}); calN++; });
+      rounds.sort((a,b)=>a.d.localeCompare(b.d)); }
     if (!rounds.length) return;
-    const last = rounds[rounds.length-1], lastRec = E.ps.length ? E.ps[E.ps.length-1].d : null, stale = E.ps.length ? E.stale : 425;
-    if (!rounds.some(x=>x.ann) && (Date.parse(td)-Date.parse(lastRec))/864e5 > stale){ skipped.push({symbol:k, last:lastRec}); return; }
+    const last = rounds[rounds.length-1], lastRec = E.ps.length ? E.ps[E.ps.length-1].d : null;
     // 一年幾次（審查第 2 次）：本帳戶紀錄 ≥2 次 → 照紀錄；不夠 → 紀錄＋公告一起看間隔；還不夠 → 借同一檔在其他帳戶的紀錄；都沒有 → 1 次，標「只有 1 次紀錄」
-    let fq = E.ps.length>=2 ? {med:E.med, n:E.n} : medN(rounds.map(x=>x.d));
+    let fq = !thin ? {med:E.med, n:E.n} : medN(rounds.map(x=>x.d));
+    if (thin && fq && fq.med<45 && rounds.filter((x,i)=>i>0 && (Date.parse(x.d)-Date.parse(rounds[i-1].d))/864e5 < 45).length<2) fq = null;   // 加上日曆還是只有 1 個短間隔：不當月配
     if (!fq) (typeof allTrades!=="undefined" ? [...new Set(allTrades.filter(t=>t.symbol===k && t.type==="div" && acctOf(t)!==acct).map(acctOf))] : []).forEach(a=>{ if (fq) return;
-      const o = divEvents(allTrades.filter(t=>acctOf(t)===a && t.symbol===k && !t.check && !(t.type==="div" && dvLump(t)))); if (o.ps.length>=2) fq = {med:o.med, n:o.n}; });
-    const one = !fq, n = fq ? fq.n : 1, win = Math.min(30, (fq ? fq.med : 365)/2);
+      const o = divEvents(allTrades.filter(t=>acctOf(t)===a && t.symbol===k && !t.check && !(t.type==="div" && dvLump(t)))); if (o.ps.length>=2 && !(o.med<45 && o.ps.length<3)) fq = {med:o.med, n:o.n}; });
+    // 停配：紀錄夠的照紀錄間隔；靠日曆的照合起來的間隔（沒有間隔＝年配 425 天）
+    { const stale = !thin ? E.stale : calN ? (fq ? fq.med : 365)+60 : E.ps.length ? (E.med<45 ? 425 : E.stale) : 425, lastD = !thin || !calN ? lastRec : last.d;
+      if (!rounds.some(x=>x.ann) && (Date.parse(td)-Date.parse(lastD))/864e5 > stale){ skipped.push({symbol:k, last:lastD}); return; } }
+    const one = !fq, n = fq ? fq.n : E.ps.length>=2 ? rounds.length : 1, win = Math.min(30, (fq ? fq.med : 365)/2);
     const R = rounds.slice(-Math.max(n, rounds.filter(x=>x.ann).length));   // 已公告的一定算（只有公告、還沒有入帳紀錄的也算）
     const vs = R.map(x=>x.v), fluct = vs.some((v,i)=>i>0 && v < vs[i-1]*0.97);
     const etf = /^00/.test(k) || US_ETF.has(k) || (usd && fluct);
@@ -3664,10 +3676,10 @@ function divEstItems(tr, H, opt={}){
         if (when <= opt.after && (Date.parse(opt.after)-Date.parse(when))/864e5 > 30) return;
       }
       const vps = (x.ann || x.tail) ? x.v : (etf || x.fill ? x.v : latest);
-      const cut = (x.ann && y===Y) ? x.ex : ymdAdd(when, -20);
+      const cut = ((x.ann || x.cal) && y===Y) ? x.ex : ymdAdd(when, -20);
       const dc = (opt.dca && cut > td) ? dcaSharesBy(acct, k, cut, tr) : {sh:0, n:0};
       const sh0 = cut <= td ? E.shAt(cut) : H[k].shares;   // 除息日已過：照除息日前一天的持股（之後買的領不到）
-      items.push({symbol:k, m:+when.slice(5,7), d:when, v: vps*(sh0+dc.sh), base: vps*sh0, dcaSh: dc.sh, fill: !!x.fill, ann: !!x.ann && y===Y, one, est:true});
+      items.push({symbol:k, m:+when.slice(5,7), d:when, v: vps*(sh0+dc.sh), base: vps*sh0, dcaSh: dc.sh, fill: !!x.fill, ann: !!x.ann && y===Y, one, est:true, ...(calN ? {cal:true} : {}), ...(one && n>1 ? {few:n} : {})});
     });
   });
   return items;
@@ -3686,7 +3698,7 @@ function renderDivs(H, usd){
   } else items = list.filter(t=>+t.date.slice(0,4)===dvYear).map(t=>({symbol:t.symbol, m:+t.date.slice(5,7), v:t.amount}));
   const nAct = est ? 0 : items.length, act = est ? 0 : items.reduce((a,x)=>a+x.v,0);
   if (cur){ const rest = divEstItems(trA, H, {acct:bAcct, dca:true, year:yNow, after:today()}); items = items.concat(rest); }
-  const bySym = {}; items.forEach(x=>{ const o = bySym[x.symbol] ||= {v:0, ms:new Set(), dca:0, fill:false, ann:false, one:false, est:0}; o.v+=x.v; o.ms.add(x.m); o.dca = Math.max(o.dca, x.dcaSh||0); if (x.fill) o.fill = true; if (x.ann) o.ann = true; if (x.one) o.one = true; if (x.est) o.est++; });
+  const bySym = {}; items.forEach(x=>{ const o = bySym[x.symbol] ||= {v:0, ms:new Set(), dca:0, fill:false, ann:false, one:false, est:0}; o.v+=x.v; o.ms.add(x.m); o.dca = Math.max(o.dca, x.dcaSh||0); if (x.fill) o.fill = true; if (x.ann) o.ann = true; if (x.one) o.one = true; if (x.cal) o.cal = true; if (x.few) o.few = x.few; if (x.est) o.est++; });
   const syms = Object.keys(bySym).sort((a,b)=>bySym[b].v-bySym[a].v);
   const RING=["var(--fg)","#587086","#879a78","#c18c5c","#c9a4a1","#dbcba0","#a8a297","#cfcabd"], col = s => RING[syms.indexOf(s)%RING.length];
   const total = items.reduce((a,x)=>a+x.v,0), restV = cur ? total-act : 0;
@@ -3711,7 +3723,7 @@ function renderDivs(H, usd){
   const box=$("dvList"); box.textContent="";
   if (!syms.length){ box.innerHTML = `<div class="empty">${est ? "最近沒有配息紀錄，無法預估。" : dvYear+" 沒有股息紀錄。"}</div>`; return; }
   syms.forEach(s=>{ const o=bySym[s], d=document.createElement("div"); d.className="dvr"; const i=document.createElement("i"); i.style.background=col(s);
-    const n=document.createElement("span"); symFill(n, s); const sm2=document.createElement("small"); const tg = [!est && o.est ? "含預估" : "", o.one ? "只有 1 次紀錄" : o.fill ? "補足次數" : "", o.ann ? "含公告" : "", est && o.dca>0 ? `定投 +${Math.round(o.dca).toLocaleString()} 股` : ""].filter(Boolean);   // 今年分頁不寫定投股數（一行放不下；明年預估分頁才寫）
+    const n=document.createElement("span"); symFill(n, s); const sm2=document.createElement("small"); const tg = [!est && o.est ? "含預估" : "", o.cal ? "照除息日曆" : o.few ? `只有 ${o.few} 次紀錄` : o.one ? "只有 1 次紀錄" : o.fill ? "補足次數" : "", o.ann ? "含公告" : "", est && o.dca>0 ? `定投 +${Math.round(o.dca).toLocaleString()} 股` : ""].filter(Boolean);   // 今年分頁不寫定投股數（一行放不下；明年預估分頁才寫）
     sm2.textContent=[...o.ms].sort((a,b)=>a-b).join("・")+" 月"+(tg.length ? "（"+tg.join("・")+"）" : ""); sm2.title = sm2.textContent; n.append(sm2);
     const v=document.createElement("b"); v.textContent=money(o.v, usd); d.append(i,n,v); box.append(d); });
   if (est && estSkip.length){ const f=document.createElement("div"); f.className="dvg-note"; f.textContent = "沒算進預估："+estSkip.map(x=>`${symLabel(x.symbol)}（${x.last.replace(/-/g,"/")} 之後沒有配息紀錄）`).join("、"); box.append(f); }
@@ -5127,6 +5139,7 @@ $("pxGo").addEventListener("click", async()=>{
   d.collection("settings").doc("closeOrders").onSnapshot?.(x=>{ const n = x?.data?.() || null, o = JSON.stringify(window.closeOrd||null), m = JSON.stringify(n); window.closeOrd = n; if (o!==m) homeSoon(); }, ()=>{});   // 12/11 計算核心換新單前留的「當天的單」，收盤後今日還要看得到（稽核第 1 項）
   d.collection("settings").doc("orderPlaced").onSnapshot?.(x=>{ const n = x?.data?.()?.items || {}; if (ordPlDirty){ ordPlSave(); return; } const o = JSON.stringify(window.ordPlaced||{}), m = JSON.stringify(n); window.ordPlaced = n; if (o!==m){ try{ homeSoon(); if (!$("pg-board").hidden && typeof renderBoard==="function") renderBoard(); }catch(e){} } }, ()=>{});   // 12/16 已下單標記（按下單鈕時寫）
   d.collection("settings").doc("closeSignal").onSnapshot?.(x=>{ const n = x?.data?.() || null; const o = JSON.stringify(window.closeSig||null), m = JSON.stringify(n); window.closeSig = n; if (o!==m) homeSoon(); }, ()=>{});   // 顧問收到收盤暗號後寫的「已結算下單日」（Tony 12/09）
+  d.collection("settings").doc("closeReportGoals").onSnapshot?.(x=>{ const n = x?.data?.() || null; if (JSON.stringify(window.closeGoals||null)!==JSON.stringify(n)){ window.closeGoals = n; homeSoon(); } }, ()=>{});   // 12/25 小C 目標里程碑與保險費假設（推估線用）
   d.collection("settings").doc("xirr").onSnapshot?.(x=>{ xirrDoc = x?.data?.() || null; xirrDocReady = true; setTimeout(saveXirr, 1500); }, ()=>{ xirrDocReady = true; });
   setTimeout(()=>{ xirrDocReady = true; saveXirr(); }, 8000); setInterval(saveXirr, 5*60e3);
   d.collection("playbooks").onSnapshot(s=>{ const x=s.docs.find(x=>x.id==="tony-tw"), u=s.docs.find(x=>x.id==="tony-us"); twBook = x ? x.data() : null; usBook = u ? u.data() : null; books = s.docs.filter(d=>d.id!=="tony-us").map(d=>({id:d.id, ...d.data()})); renderBoard(); }, ()=>{});
@@ -6442,16 +6455,71 @@ function hProjector(o, base){
   }
   const book = (typeof books!=="undefined" ? books : []).find(b=>b.owner===o);
   let dca = 0; if (book) Object.values(book.symbols||{}).forEach(s=>{ if (s.dca && s.dca.amount) dca += s.dca.amount*(s.dca.days||[]).length; });
-  const fund = (book && book.funding) || {}, inflow = fund.monthlyAmount || 0, mort = (fund.mortgage && fund.mortgage.monthly) || 0;
-  const t0 = hDay(base.d), cashM = inflow - dca - mort;
+  const fund = (book && book.funding) || {}, inflow = fund.monthlyAmount || 0, mort = (fund.mortgage && fund.mortgage.monthly) || 0, mortEnd = String((fund.mortgage && fund.mortgage.endDate) || "9999-12").slice(0,7);
+  const t0 = hDay(base.d), ins = insCfg(book);
   // 保守～積極年報酬（Tony 12/04 同意）：小C 3%～9%（12/05 Tony 統一，原 3～10）、小金庫 3%～9%（0050 為主、回撤 15%；12/05 Tony 改，原 4～8）；中間虛線 6%＝含配息再投入的總報酬
   const BAND = {c:[0.03, 0.09], vault:[0.03, 0.09]}[o];
-  const stockAt = (yr, n) => { const g = Math.pow(1+yr, 1/12)-1, f = Math.pow(1+g, n); return (base.stock||0)*f + (g ? dca*(f-1)/g : dca*n); };
-  return d => { const n = (hDay(d)-t0)/MON;
-    const stock = stockAt(0.06, n), cash = Math.max(0, (base.cash||0) + cashM*n), r = {stock, cash, total: stock+cash};
-    if (BAND){ r.lo = stockAt(BAND[0], n) + cash; r.hi = stockAt(BAND[1], n) + cash; }
+  // 逐月算（Tony 12/25）：每月入帳先付房貸（到 endDate 那個月）和保險費（小C 每年 8、9 月，見 insCfg），剩下的才買股票；
+  //   先用帳上現金付，現金用完就少買股票（當月入帳也不夠時從股票扣），所以現金到 0 以後房貸、保險費照樣扣，不會憑空消失。月底投入、月複利。
+  const y0 = +base.d.slice(0,4), mo0 = +base.d.slice(5,7), sims = {};
+  const simAt = (yr, n) => { const g = Math.pow(1+yr, 1/12)-1, S = sims[yr] ||= [{stock:base.stock||0, cash:base.cash||0}];
+    for (let i=S.length; i<=Math.ceil(n); i++){ const k = y0*12+mo0-1+i, y = Math.floor(k/12), m = k%12+1, p = S[i-1];
+      const left = p.cash + inflow - (`${y}-${String(m).padStart(2,"0")}`<=mortEnd ? mort : 0) - insOut(ins, y, m), buy = Math.min(dca, left);
+      S.push({stock:Math.max(0, p.stock*(1+g) + buy), cash:left-buy}); }
+    const i = Math.floor(n), f = n-i, A = S[i], B = S[i+1] || A; return {stock:A.stock+(B.stock-A.stock)*f, cash:A.cash+(B.cash-A.cash)*f}; };
+  return d => { const n = Math.max(0, (hDay(d)-t0)/MON), {stock, cash} = simAt(0.06, n), r = {stock, cash, total: stock+cash};
+    if (BAND){ const lo = simAt(BAND[0], n), hi = simAt(BAND[1], n); r.lo = lo.stock+lo.cash; r.hi = hi.stock+hi.cash; }
     return r; };
 }
+// ---------- 小C 保險費假設（Tony 12/25）：從小C 帳戶付、先算再繳 10 年（2027～2036），年限和「每年補錢」可在走勢圖下面改 ----------
+// 金額看策略 c-tw 的 insurance（8 月 aug、9 月 sep）；年限和補錢存 db settings/closeReportGoals 的 c-tw.insurance，跟目標里程碑放同一格，一起改
+function insCfg(book){ const b = book && book.insurance; if (!b || !(+b.aug>0 || +b.sep>0)) return null;
+  const g = ((window.closeGoals||{})[book.id]||{}).insurance || {};
+  return {fromYear:+g.fromYear||2027, untilYear:+g.untilYear||2036, aug:+b.aug||0, sep:+b.sep||0, topUpYearly:+g.topUpYearly||0}; }
+// 這個月要從帳戶拿出來的錢：保險費 − 補錢（補錢平均放在繳保險那幾年的每個月）
+function insOut(c, y, m){ return !c || y<c.fromYear || y>c.untilYear ? 0 : (m===8 ? c.aug : m===9 ? c.sep : 0) - c.topUpYearly/12; }
+// 目標里程碑（跟 12/21 寫入 closeReportGoals 的算法相同，逐年核對差 0）：起點那年年底＝起點淨值，隔年 1 月起每月底投入、月複利，倒推年報酬
+function goalPlan(g, c){
+  const y0 = +g.start.date.slice(0,4), N = (+g.by.slice(0,4)-y0-1)*12 + +g.by.slice(5,7);
+  const run = r => { const q = Math.pow(1+r, 1/12), ms = {[y0]:Math.round(g.start.total)}; let v = g.start.total;
+    for (let i=1; i<=N; i++){ const y = y0+1+Math.floor((i-1)/12), m = (i-1)%12+1; v = v*q + g.monthly - insOut(c, y, m); if (m===12) ms[y] = Math.round(v); }
+    return {v, ms}; };
+  let lo = 0, hi = 0.5; for (let i=0; i<80; i++){ const x = (lo+hi)/2; if (run(x).v < g.target) lo = x; else hi = x; }
+  const ms = run(hi).ms; delete ms[g.by.slice(0,4)]; ms[g.by.slice(0,7)] = g.target;
+  return {rate: Math.round(hi*1e4)/100, yearEndMilestones: ms, at: r => run(r).v};
+}
+function insTx(c){ return c.untilYear<c.fromYear ? "沒有扣保險費" : `已扣保險費：先算 ${c.untilYear-c.fromYear+1} 年（${c.fromYear}～${c.untilYear}）${c.topUpYearly>0 ? `，每年補 ${c.topUpYearly.toLocaleString()} 元` : ""}`; }
+let insOv = null;
+function closeInsSheet(){ const el = document.getElementById("insSheet"); if (el) el.remove(); if (insOv!==null){ document.body.style.overflow = insOv; insOv = null; } }
+function openInsSheet(book){
+  const g = (window.closeGoals||{})[book.id], c0 = insCfg(book); if (!g || !c0) return; closeInsSheet();
+  const el = hEl("div", "sheet rsheet"); el.id = "insSheet"; el.setAttribute("role","dialog"); el.setAttribute("aria-modal","true"); el.setAttribute("aria-label","小C 保險費假設");
+  const card = hEl("div", "rs-card"); el.appendChild(card); el.addEventListener("click", e=>{ if (e.target===el) closeInsSheet(); });
+  const yr1 = c0.aug+c0.sep, n0 = v => Math.round(v).toLocaleString();
+  const head = hEl("div", "rs-h"); head.append(hEl("b", "", "小C 保險費"));
+  const field = (lab, v, max) => { const w = hEl("label", "ins-f"), i = hEl("input"); i.type = "text"; i.inputMode = "numeric"; i.maxLength = max; i.value = String(v); w.append(hEl("span", "", lab), i); return [w, i]; };
+  const [w1, iY] = field("繳到哪一年", c0.untilYear, 4), [w2, iT] = field("每年補錢（元）", c0.topUpYearly, 7);
+  const out = hEl("div", "rs-f"), msg = hEl("div", "ins-e"), ok = hEl("button", "rs-x", "儲存"), no = hEl("button", "rs-x", "關閉"); ok.type = no.type = "button";
+  const read = () => { const y = +iY.value.replace(/\D/g,""), t = +iT.value.replace(/[,\s]/g,""), by = +g.by.slice(0,4);
+    if (!(y>=c0.fromYear-1 && y<by)) return {err:`年份請填 ${c0.fromYear-1}～${by-1}（填 ${c0.fromYear-1}＝不用再繳）`};
+    if (!(t>=0 && t<=1e6)) return {err:"每年補錢請填 0～1,000,000"};
+    return {c:{...c0, untilYear:y, topUpYearly:Math.round(t)}}; };
+  const draw = () => { const r = read(); msg.textContent = r.err || ""; ok.disabled = !!r.err; if (r.err) return; const P = goalPlan(g, r.c), ny = String(+today().slice(0,4)+1); out.textContent = "";
+    out.append(`${n0(g.target/1e4)} 萬目標不變，每年要賺 ${P.rate.toFixed(2)}%`, hEl("small", "", `目前設定 ${(+g.rate).toFixed(2)}%`), hEl("small", "", `${ny} 年底要 ${n0(P.yearEndMilestones[ny])} 元（目前設定 ${n0(g.yearEndMilestones[ny])}）`)); return P; };
+  iY.addEventListener("input", draw); iT.addEventListener("input", draw); no.addEventListener("click", closeInsSheet);
+  ok.addEventListener("click", async ()=>{ const r = read(), P = draw(); if (!P) return; ok.disabled = true;
+    try { const d = await window.claude?.use?.("db"), ref = d.collection("settings").doc("closeReportGoals"), snap = await ref.get(), cur = snap && typeof snap.data==="function" ? (snap.data()||{})[book.id] : null;
+      if (JSON.stringify(cur)!==JSON.stringify(g)){ closeInsSheet(); alertSoft("目標剛剛在別處改過，已重新載入，請再改一次。"); return; }
+      const nx = goalWith(g, r.c, P); await ref.update({[book.id]: nx}); window.closeGoals = {...window.closeGoals, [book.id]: nx}; closeInsSheet(); homeSoon(); alertSoft("已儲存，里程碑和推估線照新的算。"); }
+    catch(e){ msg.textContent = "儲存失敗："+(e && e.message || e); ok.disabled = false; } });
+  card.append(hEl("div", "rs-grip"), head, hEl("div", "rs-d", `每年 8 月 ${n0(c0.aug)}、9 月 ${n0(c0.sep)}，合計 ${n0(yr1)} 元，從小C 帳戶付。實際要繳到哪一年還沒確定，先用這個年份算。`), w1, w2,
+    hEl("div", "rs-d", `每年補 ${n0(yr1)} 元（每月約 ${n0(Math.round(yr1/1200)*100)} 元）就約等於沒扣保險。只算進繳保險的那幾年；沒填就當 0，之後真的補進來的錢會直接反映在淨值。`), out, msg, ok, no);
+  document.body.appendChild(el); insOv = document.body.style.overflow || ""; document.body.style.overflow = "hidden"; draw();
+}
+// 把保險假設寫進目標：金額、期限、每月投入不動，只改年報酬、里程碑、假設；label 會出現在收盤報告「最終目標…」那行
+function goalWith(g, c, P){ const n = c.untilYear-c.fromYear+1;
+  return {...g, label: n>0 ? `目標（保險費先扣 ${n} 年）` : "目標", rate:P.rate, insurance:{...c}, yearEndMilestones:P.yearEndMilestones,
+    note:`終局 ${g.target.toLocaleString()}、每月投入 ${g.monthly.toLocaleString()} 不變；${insTx(c)}（每年 8 月 ${c.aug.toLocaleString()}、9 月 ${c.sep.toLocaleString()}，從小C 帳戶付）；倒推年報酬 ${P.rate}%`}; }
 function renderHomeTrend(box, list, now, keys, o){
   const head = hEl("div", "hm-th"); head.appendChild(hEl("div", "hm-tt", "淨值走勢"));
   const seg = hEl("div", "hm-rg"); seg.setAttribute("role", "group"); seg.setAttribute("aria-label", "走勢區間");
@@ -6594,6 +6662,8 @@ function renderHomeTrend(box, list, now, keys, o){
     note.append(`推估 ${e.d.slice(0,7).replace("-","/")} `);
     nk.forEach((k,i)=>{ if (typeof e[k]!=="number") return; if (i) note.append("・"); const it = hEl("span"); it.style.whiteSpace = "nowrap"; it.append(`${k==="total"?"總淨值":H_LAB[k]} `, hEl("b", "", hMoney(Math.round(e[k])))); note.append(it); });
     if (nk[0]==="total" && band && typeof e.lo==="number"){ const rg = hEl("small", "hm-band"); rg.textContent = `保守 ${hMoney(Math.round(e.lo))}～樂觀 ${hMoney(Math.round(e.hi))}`; note.appendChild(rg); }
+    { const bk = (typeof books!=="undefined" ? books : []).find(b=>b.owner===o), c = o!=="tony" && insCfg(bk);   // 小C：寫明推估線扣了幾年保險費（Tony 12/25），點了可改
+      if (c){ const b = hEl("button", "hm-ins", insTx(c)); b.type = "button"; if ((window.closeGoals||{})[bk.id]){ b.append(hEl("u", "", "修改")); b.addEventListener("click", ()=>openInsSheet(bk)); } else b.disabled = true; note.appendChild(b); } }
     box.appendChild(note);
   }
 }
