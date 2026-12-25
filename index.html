@@ -1361,6 +1361,8 @@ body{-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
 #pg-ret svg .lb{font-size:11px;font-weight:700;fill:var(--fg)}
 #pg-ret .rt-lg{display:flex;flex-wrap:wrap;gap:12px;font-size:.75rem;color:var(--muted);margin-top:4px}
 #pg-ret .rt-lg i{display:inline-block;vertical-align:middle;margin-right:4px}
+#pg-ret .rt-sh2{font-size:.84rem;font-weight:600;margin-top:12px}
+#pg-ret .rt-sh2 + .rt-sc{margin-top:6px}
 #pg-ret .rt-sc{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:10px}
 #pg-ret .rt-sc div{background:var(--bg);border-radius:10px;padding:7px 4px;text-align:center}
 #pg-ret .rt-sc small{display:block;font-size:.72rem;color:var(--muted)}
@@ -5162,6 +5164,7 @@ $("pxGo").addEventListener("click", async()=>{
   d.collection("settings").doc("orderPlaced").onSnapshot?.(x=>{ const n = x?.data?.()?.items || {}; if (ordPlDirty){ ordPlSave(); return; } const o = JSON.stringify(window.ordPlaced||{}), m = JSON.stringify(n); window.ordPlaced = n; if (o!==m){ try{ homeSoon(); if (!$("pg-board").hidden && typeof renderBoard==="function") renderBoard(); }catch(e){} } }, ()=>{});   // 12/16 已下單標記（按下單鈕時寫）
   d.collection("settings").doc("closeSignal").onSnapshot?.(x=>{ const n = x?.data?.() || null; const o = JSON.stringify(window.closeSig||null), m = JSON.stringify(n); window.closeSig = n; if (o!==m) homeSoon(); }, ()=>{});   // 顧問收到收盤暗號後寫的「已結算下單日」（Tony 12/09）
   d.collection("settings").doc("closeReportGoals").onSnapshot?.(x=>{ const n = x?.data?.() || null; if (JSON.stringify(window.closeGoals||null)!==JSON.stringify(n)){ window.closeGoals = n; homeSoon(); } }, ()=>{});   // 12/25 小C 目標里程碑與保險費假設（推估線用）
+  d.collection("settings").doc("retireSim").onSnapshot?.(x=>{ const n = x?.data?.() || null; if (JSON.stringify(window.retireSimD||null)!==JSON.stringify(n)){ window.retireSimD = n; homeSoon(); if (page==="ret") renderBoard(); } }, ()=>{});   // 12/25 退休每月重算
   d.collection("settings").doc("xirr").onSnapshot?.(x=>{ xirrDoc = x?.data?.() || null; xirrDocReady = true; setTimeout(saveXirr, 1500); }, ()=>{ xirrDocReady = true; });
   setTimeout(()=>{ xirrDocReady = true; saveXirr(); }, 8000); setInterval(saveXirr, 5*60e3);
   d.collection("settings").doc("shownEstimate").onSnapshot?.(x=>{ shownEstStored = x?.data?.() || null; shownEstReady = true; setTimeout(saveShownEst, 3000); }, ()=>{});
@@ -6467,8 +6470,8 @@ function hProjector(o, base){
     const M = t => { if (pts.length<2) return null; let i = pts.findIndex(p=>p[0]>=t); if (i<=0) i = i<0 ? pts.length-1 : 1;
       const [t0,v0] = pts[i-1], [t1,v1] = pts[i]; return v0 + (v1-v0)*(t-t0)/(t1-t0); };
     const t0 = hDay(base.d), m0 = M(t0);
-    // 保守～樂觀範圍（Tony 12/04，同退休頁）：從今天實際值直線拉到 65 歲的 goal.scenarios 保守／樂觀
-    const sc = plan && plan.goal && plan.goal.scenarios, scEnd = v => v==null ? null : typeof v==="number" ? v : Object.entries(v).sort((a,b)=>a[0].localeCompare(b[0])).at(-1)?.[1];
+    // 保守～樂觀範圍（Tony 12/04，同退休頁）：從今天實際值直線拉到 65 歲的 每月重算（沒有就 goal.scenarios）保守／樂觀
+    const sc = retSim() || (plan && plan.goal && plan.goal.scenarios), scEnd = v => v==null ? null : typeof v==="number" ? v : Object.entries(v).sort((a,b)=>a[0].localeCompare(b[0])).at(-1)?.[1];
     const tR = hDay(((plan && plan.goal && plan.goal.retireDate) || "2038-08")+"-28"), cLo = sc && scEnd(sc.conservative), cHi = sc && scEnd(sc.optimistic);
     return d => { const t = hDay(d), mon = (t-t0)/MON, r = {};
       if (cLo && cHi && tR>t0){ const f = Math.min(1, (t-t0)/(tR-t0)); r.lo = base.total + (cLo-base.total)*f; r.hi = base.total + (cHi-base.total)*f; }
@@ -6502,6 +6505,8 @@ function insCfg(book){ const b = book && book.insurance; if (!b || !(+b.aug>0 ||
   return {fromYear:+g.fromYear||2027, untilYear:+g.untilYear||2036, aug:+b.aug||0, sep:+b.sep||0, topUpYearly:+g.topUpYearly||0}; }
 // 這個月要從帳戶拿出來的錢：保險費 − 補錢（補錢平均放在繳保險那幾年的每個月）
 function insOut(c, y, m){ return !c || y<c.fromYear || y>c.untilYear ? 0 : (m===8 ? c.aug : m===9 ? c.sep : 0) - c.topUpYearly/12; }
+// 退休每月重算（12/25 Tony 同意；資料服務每月 1 日算 1 次，存 db settings/retireSim）。數字不齊或順序不對就當沒有，畫面退回 12/3 定案（goal.scenarios）
+const retSim = () => { const s = window.retireSimD; return s && /^\d{4}-\d\d-\d\d$/.test(s.asOf||"") && +s.conservative>0 && +s.conservative<=+s.base && +s.base<=+s.optimistic && +s.probTarget>=0 ? s : null; };
 // 目標里程碑（跟 12/21 寫入 closeReportGoals 的算法相同，逐年核對差 0）：起點那年年底＝起點淨值，隔年 1 月起每月底投入、月複利，倒推年報酬
 function goalPlan(g, c){
   const y0 = +g.start.date.slice(0,4), N = (+g.by.slice(0,4)-y0-1)*12 + +g.by.slice(5,7);
@@ -6875,13 +6880,15 @@ if (page==="home") homeSoon();
     const s2 = panel("📈", "退休路徑");
     s2.append(pathChart(ms, target, now, nowY, g));
     const lg = el("div","rt-lg");
-    lg.innerHTML = '<span><i style="width:16px;border-top:2px dashed var(--fg)"></i>年底里程碑</span><span><i style="width:16px;border-top:2px solid var(--accent)"></i>實際淨值</span>' + (g.scenarios ? '<span><i style="width:14px;height:8px;background:var(--fg);opacity:.12"></i>保守～樂觀</span>' : "");
+    lg.innerHTML = '<span><i style="width:16px;border-top:2px dashed var(--fg)"></i>年底里程碑</span><span><i style="width:16px;border-top:2px solid var(--accent)"></i>實際淨值</span>' + ((retSim()||g.scenarios) ? '<span><i style="width:14px;height:8px;background:var(--fg);opacity:.12"></i>保守～樂觀</span>' : "");
     s2.append(lg);
-    const sc = scen(g.scenarios);
+    const rs = retSim(), sc = scen(rs || g.scenarios);
+    if (rs) s2.append(el("div","rt-sh2",`65 歲預估（${mdOf(rs.asOf)} 資產重算）`));
     if (sc){
       const box = el("div","rt-sc");
       [["保守",sc.conservative],["基準",sc.base,"m"],["樂觀",sc.optimistic]].forEach(([n,v,c])=>{ const d=el("div",c||""); d.append(el("small","",n), el("b","",v!=null?W(v):"—")); box.append(d); });
-      s2.append(box, el("div","rt-note",g.scenariosNote || `${g.retireAge||65} 歲時預估資產（數字來自退休計劃）`));
+      s2.append(box);
+      if (rs) simDetail(s2, rs, g, target); else s2.append(el("div","rt-note",g.scenariosNote || `${g.retireAge||65} 歲時預估資產（數字來自退休計劃）`));
     } else s2.append(el("div","rt-note","保守／基準／樂觀三種劇本：等退休計劃提供數字後會自動顯示。"));
     pg.appendChild(s2);
 
@@ -7032,6 +7039,25 @@ if (page==="home") homeSoon();
     pg.append(el("div","rt-foot", `計劃更新於 ${(plan.updatedAt||"").slice(0,10).replace(/-/g,"/")}・來源：退休計劃（這裡只讀）`));
   }
 
+  const mdOf = d => +d.slice(5,7)+"/"+ +d.slice(8,10);
+  // 每月重算的明細：機率、變化來源、沒加碼會怎樣、上個月實際加碼、12/3 定案、假設。重算停了（超過 36 天）或上次失敗就標出來，數字照留
+  function simDetail(box, rs, g, target){
+    const D = v => v ? (v<0?"-":"+")+W(Math.abs(v)) : "0", c = rs.change, b = rs.baseline || {}, box2 = el("div"); box2.style.marginTop = "6px";
+    const age = Math.round((Date.parse(today())-Date.parse(rs.asOf))/864e5);
+    if (age>36 || rs.err) box2.append(el("div","hm-warn", `⚠ ${age>36 ? `已 ${age} 天沒有重算` : "最近一次重算沒成功，會自動再試"}，這裡是 ${mdOf(rs.asOf)} 的結果`));
+    box2.append(kv(`達到 ${W(target)} 的機率`, Math.round(rs.probTarget)+"%"));
+    if (rs.prob30!=null) box2.append(kv("達到 3,000萬 的機率", Math.round(rs.prob30)+"%"));
+    if (c && c.total){ box2.append(kv(`基準比 ${mdOf(c.from)}`, D(c.total.base)));
+      box2.append(el("div","rt-note", "變化來自："+[["時間",c.time],["資產",c.assets],["投入",c.contribution],["算法差",c.method]].filter(x=>x[1]).map(([n,x])=>`${n} ${D(x.base)}`).join("、")+"。時間＝剩下的月數變少。")); }
+    if (rs.noExtra) box2.append(kv("如果之後都沒加碼", `${W(rs.noExtra.base)}・${Math.round(rs.noExtra.probTarget)}%`));
+    const t = new Date(today()+"T00:00:00"), pm = new Date(t.getFullYear(), t.getMonth()-1, 1), ym = pm.getFullYear()+"-"+String(pm.getMonth()+1).padStart(2,"0"), exP = plan.monthlyContribution?.extraStock;
+    if (exP!=null && ym>="2026-12"){ const ids = new Set(scopeIds(g.scopeDetail, today())?.stock||[]), fx = typeof usdRate==="function" ? usdRate()||0 : 0;   // 加碼 2026/12 起執行，之前不列
+      const ex = allTrades.filter(x=>x.type==="buy" && (x.date||"").startsWith(ym) && ids.has(acctOf(x)) && !isDcaBuy(x, tw?.symbols?.[x.symbol]?.dca || us?.symbols?.[x.symbol]?.dca)).reduce((a,x)=>a+(x.amount||0)*(acctById(acctOf(x))?.currency==="USD"?fx:1),0);
+      box2.append(kv(`${pm.getMonth()+1} 月實際加碼`, `${N(ex)}／計畫 ${N(exP)}`)); }
+    if (b.base)box2.append(kv("12/3 定案", `${N(b.conservative/1e4)}／${N(b.base/1e4)}／${W(b.optimistic)}・${b.probTarget}%`));
+    box.append(box2, el("div","rt-note", `每月 1 日用上個月底的資產重算 20 萬次。保守＝最差 10%、基準＝中位數、樂觀＝最好 10%；前提是定期定額照策略、每月加碼和現金淨存照計畫做到 65 歲。假設是由 12/3 結果反推：股票年報酬中位數 4.55%、波動 16.75%，勞退 3%，現金不計息。`));
+  }
+
   function scen(s){
     if (!s) return null;
     const end = v => v==null ? null : typeof v==="number" ? v : Object.entries(v).sort((a,b)=>a[0].localeCompare(b[0])).at(-1)?.[1];
@@ -7057,7 +7083,7 @@ if (page==="home") homeSoon();
     const Wd=360, Hh=200, L=44, R=12, T=14, B=22;
     const pts = nets.filter(x=>!x.owner && x.total>0 && x.date<today()).map(x=>[decYear(x.date), histVal(x, g.scopeDetail)]).filter(p=>p[1]>0); if (now>0) pts.push([nowY, now]); pts.sort((a,b)=>a[0]-b[0]);
     const y0 = Math.floor(Math.min(nowY, ms[0]?.y ?? nowY, pts[0]?.[0] ?? nowY)), y1 = Math.max(...ms.map(m=>m.y), nowY+1);
-    const sc = g.scenarios, scEnd = scen(sc);
+    const sc = retSim() || g.scenarios, scEnd = scen(sc);
     const top = Math.max(target, ...ms.map(m=>m.v), scEnd?.optimistic||0, now)*1.08;
     const X = y => L + (y-y0)/(y1-y0)*(Wd-L-R), Y = v => T + (1-v/top)*(Hh-T-B);
     const svg = mk("svg",{viewBox:`0 0 ${Wd} ${Hh}`, role:"img", "aria-label":"退休路徑"});
