@@ -5965,6 +5965,7 @@ function ownerAssets(owner, rate){
   const total = Object.values(g).reduce((x,y)=>x+y.v, 0);
   return {g, total, warn, byAcct};
 }
+// 12/26：快照的 total／各類／各帳戶都是四捨五入存整數；算日增前「現在的值」也先照同一套四捨五入再相減，價格沒動就剛好 0、有動的真實變動不會被吃掉
 const hMoney = v => (v<0?"-":"")+"$ "+fmt(Math.abs(v),0);
 const hOwnerOf = x => x.owner || "tony";
 function hEl(tag, cls, text){ const e=document.createElement(tag); if (cls) e.className=cls; if (text!=null) e.textContent=text; return e; }
@@ -6393,7 +6394,7 @@ function renderHome(){
     const usAdj = {}; let usAdjT = 0;
     if (prev && me.total>0 && rate && prev.byAcct){
       acctList().filter(a=>a.owner===o && isTradeAcct(a) && a.active!==false && a.currency==="USD").forEach(a=>{
-        const nowT = me.byAcct?.[a.id], prevT = prev.byAcct[a.id]; if (nowT==null || prevT==null) return;
+        const nowT = me.byAcct?.[a.id]!=null ? Math.round(me.byAcct[a.id]) : null, prevT = prev.byAcct[a.id]; if (nowT==null || prevT==null) return;
         const sd = usSessDelta(a.id); if (!sd.D) return;
         // 12/26 Tony：美股漲跌只在「最新美東交易日 D」的台北當天（D）和隔天（D+1）顯示；再之後沒有新交易就算 0（週日、週一白天、休市隔天）。只拿掉漲跌，快照後買賣淨額照算、匯率差不進日增
         const live = today()===sd.D || today()===ymdAdd(sd.D, 1);
@@ -6402,7 +6403,7 @@ function renderHome(){
     }
     const sub = hEl("span", "hm-sub");
     if (prev && me.total>0){
-      const d = me.total-prev.total+usAdjT, dz = Math.round(d)===0, b = hEl("b", dz?"":d>0?"up":"down", dz ? "±"+hMoney(0) : `${d>=0?"+":""}${hMoney(d)}（${pctS(d/prev.total,1)}）`);   // 12/26：0 就寫 ±$ 0、不帶紅綠（和下面各組一致）
+      const d = Math.round(me.total)-prev.total+usAdjT, dz = Math.round(d)===0, b = hEl("b", dz?"":d>0?"up":"down", dz ? "±"+hMoney(0) : `${d>=0?"+":""}${hMoney(d)}（${pctS(d/prev.total,1)}）`);   // 12/26：0 就寫 ±$ 0、不帶紅綠（和下面各組一致）
       sub.append("日增 ", b);   // Tony 12/04：原「較 MM/DD」改叫日增值
       if (o==="tony" && rate){ sub.append("・"); sub.append(hEl("span", "bkfx"+(rate<31.5?" fxlo":rate>33.5?" fxhi":""), `匯率 ${fmt(rate,2)}`)); }
     } else if (o==="tony" && rate) sub.append(hEl("span", "bkfx"+(rate<31.5?" fxlo":rate>33.5?" fxhi":""), `美元匯率 ${fmt(rate,2)}`));   /* 匯率門檻同銀行頁（Tony 12/04） */
@@ -6416,7 +6417,7 @@ function renderHome(){
       const x = me.g[k], r = hEl("button", "hm-row"); r.type="button";
       const dot = hEl("span", "dot"); dot.style.background = H_COLS[k];
       // 日增（Tony 12/08）：這一組現值 − 前一筆快照的同一組，放在名稱和金額中間，小字紅綠
-      const pp = prev ? hPartsOf(prev)[k] : null, dv = pp!=null ? Math.round(x.v - pp + (usAdj[k]||0)) : null;
+      const pp = prev ? hPartsOf(prev)[k] : null, dv = pp!=null ? Math.round(Math.round(x.v) - pp + (usAdj[k]||0)) : null;
       const dd = hEl("span", "dlt"+(dv>0?" up":dv<0?" down":""), dv==null ? "" : (dv>0?"+":dv<0?"-":"±")+"$ "+fmt(Math.abs(dv),0));
       r.append(dot, hEl("span", "lab", H_LAB[k]), dd, hEl("span", "amt", hMoney(x.v)), hEl("span", "pct", me.total>0 ? Math.round(x.v/me.total*100)+"%" : ""));
       r.addEventListener("click", ()=>{
