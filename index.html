@@ -3403,6 +3403,26 @@ function isDcaBuy(t, cfg){
   }
   return amt <= per*1.05;
 }
+// 12/26 定期定額排程共用一條（股息預估、退休頁每月投入、今日補列）：from～to 之間實際會扣的每一期，回 [{d0 原扣款日, e 實際成交日}]，已遇週末／休市順延。
+// 從 from 的前一個月開始找，跨月、跨年順延過來的也算；兩期順延到同一天就是兩期（2026-02-23 春節後 0050 一次扣兩期，和計算核心出單相同）；那個月沒有那一天的不扣（tdEff）。
+function dcaPeriods(days, mkt, from, to){
+  const out = []; let y = +from.slice(0,4), m = +from.slice(5,7)-2;
+  for (;; m++){ const b0 = new Date(y, m, 1); if (tdYmd(b0) > to) break;
+    (days||[]).forEach(day=>{ const d = new Date(b0.getFullYear(), b0.getMonth(), +day), e = tdEff(b0.getFullYear(), b0.getMonth(), +day, mkt); if (e && e>=from && e<=to) out.push({d0:tdYmd(d), e}); }); }
+  return out.sort((a,b)=>a.e.localeCompare(b.e) || a.d0.localeCompare(b.d0));
+}
+const dcaUnits = (t, cfg) => Math.max(1, Math.min(2, Math.round((t.amount||0)/cfg.amount)));   // 兩期併成一筆記帳的算兩期
+// 還沒進到帳本的定期定額（成交日在 until 以前）：未來的每一期，加上「已到扣款日、還沒記帳」的（和今日區塊「還沒登錄」同一個期限 14 天）。
+// 一筆紀錄只抵一期，由早到晚配：記帳前算在這裡、記帳後算在持股，不會漏也不會重複。4545 信託看月份（紀錄日是截圖日，可能早於 21 日）。
+function dcaPending(sym, cfg, usd, until, tr){
+  const td = today(), trust = sym==="4545", back = ymdAdd(td, -14), keep = trust ? 75 : 45;
+  const rec = tr.filter(t=>t.symbol===sym && t.type==="buy" && t.amount>0 && t.date>=ymdAdd(back, -keep) && isDcaBuy(t, cfg)).sort((a,b)=>a.date.localeCompare(b.date)).map(t=>({d:t.date, n:trust ? 1 : dcaUnits(t, cfg)}));
+  return dcaPeriods(cfg.days, usd ? "US" : "TW", back, until).filter(p=>{
+    const r = usd ? ymdAdd(p.e, 1) : p.e, lo = trust ? p.d0.slice(0,8)+"01" : ymdAdd(r, -1), hi = ymdAdd(r, trust ? 14 : 4);   // 記帳日：美股是台北隔天
+    const x = rec.find(q=>q.n>0 && q.d>=lo && q.d<=hi); if (x){ x.n--; return false; }
+    return p.e>=td || rec.some(q=>q.d<lo && q.d>=ymdAdd(p.e, -keep));   // 過去的期：之前真的有在扣才補算，剛設定的新策略不會憑空多出以前的期
+  }).map(p=>p.e);
+}
 const TR_K = {buy:["加碼","var(--buy)"],dca:["定期定額","var(--buy)"],sell:["賣出","var(--sell)"],div:["股息","var(--div)"],sdiv:["股利","var(--sdiv)"]};
 function trBuild(sym){
   const list = trades.filter(t=>t.symbol===sym && acctOf(t)===acct && !t.check).sort((a,b)=>a.date.localeCompare(b.date) || (a.id||"").localeCompare(b.id||""));
@@ -3625,7 +3645,7 @@ function dvLump(t){ return allTrades.some(b=>b.type==="buy" && acctOf(b)===acctO
 //   ③ 每股金額：ETF（台股 00 開頭、美股 US_ETF）每次照實際（季節性：VT 12 月特別高）；個股（公司配息）一律用最近一次每股（NVDA 0.01→0.25 調高後不再被舊配息拉低）。
 //   ④ 紀錄次數不到一年該有的次數（新買的）：缺的那幾次照間隔往前補，每股用最近一次（含已公告）。只有 1 次紀錄的先當年配，清單註明。
 //   ⑤ 最近一次配息超過「間隔中位數＋60 天」沒有新紀錄也沒有公告（停配或漏記）→ 不估，列在 skipped。已出清的不估。
-//   ⑥ opt.dca：股數＝現在股數＋到除息日（已公告的用公告除息日，其他用配息日前 20 天）為止的定期定額（每期金額 ÷ 現價；台股零股捨去；4545 雙份）；除息日已過照現在股數。
+//   ⑥ opt.dca：股數＝現在股數＋除息日（已公告的用公告除息日，其他用配息日前 20 天）以前還沒記帳的定期定額（照順延後的成交日，見 dcaPending；每期金額 ÷ 現價；台股零股捨去；4545 雙份）。
 //      退休頁高股息門檻（12 萬）不帶 dca，照現在股數。
 //   ⑦ 審查第 1 次補：除息日曆已公告、還沒入帳的（發放日 ≥ 今天；入帳紀錄落在除息前 7 天～發放後 30 天算已入帳）當成接下來的配息，用公告金額（美股 ×0.7），
 //      跟最近那幾次一起排、不重複算；非月配跟前一次相隔 ≤20 天的併進前一次（VT 年底補發）。個股的「最近一次每股」也含已公告的。
@@ -3637,16 +3657,11 @@ function dcaSharesBy(acct, sym, until, tr){
   const usd = acctById(acct)?.currency==="USD";
   const bk = usd ? ((usBook && (usBook.accounts||[]).includes(acct)) ? usBook : null) : bookFor(acct);
   const cfg = bk?.symbols?.[sym]?.dca; if (!cfg || !Array.isArray(cfg.days) || !cfg.days.length || !(cfg.amount>0)) return {sh:0, n:0};
-  // 一份策略管好幾個帳戶（Tony 台股：富邦／信託／口袋）→ 只算這個帳戶最近 45 天真的有定期定額買進的
-  if ((bk.accounts||[]).length>1){ const d45 = ymdAdd(today(), -45); if (!tr.some(t=>t.symbol===sym && t.type==="buy" && t.date>=d45 && isDcaBuy(t, cfg))) return {sh:0, n:0}; }
+  // 一份策略管好幾個帳戶（Tony 台股：富邦／信託／口袋）→ 只算這個帳戶最近 45 天真的有定期定額買進的（4545 月底才傳截圖，放寬到 75 天）
+  if ((bk.accounts||[]).length>1){ const d45 = ymdAdd(today(), sym==="4545" ? -75 : -45); if (!tr.some(t=>t.symbol===sym && t.type==="buy" && t.date>=d45 && isDcaBuy(t, cfg))) return {sh:0, n:0}; }
   const px = lastClose(sym)?.close; if (!(px>0)) return {sh:0, n:0};
   const per = cfg.amount*(sym==="4545" ? 2 : 1)/px, one = usd ? per : Math.floor(per);
-  const td = today(); let n = 0, y = +td.slice(0,4), m = +td.slice(5,7);
-  while (`${y}-${String(m).padStart(2,"0")}` <= until.slice(0,7)){
-    const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
-    cfg.days.forEach(day=>{ const d = `${y}-${String(m).padStart(2,"0")}-${String(Math.min(day,last)).padStart(2,"0")}`; if (d>td && d<=until) n++; });
-    if (++m>12){ m=1; y++; }
-  }
+  const n = dcaPending(sym, cfg, usd, ymdAdd(until, -1), tr).length;   // 12/26：照順延後的實際成交日，除息日前一天以前成交的才領得到
   return {sh: n*one, n};
 }
 function divEstItems(tr, H, opt={}){
@@ -3701,7 +3716,7 @@ function divEstItems(tr, H, opt={}){
       }
       const vps = (x.ann || x.tail) ? x.v : (etf || x.fill ? x.v : latest);
       const cut = ((x.ann || x.cal) && y===Y) ? x.ex : ymdAdd(when, -20);
-      const dc = (opt.dca && cut > td) ? dcaSharesBy(acct, k, cut, tr) : {sh:0, n:0};
+      const dc = opt.dca ? dcaSharesBy(acct, k, cut, tr) : {sh:0, n:0};
       const sh0 = cut <= td ? E.shAt(cut) : H[k].shares;   // 除息日已過：照除息日前一天的持股（之後買的領不到）
       items.push({symbol:k, m:+when.slice(5,7), d:when, v: vps*(sh0+dc.sh), base: vps*sh0, dcaSh: dc.sh, fill: !!x.fill, ann: !!x.ann && y===Y, one, est:true, ...(calN ? {cal:true} : {}), ...(one && n>1 ? {few:n} : {})});
     });
@@ -6131,7 +6146,7 @@ function homeToday(o){
   { const grp = {};
     allTrades.forEach(y=>{ if (y.date!==t || (y.type!=="buy" && y.type!=="sell")) return; const a = acctOf(y), ac = acctById(a); if (!ac || ac.owner!==o || ac.currency==="USD") return;
       const side = y.type==="buy" ? "買" : "賣"; if (shown.has(a+"|"+y.symbol+"|"+side)) return;
-      if (bks.some(b=>(b.accounts||[]).includes(a) && (d=>d && Array.isArray(d.days) && d.days.some(day=>{ const e = tdEff(now.getFullYear(), now.getMonth(), day); return e===t; }))(b.symbols?.[y.symbol]?.dca))) return;   // 定期定額扣款日當天另外一段；不是扣款日的買進（例如股息再投入）照列（12/11 Tony：0056 再投入不見了）
+      if (bks.some(b=>(b.accounts||[]).includes(a) && (d=>d && Array.isArray(d.days) && dcaPeriods(d.days, "TW", t, t).length>0)(b.symbols?.[y.symbol]?.dca))) return;   // 定期定額扣款日當天另外一段；不是扣款日的買進（例如股息再投入）照列（12/11 Tony：0056 再投入不見了）
       const g = grp[a+"|"+y.symbol+"|"+side] ||= {a, sym:y.symbol, side, sh:0, amt:0}; g.sh += y.shares||0; g.amt += y.amount||0; });
     Object.values(grp).forEach(g=>{ const bk = bks.find(b=>(b.accounts||[]).includes(g.a)), f = document.createDocumentFragment();
       f.append(hEl("span", g.side==="買"?"up":"down", g.side), ` ${g.sym} `, hEl("small", "td-nm", twName(g.sym)));
@@ -6932,7 +6947,10 @@ if (page==="home") homeSoon();
     const stockIds = new Set((scopeIds(sd, today())?.stock) || [...tonyAccts]);
     const monthBuys = (typeof allTrades!=="undefined"?allTrades:[]).filter(t=>t.type==="buy" && (t.date||"").startsWith(ym) && stockIds.has(acctOf(t)));
     const isDca = t => isDcaBuy(t, tw?.symbols?.[t.symbol]?.dca || us?.symbols?.[t.symbol]?.dca);   // 自查 #20：跟走勢圖同一條判定
-    const buys = sym => monthBuys.filter(t=>t.symbol===sym && isDca(t)).length;
+    const cfgOf = sym => tw?.symbols?.[sym]?.dca || us?.symbols?.[sym]?.dca;
+    const buys = sym => monthBuys.filter(t=>t.symbol===sym && isDca(t)).reduce((a,t)=>a+(sym!=="4545" && cfgOf(sym)?.amount>0 ? dcaUnits(t, cfgOf(sym)) : 1), 0);
+    // 12/26：該買幾次照順延後的日子算（12/26 週六的那期 12/28 才買；美股再晚一天記帳），本月應有次數也照實際落在本月的算
+    const sched = (pb, sym) => { const usd = pb===us, L = dcaPeriods(days(pb, sym), usd ? "US" : "TW", ymdAdd(ym+"-01", -1), ym+"-31").map(p=>usd ? ymdAdd(p.e, 1) : p.e).filter(e=>e.startsWith(ym)); return {due:L.filter(e=>e<=today()).length, total:L.length}; };
     const usdAcct = id => (typeof acctById==="function" ? acctById(id)?.currency : null)==="USD";
     const extraList = monthBuys.filter(t=>!isDca(t)).map(t=>({sym:t.symbol, v:(t.amount||0)*(usdAcct(acctOf(t)) ? (rate||0) : 1)}));
     const extraBy = {}; extraList.forEach(x=>{ extraBy[x.sym]=(extraBy[x.sym]||0)+x.v; });
@@ -6946,11 +6964,11 @@ if (page==="home") homeSoon();
       r.append(ck, nm, el("b","",amt)); return r;
     };
     const dca = mc.dca||{};
-    [["0050","0050"],["4545","4545 信託"]].forEach(([sym,name])=>{ if (dca[sym]==null) return; const ds=days(tw,sym); s5.append(row(name, ds.length?ds.join("、")+" 日":"", N(dca[sym]), buys(sym), ds.filter(x=>x<=dd).length, ds.length||null)); });
+    [["0050","0050"],["4545","4545 信託"]].forEach(([sym,name])=>{ if (dca[sym]==null) return; const ds=days(tw,sym); s5.append(row(name, ds.length?ds.join("、")+" 日":"", N(dca[sym]), buys(sym), sched(tw,sym).due, sched(tw,sym).total||null)); });
     const hd = ["0056","00878","00919"].filter(s=>dca[s]!=null);
-    if (hd.length){ const tot = hd.reduce((a,s)=>a+days(tw,s).length,0), due = hd.reduce((a,s)=>a+days(tw,s).filter(x=>x<=dd).length,0), n = hd.reduce((a,s)=>a+buys(s),0);
+    if (hd.length){ const tot = hd.reduce((a,s)=>a+sched(tw,s).total,0), due = hd.reduce((a,s)=>a+sched(tw,s).due,0), n = hd.reduce((a,s)=>a+buys(s),0);
       s5.append(row("高股息三檔", hd.map(s=>`${s} ${N(dca[s])}`).join("／"), N(hd.reduce((a,s)=>a+dca[s],0)), n, due, tot||null)); }
-    if (dca.VT_USD!=null){ const ds=days(us,"VT"); s5.append(row("VT", "US$ "+dca.VT_USD+(ds.length?"・"+ds.join("、")+" 日":""), "US$ "+N(dca.VT_USD), buys("VT"), ds.filter(x=>x<=dd).length, ds.length||null)); }
+    if (dca.VT_USD!=null){ const ds=days(us,"VT"); s5.append(row("VT", "US$ "+dca.VT_USD+(ds.length?"・"+ds.join("、")+" 日":""), "US$ "+N(dca.VT_USD), buys("VT"), sched(us,"VT").due, sched(us,"VT").total||null)); }
     if (mc.extraStock!=null){
       const r = el("div","rt-mc"), ck = el("span","rt-ck");
       if (extraSum >= mc.extraStock){ ck.classList.add("d"); ck.textContent="✓"; }
