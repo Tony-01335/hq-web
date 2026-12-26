@@ -20,10 +20,12 @@
   // 12/08 增量讀取：平常只要「上次之後有改過」的列（C 欄更新時間）＋每張表的 id 清單（抓刪除）；開 APP 第一次、每 30 分鐘、或伺服器還是舊版時讀全部
   let lastAt = "", lastFull = 0;
   const FULL_MS = 30 * 60000;
+  let clockOff = Number(ls.get(LP + "hq-clock")) || 0;   // 伺服器時間 − 手機時間（毫秒）
   let queue = [];           // ops not yet confirmed by the server
   // 12/21：剛送到伺服器的寫入，在那之前就出發的讀取回來時不一定有它（伺服器先讀才寫）→ 讀取回來後補套用，不然畫面會短暫退回舊值（例：對帳回答完又跳回去問）
   let sent = [];
   try { queue = JSON.parse(ls.get(LS_QUEUE) || "[]") || []; } catch(e){ queue = []; }
+  queue.forEach(o => { if (!o.t) o.t = o._t || Date.parse(o.data && o.data.updatedAt) || 1; });   // 改版前就排隊的：用當時的時間；查不到時間的當成最舊
   if (VAULT) queue = [];
   const colL = {}, docL = {};
 
@@ -61,6 +63,86 @@
   }
   const emitAll = fromCache => { const s = new Set([...Object.keys(data), ...Object.keys(colL), ...Object.keys(docL).map(k=>k.split("/")[0])]); s.forEach(c => emit(c, fromCache)); };
 
+  // ==== 補傳比對（12/26）開始：data.js、artifact/data.js、Safe.js 三處同一份，改一處要三處一起改 ====
+  // 起因：12/24 有一台裝置把 12/10 沒傳出去的舊淨值補傳上來，蓋掉較新的正確值（以前是後到的直接蓋）。
+  // 規則：
+  //   1. 程式算出來的整份結果（HQ_AUTO）：只比時間。算的時間比雲端那份的寫入時間早 → 不寫。
+  //   2. 手工資料：先比內容。雲端還是「改之前手機看到的那份」→ 照寫；雲端已被別人改過 → 較晚改的留下，另一份進「補傳衝突」。
+  //   3. 一列放很多檔的（HQ_UNITS）分開比，不同檔的修改兩邊都留。
+  //   4. 沒帶修改時間的寫入（舊版 APP、伺服器自己寫的）照舊直接寫。
+  var HQ_AUTO = {networth:1, holdings:1, prices:1, "settings/shownEstimate":1, "settings/xirr":1, "settings/bootlog":1, "settings/diag":1};
+  var HQ_UNITS = {playbooks:{symbols:1}, "settings/orderPlaced":{items:1}, "settings/closeReportGoals":{}};
+  var HQ_NOCMP = {id:1, hist:1, updatedAt:1, lastEdit:1};   // 不算內容：時間戳記、伺服器自己加的欄位
+  function hqCanon_(x, top){
+    if (x === undefined) return "u";
+    if (x === null || typeof x !== "object") return JSON.stringify(x);
+    if (Array.isArray(x)) return "[" + x.map(function(v){ return hqCanon_(v === undefined ? null : v); }).join(",") + "]";
+    return "{" + Object.keys(x).filter(function(k){ return x[k] !== undefined && !(top && HQ_NOCMP[k]); }).sort().map(function(k){ return JSON.stringify(k) + ":" + hqCanon_(x[k]); }).join(",") + "}";
+  }
+  function hqFold_(doc, op){ return op.op === "delete" ? null : op.op === "update" && doc ? Object.assign({}, doc, op.data) : Object.assign({}, op.data); }
+  // ops：同一列、照順序的寫入 {op, data, base, t}（base＝改之前手機看到的整份，null＝當時沒有這列，沒帶＝不知道）；cur＝雲端現在那份（沒有＝null）；curAt＝雲端寫入時間
+  // 回 {act:"write"|"delete"|"same"|"skip", data, conf:[{unit, kept:"cloud"|"mine", cloud, mine}]}
+  function hqPlan_(col, id, ops, cur, curAt, now){
+    var last = ops[ops.length - 1], raw = Number(last.t) || 0, t = Math.min(raw, now), at = curAt instanceof Date ? curAt.getTime() : Date.parse(String(curAt || "")) || 0;
+    cur = cur || null;
+    var fold = function(d){ ops.forEach(function(o){ d = hqFold_(d, o); }); return d; };
+    var full = function(d){ return d ? {act:"write", data:d, conf:[]} : {act:cur ? "delete" : "same", data:null, conf:[]}; };
+    if (!raw) return full(fold(cur));
+    if (HQ_AUTO[col] || HQ_AUTO[col + "/" + id]) return cur && at > t ? {act:"skip", data:cur, conf:[], old:true} : full(fold(cur));
+    var clash = function(unit, cloud, mine){ return {unit:unit, kept:cur && t >= at ? "mine" : "cloud", cloud:cloud === undefined ? null : cloud, mine:mine === undefined ? null : mine}; };
+    if (ops[0].base === undefined){   // 改版前就排隊的：沒有「改之前」可比，只能比時間
+      if (!cur || t >= at) return full(fold(cur));
+      var m0 = fold(cur); return hqCanon_(m0, true) === hqCanon_(cur, true) ? {act:"same", data:cur, conf:[]} : {act:"skip", data:cur, conf:[clash("", cur, m0)]};
+    }
+    var stages = [ops[0].base], d = ops[0].base; ops.forEach(function(o){ d = hqFold_(d, o); stages.push(d); });
+    var mine = d, eq = function(a, b){ return hqCanon_(a, true) === hqCanon_(b, true); };
+    if (!cur){
+      if (!mine) return {act:"same", data:null, conf:[]};
+      if (stages.some(function(s){ return !s; })) return {act:"write", data:mine, conf:[]};   // 新增的（或自己刪過又加回）
+      return {act:"skip", data:null, conf:[clash("", null, mine)]};   // 雲端已經刪掉
+    }
+    if (eq(cur, mine)) return {act:"same", data:cur, conf:[]};
+    if (!mine){
+      if (stages.some(function(s){ return s && eq(s, cur); })) return {act:"delete", data:null, conf:[]};
+      var cd = clash("", cur, null); return {act:cd.kept === "mine" ? "delete" : "skip", data:cd.kept === "mine" ? null : cur, conf:[cd]};
+    }
+    var U = HQ_UNITS[col] || HQ_UNITS[col + "/" + id] || null, whole = ops.some(function(o){ return o.op !== "update"; }), keys = {};
+    (whole ? [cur, mine].concat(stages) : ops.map(function(o){ return o.data; })).forEach(function(x){ Object.keys(x || {}).forEach(function(k){ keys[k] = 1; }); });
+    keys = Object.keys(keys);
+    if (!U){
+      if (whole){
+        if (stages.some(function(s){ return s && eq(s, cur); })) return {act:"write", data:mine, conf:[]};
+        var c1 = clash("", cur, mine); return c1.kept === "mine" ? {act:"write", data:mine, conf:[c1]} : {act:"skip", data:cur, conf:[c1]};
+      }
+      var pick = function(x){ var o = {}; keys.forEach(function(k){ if (x && x[k] !== undefined) o[k] = x[k]; }); return o; }, next = Object.assign({}, cur, pick(mine));
+      if (eq(next, cur)) return {act:"same", data:cur, conf:[]};
+      if (stages.some(function(s){ return s && eq(pick(s), pick(cur)); })) return {act:"write", data:next, conf:[]};   // 別人改的是別的欄位 → 兩邊都留
+      var c2 = clash("", cur, next); return c2.kept === "mine" ? {act:"write", data:next, conf:[c2]} : {act:"skip", data:cur, conf:[c2]};
+    }
+    var out = JSON.parse(JSON.stringify(cur)), conf = [], ch = false;
+    var one = function(unit, vals, c, m, put){   // vals＝我這邊經過的每一版
+      if (hqCanon_(c) === hqCanon_(m)) return;
+      if (!vals.slice(1).some(function(v){ return hqCanon_(v) === hqCanon_(c); }) && hqCanon_(vals[0]) !== hqCanon_(c)){
+        if (hqCanon_(vals[0]) === hqCanon_(m)) return;   // 我沒改這一項，是別人改的 → 留雲端
+        var k = clash(unit, c, m); conf.push(k); if (k.kept === "cloud") return;
+      }
+      put(m); ch = true;
+    };
+    keys.forEach(function(k){
+      if (HQ_NOCMP[k]) return;
+      if (!U[k]) return one(k, stages.map(function(s){ return s ? s[k] : undefined; }), cur[k], mine[k], function(v){ if (v === undefined) delete out[k]; else out[k] = v; });
+      var S = stages.map(function(s){ return s && s[k] || {}; }), C = cur[k] || {}, M = mine[k] || {}, sub = {};
+      S.concat([C, M]).forEach(function(x){ Object.keys(x).forEach(function(q){ sub[q] = 1; }); });
+      Object.keys(sub).forEach(function(q){ one(k + "/" + q, S.map(function(s){ return s[q]; }), C[q], M[q], function(v){ out[k] = out[k] || {}; if (v === undefined) delete out[k][q]; else out[k][q] = v; }); });
+    });
+    if (!ch) return {act:conf.length ? "skip" : "same", data:cur, conf:conf};
+    ["updatedAt", "lastEdit"].forEach(function(k){ if (mine[k] !== undefined && keys.indexOf(k) >= 0) out[k] = mine[k]; });
+    return {act:"write", data:out, conf:conf};
+  }
+  // 同一批裡同一列的寫入合成一組，照第一次出現的順序
+  function hqGroup_(ops){ var m = {}, l = []; (ops || []).forEach(function(o){ var k = o.col + "\n" + o.id; if (!m[k]) l.push(m[k] = {col:o.col, id:String(o.id), ops:[]}); m[k].ops.push(o); }); return l; }
+  // ==== 補傳比對 結束 ====
+
   // ---- 啟動：先用上次存的資料，畫面馬上出來 ----
   try {
     const c = JSON.parse(ls.get(LS_CACHE) || "null");
@@ -78,6 +160,7 @@
         const full = !lastAt || Date.now() - lastFull > FULL_MS;
         // 往前多抓 10 分鐘，避免伺服器與手機時間差、或同一分鐘內寫入漏掉
         const since = full ? "" : new Date(Date.parse(lastAt) - 10 * 60000).toISOString();
+        const tq = Date.now();
         const r = await fetch(API + "?key=" + encodeURIComponent(KEY) + (since ? "&since=" + encodeURIComponent(since) : "") + "&t=" + Date.now(), {cache:"no-store"});
         let j = null; try { j = await r.json(); } catch(e){ j = null; }
         // 舊網址封存後會回 404 或不是 JSON 的頁面：請貼新的設定碼
@@ -98,6 +181,7 @@
           lastFull = Date.now();
         }
         lastAt = j.at || new Date().toISOString();
+        if (j.at){ const sv = Date.parse(j.at), nw = Date.now(); clockOff = sv < tq - 2000 ? sv - tq : sv > nw + 2000 ? sv - nw : 0; ls.set(LP + "hq-clock", String(clockOff)); }   // 伺服器時間應落在送出到收到之間；差 2 秒內當成準
         quotes = j.quotes || [];
         pulledAt = Date.now();
         sent = sent.filter(o => Date.now() - o._done < 10 * 60000); sent.filter(o => o._done >= t0).forEach(applyOp);   // 補套用後才存快取，這時重新整理也不會短暫少這筆
@@ -115,10 +199,11 @@
   }
 
   // ---- 寫：先改畫面，再批次送到試算表 ----
+  // 12/26 補傳比對：每筆記下修改時間 t（換算成伺服器時間，手機時鐘不準也不影響）和改之前看到的內容 base
   let flushT = null, flushing = false, retryMs = 3000, wFails = 0, lastWErr = "";
   function enqueue(op){
     if (readOnly) return Promise.resolve();   // 12/16 小金庫唯讀：不改畫面、不排隊、不送出（伺服器也會拒絕）
-    op._t = Date.now(); applyOp(op); queue.push(op); ls.set(LS_QUEUE, JSON.stringify(queue));   // _t 只留在手機，送出前拿掉
+    op._t = Date.now(); op.t = op._t + clockOff; hqBase(op); applyOp(op); queue.push(op); ls.set(LS_QUEUE, JSON.stringify(queue));   // _t 只留在手機，送出前拿掉
     emit(op.col, false); setTimeout(renderBadge, 8500);
     clearTimeout(flushT); flushT = setTimeout(flush, 60);
     return Promise.resolve();
@@ -129,12 +214,14 @@
     const batch = queue.slice(0, 200);
     try {
       const ac = typeof AbortController!=="undefined" ? new AbortController() : null, to = ac ? setTimeout(() => ac.abort(), 60000) : 0;   // 12/10：伺服器沒回應最多等 60 秒，不讓上傳卡死
-      const r = await fetch(API, { signal: ac ? ac.signal : undefined, method:"POST", headers:{"Content-Type":"text/plain;charset=utf-8"}, body: JSON.stringify({key:KEY, ops:batch.map(o=>{ const c = Object.assign({}, o); delete c._t; return c; })}) });
+      const r = await fetch(API, { signal: ac ? ac.signal : undefined, method:"POST", headers:{"Content-Type":"text/plain;charset=utf-8"}, body: JSON.stringify({key:KEY, ops:batch.map(o=>{ const c = Object.assign({}, o); if (!c.t && c._t) c.t = c._t + clockOff; delete c._t; return c; })}) });
       clearTimeout(to);
       const j = await r.json();
       if (!j.ok) throw new Error(j.error || "write_failed");
       queue = queue.slice(batch.length); ls.set(LS_QUEUE, JSON.stringify(queue));
-      const done = Date.now(); batch.forEach(o => { o._done = done; sent.push(o); });
+      const done = Date.now(), lost = new Set((j.conf || []).map(k => k.col + "\n" + k.id));   // 有衝突的列不補套用（不然畫面會先顯示輸掉的那份）
+      batch.forEach(o => { delete o.base; if (!lost.has(o.col + "\n" + o.id)){ o._done = done; sent.push(o); } });
+      if (lost.size){ sent = sent.filter(o => !lost.has(o.col + "\n" + o.id)); hqConfAdd(j.conf); lastFull = 0; if (!queue.length) pull(); }
       retryMs = 3000; wFails = 0; lastWErr = ""; badge(); renderBadge();
     } catch(e){
       lastWErr = String(e && e.message || e);
@@ -266,6 +353,8 @@
       if (document.body) document.body.appendChild(badgeEl); else return;
     }
     if (pendingShown()){ badgeEl.textContent = "有 " + queue.length + " 筆還沒存到雲端・點我看"; badgeEl.hidden = false; badgeEl.style.pointerEvents = "auto"; badgeEl.onclick = openPending; return; }
+    const cf = hqConfList().length;
+    if (cf && !baseText){ badgeEl.textContent = "有 " + cf + " 筆修改兩邊不一樣・點我看"; badgeEl.hidden = false; badgeEl.style.pointerEvents = "auto"; badgeEl.onclick = hqConfOpen; return; }
     badgeEl.textContent = baseText; badgeEl.hidden = !baseText;
     const bad = typeof baseTap === "string" && baseTap.startsWith("bad:");
     badgeEl.style.pointerEvents = baseTap ? "auto" : "none";
@@ -295,6 +384,57 @@
       row.append(mk("關閉", () => box.remove())); card.append(row);
     };
     paint(); box.append(card); box.onclick = e => { if (e.target === box) box.remove(); }; document.body.appendChild(box);
+  }
+
+  // ---- 12/26 補傳衝突：同一筆兩邊都改過時，兩份都看得到、可以換 ----
+  function hqBase(op){ const cur = data[op.col] && data[op.col][op.id];
+    if (HQ_AUTO[op.col] || HQ_AUTO[op.col + "/" + op.id]) return;   // 程式算的只比時間
+    if (!cur){ op.base = null; return; }
+    const src = op.col === "playbooks" && op.op === "update" ? Object.keys(op.data || {}).reduce((o, k) => { if (cur[k] !== undefined) o[k] = cur[k]; return o; }, {}) : cur;   // 策略很大：只留這次改到的欄位
+    op.base = clone(src); }
+  const LS_CONF = LP + "hq-conf";
+  const hqConfList = () => { try { return JSON.parse(ls.get(LS_CONF) || "[]") || []; } catch(e){ return []; } };
+  const HQ_CONF_COL = {trades:"交易", entries:"記帳", accounts:"帳戶設定", balances:"餘額", playbooks:"策略", strategy:"停利階段", recon:"對帳回答", settings:"設定", strategylog:"策略紀錄"};
+  // 自己的修改沒寫進去 → 一定提示；自己的較新、蓋掉別台的 → 餘額（舊值在當天紀錄裡）、對帳、已下單標記不吵，其他也提示
+  function hqConfAdd(list){
+    const add = (list || []).filter(k => !k.auto && (k.kept === "cloud" || !(k.col === "balances" || k.col === "recon" || k.id === "orderPlaced")));
+    if (add.length) ls.set(LS_CONF, JSON.stringify(hqConfList().concat(add).slice(-50)));   // 完整內容另存在試算表「補傳衝突」
+  }
+  const hqConfVal = v => { if (v == null) return "（刪除）"; if (typeof v !== "object") return String(v);
+    const NM = {date:"日期", symbol:"代號", type:"類型", shares:"股數", price:"價格", amount:"金額", category:"分類", note:"備註", who:"對象", account:"帳戶", name:"名稱"}, TY = {buy:"買進", sell:"賣出", div:"股息", sdiv:"股利", split:"分割", merge:"合併", income:"收入", expense:"支出"};
+    const ks = Object.keys(NM).filter(k => v[k] != null && v[k] !== ""); if (ks.length) return ks.map(k => NM[k] + " " + (TY[v[k]] || v[k])).join("、");
+    return JSON.stringify(v).slice(0, 300); };
+  const hqConfWhen = s => { const d = Date.parse(s || ""); return d ? new Date(d + 8 * 36e5).toISOString().slice(5, 16).replace("-", "/").replace("T", " ") : ""; };
+  // 改用另一份：當成現在的新修改寫一次（照一般流程，所以也會再比對）
+  function hqConfUse(k, v){
+    const ref = db.collection(k.col).doc(k.id);
+    if (!k.unit) return v == null ? ref.delete() : ref.set(v);
+    const p = k.unit.indexOf("/"), top = p < 0 ? k.unit : k.unit.slice(0, p), cur = data[k.col] && data[k.col][k.id] || {};
+    if (p < 0) return ref.update({[top]: v});
+    const m = Object.assign({}, cur[top]), sub = k.unit.slice(p + 1); if (v == null) delete m[sub]; else m[sub] = v;
+    return ref.update({[top]: m, updatedAt: new Date().toISOString()});
+  }
+  function hqConfOpen(){
+    let box = document.getElementById("hq-conf"); if (box) box.remove();
+    box = document.createElement("div"); box.id = "hq-conf";
+    box.style.cssText = "position:fixed;inset:0;z-index:100;background:rgba(0,0,0,.55);display:grid;place-items:center;padding:24px";
+    const card = document.createElement("div");
+    card.style.cssText = "background:var(--panel,#fff);color:var(--fg,#17201c);border-radius:18px;padding:18px;width:100%;max-width:380px;box-sizing:border-box;max-height:80vh;overflow:auto;display:grid;gap:10px;font:15px -apple-system,'PingFang TC',sans-serif";
+    const el = (t, s, css) => { const e = document.createElement(t); e.textContent = s; e.style.cssText = css || ""; return e; };
+    const btn = (t, f, main) => { const b = el("button", t, "flex:1;font:inherit;font-weight:700;padding:10px 6px;min-height:44px;border-radius:12px;border:" + (main ? "0;background:var(--accent,#0f6b5c);color:var(--accent-ink,#fff)" : "1px solid var(--line,#dde3e0);background:none;color:inherit")); b.type = "button"; b.onclick = f; return b; };
+    const drop = k => { const s = JSON.stringify(k); ls.set(LS_CONF, JSON.stringify(hqConfList().filter(x => JSON.stringify(x) !== s))); badge(); paint(); };
+    const paint = () => {
+      card.innerHTML = ""; const L = hqConfList(); if (!L.length){ box.remove(); return; }
+      card.append(el("b", "兩邊改得不一樣（" + L.length + " 筆）", "font-size:1.05rem"),
+        el("span", "同一筆在這裡和別的地方都改過，先用較晚改的那份。兩份都有留著，要換就按「改用另一份」。", "font-size:.82rem;color:var(--muted,#66736d)"));
+      L.forEach(k => { const mine = k.kept === "mine", d = el("div", "", "display:grid;gap:6px;padding:10px 0;border-top:1px solid var(--line,#dde3e0);font-size:.88rem;overflow-wrap:anywhere");
+        d.append(el("b", (HQ_CONF_COL[k.col] || k.col) + (k.unit ? "・" + k.unit.split("/").pop() : "")),
+          el("div", "現在用的（" + (mine ? "這台" : "別處") + " " + hqConfWhen(mine ? k.t : k.at) + "）：" + hqConfVal(mine ? k.mine : k.cloud)),
+          el("div", "另一份（" + (mine ? "別處" : "這台") + " " + hqConfWhen(mine ? k.at : k.t) + "）：" + hqConfVal(mine ? k.cloud : k.mine), "color:var(--muted,#66736d)"));
+        const row = el("div", "", "display:flex;gap:8px"); row.append(btn("改用另一份", () => { hqConfUse(k, mine ? k.cloud : k.mine); drop(k); }), btn("維持現在這份", () => drop(k), true)); d.append(row); card.append(d); });
+      const c = el("div", "", "display:flex"); c.append(btn("先關閉", () => box.remove())); card.append(c);
+    };
+    box.append(card); paint(); box.onclick = e => { if (e.target === box) box.remove(); }; if (hqConfList().length) document.body.appendChild(box);
   }
 
   // ---- 第一次使用：輸入存取碼 ----
