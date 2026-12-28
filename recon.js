@@ -21,8 +21,9 @@ const BUILTIN = [
   {id:"tdint",  label:"定存息",     desc:"有定存的銀行，小額入帳（約定存×年息÷12）"},
   {id:"semi",   label:"活存利息",   desc:"6 月、12 月 19～26 號的小額入帳"}];
 const bOn = id => !(RULES.off||[]).includes(id);
-const WINDOW = 30, SHOW = 14, ASK_BIZ = 2;   // 算 30 天、明細顯示 14 天、等 2 個營業日才問
-let rcTx = [], usedAll = new Set(), rcEntries = [], rcAns = [], rcOv = [], rcLog = [], rcDb = null, rcReady = false, ruleStats = {};   // 記帳讀到前不顯示，避免薪資等先閃「?」
+const WINDOW = 30, MARGIN = 14, SHOW = 14, ASK_BIZ = 2;   // MARGIN：多算 14 天再只顯示 30 天，視窗起點不會切在還沒結清的幾筆中間（12/28 查到 1/5 會誤問 12/8）
+   // 算 30 天、明細顯示 14 天、等 2 個營業日才問
+let rcHoldLog = {}, rcTx = [], usedAll = new Set(), rcEntries = [], rcAns = [], rcOv = [], rcLog = [], rcDb = null, rcReady = false, ruleStats = {};   // 記帳讀到前不顯示，避免薪資等先閃「?」
 
 const addD = (s, n) => { const d = new Date(s+"T00:00:00Z"); d.setUTCDate(d.getUTCDate()+n); return d.toISOString().slice(0,10); };
 const dow = s => new Date(s+"T00:00:00Z").getUTCDay();
@@ -91,6 +92,43 @@ function flows(from){
   });
   return out;
 }
+// 定期定額預扣：只有部分現金戶扣款日會先圈扣整數金額（reconRules.dcaHold 列出是哪些戶）。
+// 預扣金額＝策略裡各檔定期定額「設定金額」的合計（跟著策略走，程式與公開 repo 不寫金額）；真正的買進成本一律是交易頁的實際成交，
+// 預扣比實際成交多出來的差額另列「暫扣」，銀行更新（通常當晚，最晚幾天內）退回後再列「退回預扣」。
+// 暫扣必須連同當天所有定期定額成交一起對上；退回只在暫扣已經用上之後才會配。
+const dcaBooks = () => (typeof window!=="undefined" && window.reconBooks) || (typeof books!=="undefined" && Array.isArray(books) ? books : []);
+function schedDay(y, m, dd){ const x = new Date(Date.UTC(y, m, dd)); if (x.getUTCMonth()!==m) return null; let d = x.toISOString().slice(0,10); while (!isBiz(d)) d = addD(d,1); return d; }
+// 策略的定期定額設定 → 區間內每個扣款日「預扣多少、哪幾檔」。設定只代表「現在」，所以只用在最近 7 天；更早的日子靠 reconHolds（賈維斯當天寫下、之後不再改）
+function cfgSched(bk, lo, td){
+  const syms = Object.entries(bk.symbols||{}).filter(([,v])=>v && v.dca && v.dca.amount>0 && Array.isArray(v.dca.days) && v.dca.days.length), m = new Map();
+  for (let x = lo; x <= td; x = addD(x,1)){ const y = +x.slice(0,4), mo = +x.slice(5,7)-1;
+    syms.forEach(([sym,v])=>v.dca.days.forEach(dd=>{ if (schedDay(y, mo, dd)===x){ const e = m.get(x) || {H:0, syms:[]}; e.H += v.dca.amount; e.syms.push(sym); m.set(x, e); } })); }
+  return m;
+}
+const holdBook = cash => { const sec = Object.keys(SETTLE).find(k=>SETTLE[k]===cash); return {sec, bk: sec && dcaBooks().find(b=>(b.accounts||[]).includes(sec))}; };
+window.reconHoldsNow = () => { const td = today(), out = [];   // 給賈維斯每天寫進 reconHolds 的（只算最近 7 天、設定讀得到的）
+  (RULES.dcaHold||[]).forEach(cash=>{ const {bk} = holdBook(cash); if (bk) cfgSched(bk, addD(td,-7), td).forEach((e,D)=>out.push({key:cash+"|"+D, H:e.H, syms:e.syms})); }); return out; };
+function dcaHolds(from){
+  const cashs = (RULES.dcaHold||[]).filter(Boolean), td = today(), out = [];
+  cashs.forEach(cash=>{
+    const {sec, bk} = holdBook(cash); if (!sec) return;
+    const sched = new Map();   // 扣款日 → {H, syms}
+    Object.keys(rcHoldLog||{}).forEach(k=>{ const [c, D] = k.split("|"); const v = rcHoldLog[k]; if (c===cash && D>=from && D<=td && v && v.H>0) sched.set(D, {H:+v.H, syms:v.syms||[]}); });   // 寫下來的：金額不再跟著策略變
+    if (bk) cfgSched(bk, from > addD(td,-7) ? from : addD(td,-7), td).forEach((e,D)=>{ if (!sched.has(D)) sched.set(D, e); });
+    const Ds = [...sched.keys()].sort();
+    Ds.forEach((D,i)=>{
+      const e = sched.get(D), set = new Set(e.syms), end = addBiz(D,2), nextD = Ds[i+1];
+      const tr = allTrades.filter(t=>t.type==="buy" && acctOf(t)===sec && set.has(t.symbol) && t.date >= D && t.date <= end && (!nextD || t.date < nextD) && !t.check);
+      const H = e.H, A = Math.round(tr.reduce((t,x)=>t+(+x.amount||0),0)*100)/100, gap = Math.round((H-A)*100)/100;
+      if (!(gap >= 1)) return;
+      const hid = "h:"+cash+"|"+D;
+      out.push({id:hid, acct:cash, amt:-gap, lo:D, hi:D, exp:D, date:D, hold:true, needs:tr.map(t=>"t:"+t.id), grpD:D,
+        label:`暫扣 ${fmt(gap,0)}（定期定額預扣 ${fmt(H,0)}，實際成交 ${fmt(A,0)}${tr.length?"":"，成交紀錄還沒記"}）等銀行更新`});
+      out.push({id:"r:"+cash+"|"+D, acct:cash, amt:gap, lo:D, hi:addD(D,45), due:addBiz(D,3), exp:D, date:D, refundOf:hid, label:`退回預扣 ${fmt(gap,0)}`});
+    });
+  });
+  return out;
+}
 // 規則：手續費折讓（月初、小額入帳）、國泰定存息、活存半年息
 const dayNear = (d, t) => { const x = (d - t + 31) % 31; return x <= 5 || x >= 29; };   // 前 2 天到後 5 天（跨月也算）
 let lastRid = null;
@@ -115,7 +153,10 @@ function bestSubset(cand, res, u, segFrom, segTo, bal, rDate){
   let best = null;
   for (let mask = 0; mask < (1<<n); mask++){
     let s = 0, k = 0, due = 0, flex = 0;
-    for (let i=0;i<n;i++) if (mask>>i&1){ s += tr[i].amt; k++; if (tr[i].hi <= segTo) due++; flex += tr[i].flex||0; }
+    let okNeed = true;
+    for (let i=0;i<n;i++) if (mask>>i&1){ s += tr[i].amt; k++; if (tr[i].hi <= segTo) due++; flex += tr[i].flex||0;
+      if (tr[i].needs && !tr[i].needs.every(id=>usedAll.has(id) || tr.some((z,j)=>z.id===id && mask>>j&1))) okNeed = false; }   // 暫扣要連同當天所有定期定額成交一起對上
+    if (!okNeed) continue;
     const rem = Math.round((res - s)*100)/100;
     // 換匯（flex）：台幣實際扣多少要看銀行匯率，容許估計值 ±2%；對上時把差額算進換匯那筆，顯示實際金額與匯率
     const fix = (its, r)=>{ if (!flex || Math.abs(r) <= u.tol) return [its, r]; let done = false;
@@ -129,21 +170,28 @@ function bestSubset(cand, res, u, segFrom, segTo, bal, rDate){
   // 2) 規則（折讓、定存息、利息、房貸）：只能套在「這段一定已經發生的交易」扣完之後的餘數，避免湊數
   // 你確認過的金額（pin）一定要先扣掉，不能被規則連同別的錢一起吃掉（12/17 卡費＋換匯＋轉入同一天）
   const due = cand.filter(f=>f.acct!=="*tony" && f.hi <= segTo && (f.lo >= segFrom || f.pin)), pins = due.filter(f=>f.pin);
-  for (const items of (due.length ? [due, pins] : [[]])){
+  // 12/28：有暫扣時，也試「沒有暫扣（已退回）」的算法；兩種都對得上規則就選剩下比較小的
+  const sets = due.length ? [due, pins] : [[]]; if (due.some(f=>f.hold)) sets.splice(1, 0, due.filter(f=>!f.hold));
+  // 退回預扣的期限放寬到 45 天，不在「一定已發生」裡；有已用上的暫扣時，同一次入帳可能是退回＋折讓／利息，所以每組都另試「先扣掉退回」
+  const rfs = cand.filter(f=>f.refundOf && f.acct!=="*tony");
+  if (rfs.length) sets.slice().forEach(x=>sets.push(x.concat(rfs.filter(f=>!x.includes(f)))));
+  let pick = null;
+  for (const items of sets){
     const rem = Math.round((res - items.reduce((t,f)=>t+f.amt,0))*100)/100, r = rule(u, rem, rDate, bal);
-    if (r) return {rem, r, items, rid:lastRid, rdate:rDate};
+    if (r && (!pick || Math.abs(rem) < Math.abs(pick.rem))) pick = {rem, r, items, rid:lastRid, rdate:rDate};
   }
-  return null;
+  return pick;
 }
 function key(u, seen, amt){ return u.id+"|"+seen+"|"+Math.round(amt); }
 function answerFor(u, seen, amt){ return rcAns.find(a=>a.unit===u.id && !rcOv.some(o=>o.unit===u.id && o.flow==="a:"+a.id) && a.seen===seen && Math.abs(a.amt-amt) <= Math.max(1, Math.abs(amt)*0.001)); }
 
 function compute(){
-  const td = today(), from = addD(td, -WINDOW), fl = flows(from), used = new Set(rcAns.filter(a=>a.entry).map(a=>"e:"+a.entry)), out = {}; ruleStats = {}; usedAll = used;   // Tony 選過「是這筆」的記帳不再拿去配別的
+  const td = today(), from0 = addD(td, -WINDOW), from = addD(from0, -MARGIN), fl0 = flows(from), fl = fl0.concat(dcaHolds(from)), used = new Set(rcAns.filter(a=>a.entry).map(a=>"e:"+a.entry)), out = {}; ruleStats = {}; usedAll = used;   // Tony 選過「是這筆」的記帳不再拿去配別的
   // 換匯（12/17）：先算外幣單位，對不上的外幣差額（扣掉該交割的交易後）當成可能換匯，給同一人同銀行的台幣單位一筆 ±2% 的估計進出；台幣那邊真的用上了才算換匯
   const fxq = [], rate = typeof usdRate==="function" ? usdRate() : null;
+  fl.forEach(h=>{ if (h.hold) h.needs.forEach(id=>{ const t = fl.find(f=>f.id===id); if (t) if (h.hi < t.hi) t.hi = h.hi; }); });   // 定期定額的成交，扣款日當天就已經扣了（不是 T+2）
   units().sort((a,b)=>(a.cur==="TWD")-(b.cur==="TWD")).forEach(u=>{
-    const S = series(u, from), r = {u, segs:[], asks:[], waits:[], missing:[], S};
+    const S = series(u, from), r = {u, segs:[], asks:[], waits:[], holdWaits:[], missing:[], S};
     out[u.id] = r; if (S.length < 2) return;
     const fxIn = u.cur==="TWD" ? fxq.filter(q=>q.owner===u.owner && q.bank===u.bank).map(q=>q.flow) : [];
     const pool = fl.concat(ansFlows(u), fxIn).filter(f=>(f.acct==="*tony" ? u.owner==="tony" && u.cur==="TWD" : f.acct==="fx" || u.ids.includes(f.acct)) && !rcOv.some(o=>o.unit===u.id && o.flow===f.id));   // Tony 說「判斷錯了」的不再拿來配
@@ -155,8 +203,8 @@ function compute(){
       // 換匯（估計值）如果後面同期間另一段剛好就是這個金額（例：早上記卡費、下午換匯後再記），留給那一段
       const later = f => S.some((z,k)=>k>i+1 && z.date <= f.hi && Math.abs((z.amt - S[k-1].amt) - f.amt) <= f.flex);
       // 12/21：回答記了是哪一次記餘額（seenT）→ 只套在那次以後的段；同一天有好幾次記餘額時，後面才記的差額不會被扣到前面那一段
-      const cand = pool.filter(f=>!used.has(f.id) && f.lo <= b.date && f.hi >= lo && !(f.flex && later(f)) && !(f.pinT && b.t && String(b.t) < f.pinT))
-        .sort((x,y)=>((x.acct==="*tony")-(y.acct==="*tony")) || Math.abs(Date.parse(x.date)-Date.parse(b.date))-Math.abs(Date.parse(y.date)-Date.parse(b.date)));   // 交易優先，記帳其次
+      const cand = pool.filter(f=>!used.has(f.id) && f.lo <= b.date && f.hi >= lo && !(f.flex && later(f)) && !(f.pinT && b.t && String(b.t) < f.pinT) && !(f.refundOf && !used.has(f.refundOf)))
+        .sort((x,y)=>((x.acct==="*tony")-(y.acct==="*tony")) || (x.refundOf && y.refundOf ? (x.date<y.date?-1:x.date>y.date?1:0) : 0) || Math.abs(Date.parse(x.date)-Date.parse(b.date))-Math.abs(Date.parse(y.date)-Date.parse(b.date)));   // 交易優先，記帳其次
       let m = carry ? bestSubset(cand, carry+d, u, carryFrom, b.date, b.amt, seen) : null, withCarry = !!m;
       if (!m) m = bestSubset(cand, d, u, a.date, b.date, b.amt);
       if (m){
@@ -182,10 +230,18 @@ function compute(){
       // 12/17 Tony：只有「交易頁有一筆還沒交割的」才等；沒有可以等的就馬上問這筆錢去哪了，不預先猜另一個帳戶會多錢
       const pending = pool.some(f=>f.t && !used.has(f.id) && f.hi >= carryFrom && Math.sign(f.amt)===Math.sign(carry));
       if (!pending || bizBetween(seen, td) >= ASK_BIZ || isAtm(u, carry)) r.asks.push({from:carryFrom, to:last, seen, seenT, fromT, toT:lastT, amt:carry});
-      else r.waits.push({from:carryFrom, to:last, seen, seenT, fromT, toT:lastT, amt:carry}); }
+      else r.waits.push({from:carryFrom, to:last, seen, seenT, fromT, toT:lastT, amt:carry, pend:pool.filter(f=>f.t && !used.has(f.id) && f.hi >= carryFrom && Math.sign(f.amt)===Math.sign(carry)).map(f=>({label:f.label, exp:f.exp, amt:f.amt}))}); }
     // 帳上有、銀行沒動：交易的入帳／扣款期限已過，卻沒被任何一段對到
     const last = S[S.length-1].date;
-    pool.forEach(f=>{ if (f.acct!=="*tony" && !f.flex && !String(f.id).startsWith("a:") && !used.has(f.id) && f.lo >= S[0].date && f.hi < last && bizBetween(f.hi, td) >= 1) r.missing.push(f); });
+    pool.forEach(f=>{ if (f.acct!=="*tony" && !f.flex && !f.hold && !f.refundOf && !String(f.id).startsWith("a:") && !used.has(f.id) && f.lo >= (S[0].date > from0 ? S[0].date : from0) && f.hi < last && bizBetween(f.hi, td) >= 1) r.missing.push(f); });
+    // 暫扣已經用上、退回還沒配到：3 個營業日內列「等銀行更新」，超過就列「沒退回」（一直列到退回或你回答）
+    pool.forEach(f=>{ if (!f.hold || !used.has(f.id)) return; const rf = pool.find(z=>z.refundOf===f.id); if (rf && used.has(rf.id)){ f.label = f.label.replace(/等銀行更新$/,"，已退回"); return; } if (!rf) return;
+      f.holdPending = true;
+      if (bizBetween(rf.due, td) >= 1) r.missing.push({...rf, hi:rf.due, nohit:true, label:`預扣多的 ${fmt(rf.amt,0)}`}); else r.holdWaits.push(f);
+      // 退回的金額和預扣多的不一樣：把差額那筆問題標清楚
+      r.asks.concat(r.waits).forEach(q=>{ if (!q.hint && q.amt > 0 && q.seen >= rf.lo && Math.abs(q.amt - rf.amt) > u.tol) q.hint = `定期定額預扣多的 ${fmt(rf.amt,0)} 還沒退完整：這次只多了 ${fmt(q.amt,0)}`; }); });
+    // 只留視窗內的（前面多算的 14 天只是讓起點不切在中間）
+    r.segs = r.segs.filter(g=>g.from >= from0); r.asks = r.asks.filter(q=>q.from >= from0); r.waits = r.waits.filter(q=>q.from >= from0); r.missing = r.missing.filter(f=>(f.date||f.hi) >= from0);
     if (u.cur!=="TWD" && rate) r.asks.concat(r.waits).forEach(q=>{
       const tr = pool.filter(f=>!used.has(f.id) && f.t && f.lo <= q.to && f.exp <= q.to), x = Math.round((q.amt - tr.reduce((t,f)=>t+f.amt,0))*100)/100;
       const id = "fx:"+u.id+"|"+q.seen; if (Math.abs(x) < 50 || rcOv.some(o=>o.unit===u.id && o.flow===id)) return;
@@ -203,7 +259,7 @@ function compute(){
   const all = Object.values(out);
   all.forEach(x=>{
     const rows = []; rcTx.forEach(t=>{ if (x.u.ids.includes(t.acct)) t.rows.forEach((r,i)=>{ const d = r && r.seen && r.seen < r.d ? r.seen : r && r.d;   // 銀行預先列出的未來日期（利息、預約交易）：算在第一次看到的那天
-      if (r && d && isFinite(r.a) && d >= from) rows.push({id:"x:"+t.acct+"|"+r.d+"|"+i, d, s:String(r.s||"") + (d !== r.d ? `（${md(r.d)} 入帳）` : ""), a:+r.a}); }); });
+      if (r && d && isFinite(r.a) && d >= from0) rows.push({id:"x:"+t.acct+"|"+r.d+"|"+i, d, s:String(r.s||"") + (d !== r.d ? `（${md(r.d)} 入帳）` : ""), a:+r.a}); }); });
     if (!rows.length) return; x.hasTx = true; const usedR = new Set();
     const inR = (r, lo, hi) => !usedR.has(r.id) && r.d >= lo && r.d <= hi;
     x.segs.forEach(g=>g.items.forEach(f=>{ const r = rows.find(r=>inR(r, g.from, g.to) && Math.abs(r.a - f.amt) <= x.u.tol); if (r){ usedR.add(r.id); f.bank = r.s; } }));
@@ -245,13 +301,13 @@ function compute(){
       if (e){ usedAll.add("e:"+e.id); q.ent = {id:"e:"+e.id, label:(e.note||e.category||"記帳")+"（記帳 "+md(e.date)+"）"}; } });
     x.okAsks = x.asks.filter(q=>q.pair || q.ent || (q.answer && q.answer.label!=="晚點再說"));
     x.open = x.asks.filter(q=>!x.okAsks.includes(q));
-    x.status = x.S.length < 2 ? "" : (x.open.length || x.missing.length) ? "ask" : x.waits.length ? "wait" : "ok";
+    x.status = x.S.length < 2 ? "" : (x.open.length || x.missing.length) ? "ask" : (x.waits.length || x.holdWaits.length) ? "wait" : "ok";
   });
   return out;
 }
 let cache = null, cacheSig = "";
 function result(){
-  const sig = [rcTx.map(t=>(t.updatedAt||"")+t.rows.length).join(","), balances.length, allTrades.length, rcEntries.length, rcEntries.reduce((t,e)=>t+(+e.amount||0)+(e.date||"").length,0), rcEntries.map(e=>e.date+e.amount).join("").length, rcAns.length, rcAns.filter(a=>a.entry).length, rcOv.length, JSON.stringify(RULES), accounts.length, today(), hol().length, typeof usdRate==="function" ? usdRate() : "", balances.reduce((s,b)=>s+(b.updatedAt||"").length+b.amount,0)].join("|");
+  const sig = [rcTx.map(t=>(t.updatedAt||"")+t.rows.length).join(","), balances.length, allTrades.length, rcEntries.length, rcEntries.reduce((t,e)=>t+(+e.amount||0)+(e.date||"").length,0), rcEntries.map(e=>e.date+e.amount).join("").length, rcAns.length, rcAns.filter(a=>a.entry).length, rcOv.length, JSON.stringify(RULES), JSON.stringify(rcHoldLog), accounts.length, today(), hol().length, typeof usdRate==="function" ? usdRate() : "", balances.reduce((s,b)=>s+(b.updatedAt||"").length+b.amount,0)].join("|");
   if (sig !== cacheSig){ try { cache = compute(); } catch(e){ console.error("recon", e); cache = {}; } cacheSig = sig; }
   return cache;
 }
@@ -273,7 +329,7 @@ window.reconDot = function(a){
 window.reconBanner = function(){
   if (!rcReady || !rcRulesReady) return null;
   const R = result(); let ask = 0, wait = 0;
-  Object.values(R).forEach(x=>{ ask += x.open.filter(q=>!snoozed(q)).length + x.missing.length; wait += x.waits.length; });
+  Object.values(R).forEach(x=>{ ask += x.open.filter(q=>!snoozed(q)).length + x.missing.length; wait += x.waits.length + x.holdWaits.length; });
   if (!ask) return null;
   const b = document.createElement("button"); b.type = "button"; b.className = "rcban";
   b.innerHTML = `<span>對帳 <b>${ask} 筆待確認</b>${wait?`・${wait} 筆等入帳`:""}</span><span>看 ›</span>`;
@@ -359,6 +415,9 @@ function wireCommon(box, close, reopen){
   box.querySelectorAll("button[data-undo]").forEach(btn=>btn.addEventListener("click", ()=>undo(btn.dataset.undo).then(reopen)));
   box.querySelectorAll("button[data-cal]").forEach(btn=>btn.addEventListener("click", ()=>openCalib()));
 }
+// 等入帳的說明：列出還沒交割的交易、預計交割日，和這次差額差多少（Tony 12/28：不要只說「有一筆」）
+function waitTxt(q, dp){ const sum = Math.round(q.pend.reduce((t,f)=>t+f.amt,0)*100)/100, df = Math.round((q.amt-sum)*100)/100;
+  return "等這些交割：" + q.pend.map(f=>`${esc(f.label)} ${sgn(f.amt,dp)}（${md(f.exp)}）`).join("、") + (Math.abs(df) <= 0.5 ? "" : `；合計 ${sgn(sum,dp)}，和這次差額還差 ${sgn(df,dp)}`); }
 function openDetail(uid){
   const x = result()[uid]; if (!x) return;
   const u = x.u, dp = u.dp, S = x.S, td = today(), showFrom = addD(td, -SHOW);
@@ -390,13 +449,14 @@ function openDetail(uid){
         + `<div class="rcbtns rcmore"${g?" hidden":""}>${choices(u,q).filter(c=>c!==g).map(c=>`<button data-q="${i}" data-l="${esc(c)}">${c==="股息"?"股息（記一筆）":esc(c)}</button>`).join("")}</div></div>`);
     });
     x.missing.slice().sort((a,b)=>byNew(a.hi,b.hi)).forEach(f=>{
-      h.push(`<div class="rcask"><p><b>${esc(f.label)} ${sgn(f.amt,dp)}</b><br><small>交易頁 ${md(f.date)} 有記，但到 ${md(f.hi)} 銀行都沒看到這筆。日期或金額是不是記錯？</small></p>`
-        + `<div class="rcbtns">${f.t ? `<button data-t="${esc(f.t.id)}">打開這筆交易</button>` : ""}<button data-ovf="${esc(f.id)}">不是這個帳戶，別再配</button></div></div>`);
+      h.push(`<div class="rcask"><p><b>${esc(f.label)} ${sgn(f.amt,dp)}</b><br><small>${f.nohit ? `${md(f.date)} 定期定額多扣的錢，到 ${md(f.hi)} 銀行還沒退回（可能退的金額不一樣，或銀行還沒更新）。確定不會退的話，按「不用再追」，這一筆就不再提醒。` : `交易頁 ${md(f.date)} 有記，但到 ${md(f.hi)} 銀行都沒看到這筆。日期或金額是不是記錯？`}</small></p>`
+        + `<div class="rcbtns">${f.t ? `<button data-t="${esc(f.t.id)}">打開這筆交易</button>` : ""}<button data-ovf="${esc(f.id)}"${f.nohit?` data-desc="${esc(f.label)}"`:""}>${f.nohit?"不用再追":"不是這個帳戶，別再配"}</button></div></div>`);
     });
   }
-  if (x.waits.length){
-    h.push(`<div class="rclbl">等入帳（${ASK_BIZ} 個營業日內，先不問）</div>`);
-    x.waits.slice().sort((a,b)=>byNew(kOf(a.seen,a.seenT),kOf(b.seen,b.seenT))).forEach(q=>h.push(`<div class="rcit"><span class="rcdot rc-wait">⏳</span><div>${when(q.seen,q.seenT)} ${q.amt>0?"多了":"少了"}<div class="rcd">交易頁有一筆還沒交割，等交割日自己會對上</div></div><span class="num">${sgn(q.amt,dp)}</span></div>`));
+  if (x.waits.length || x.holdWaits.length){
+    h.push(`<div class="rclbl">等入帳${x.waits.length ? (x.holdWaits.length ? "" : `（${ASK_BIZ} 個營業日內，先不問）`) : "（定期定額多扣的錢，等銀行更新）"}</div>`);
+    x.holdWaits.forEach(f=>h.push(`<div class="rcit"><span class="rcdot rc-wait">⏳</span><div>${esc(f.label.replace(/^暫扣 \d[\d,]*/,"暫扣"))}<div class="rcd">${md(f.date)}・定期定額多預扣的錢，銀行更新後會退回，不用處理</div></div><span class="num">${sgn(f.amt,dp)}</span></div>`));
+    x.waits.slice().sort((a,b)=>byNew(kOf(a.seen,a.seenT),kOf(b.seen,b.seenT))).forEach(q=>h.push(`<div class="rcit"><span class="rcdot rc-wait">⏳</span><div>${when(q.seen,q.seenT)} ${q.amt>0?"多了":"少了"}<div class="rcd">${q.pend && q.pend.length ? waitTxt(q, dp) : "交易頁有交易還沒交割，等交割日自己會對上"}</div></div><span class="num">${sgn(q.amt,dp)}</span></div>`));
   }
   // 已對上：每一筆都能按「判斷錯了」推翻（Tony 12/11）
   const okL = [], wrong = attrs => `<button class="rcwrong" ${attrs}>判斷錯了</button>`;
@@ -406,7 +466,7 @@ function openDetail(uid){
     return p ? `<div class="rcd" style="margin:10px 0 2px;font-weight:600">${when(p.date,p.t)} 記餘額 ${fmt(p.amt,dp)}${prev?`（比上一次 ${sgn(Math.round((p.amt-prev.amt)*100)/100,dp)}）`:""}</div>` : `<div class="rcd" style="margin:10px 0 2px;font-weight:600">${md(d)}${h2!=="99:99"?" "+h2:""}</div>`; };
   segs.forEach(g=>{
     const gk = kOf(g.to, g.toT);
-    g.items.forEach(f=>add(gk, `<div class="rcit"><span class="rcdot rc-ok">✓</span><div>${esc(f.label)}<div class="rcd">${md(f.date)}${f.t?(f.t.type==="div"?" 發放":" 成交"):String(f.id).startsWith("fx:")?" 換匯":String(f.id).startsWith("a:")?" 你回答":" 記帳"}・${span(g.from,g.fromT,g.to,g.toT)} 這段扣入帳${f.bank?`・銀行明細：${esc(f.bank)}`:""}</div>${wrong(`data-ovf="${esc(f.id)}" data-desc="${esc(f.label)}"`)}</div><span class="num ${f.amt>=0?"rcup":"rcdn"}">${sgn(f.amt,dp)}</span></div>`));
+    g.items.forEach(f=>{ if (f.holdPending) return; add(gk, `<div class="rcit"><span class="rcdot rc-ok">✓</span><div>${esc(f.label)}<div class="rcd">${md(f.date)}${f.t?(f.t.type==="div"?" 發放":" 成交"):f.hold?" 定期定額預扣":f.refundOf?" 銀行退回":String(f.id).startsWith("fx:")?" 換匯":String(f.id).startsWith("a:")?" 你回答":" 記帳"}・${span(g.from,g.fromT,g.to,g.toT)} 這段扣入帳${f.bank?`・銀行明細：${esc(f.bank)}`:""}</div>${wrong(`data-ovf="${esc(f.id)}" data-desc="${esc(f.label)}"`)}</div><span class="num ${f.amt>=0?"rcup":"rcdn"}">${sgn(f.amt,dp)}</span></div>`)});
     if (g.rule && g.rule!=="四捨五入") add(gk, `<div class="rcit"><span class="rcdot rc-ok">✓</span><div>${esc(g.rule)}<div class="rcd">${span(g.from,g.fromT,g.to,g.toT)}・依規則自動判斷</div>${g.rid?wrong(`data-ovs="${g.rdate||g.to}" data-rid="${esc(g.rid)}" data-desc="${esc(g.rule)}"`):""}</div><span class="num ${g.rem>=0?"rcup":"rcdn"}">${sgn(g.rem,dp)}</span></div>`);
   });
   x.okAsks.filter(q=>q.seen > s0.date).forEach(q=>{ const ps = q.parts || [], rest = Math.round((q.amt - ps.reduce((t,f)=>t+f.amt,0))*100)/100;
@@ -531,6 +591,7 @@ window.reconWeekly = function(){
 const rer = ()=>{ if (typeof page!=="undefined" && page==="acct" && !document.activeElement?.closest?.("#acctList") && !document.getElementById("rcSheet") && typeof renderAcctPage==="function") renderAcctPage(); };
 window.claude?.use?.("db")?.then?.(d=>{ if (!d) return; rcDb = d;
   d.collection("entries").onSnapshot(s=>{ rcEntries = s.docs.map(x=>({id:x.id, ...x.data()})).filter(x=>x.date && typeof x.amount==="number"); rcReady = true; rer(); }, ()=>{});
+  d.collection("settings").doc("reconHolds").onSnapshot?.(x=>{ const o = x?.data?.() || null; rcHoldLog = (o && o.items) || {}; rer(); }, ()=>{});   // 各扣款日當天寫下的預扣設定（賈維斯寫、只讀）
   d.collection("settings").doc("reconRules").onSnapshot?.(x=>{ const o = x?.data?.() || null; RULES = o ? {...o, fixed:(o.fixed||[]).map((f,i)=>({...f, id:f.id||("f"+i)})), off:o.off||[]} : {fixed:[], off:[]};
     FIXED = RULES.fixed.filter(f=>f.on!==false); rcRulesReady = !!o; rer(); }, ()=>{});
   d.collection("recon").onSnapshot(s=>{ const all = s.docs.map(x=>({id:x.id, ...x.data()}));
