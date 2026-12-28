@@ -5204,6 +5204,25 @@ function gsRows(p){
 const gsErr = e => ({server_not_connected:"Google 試算表連接器沒連上，請到 claude.ai 設定 → 連接器加入", needs_reauth:"Google 試算表需要重新連接（claude.ai 設定 → 連接器）",
   not_in_manifest:"這個頁面還沒被允許使用 Google 試算表", approval_required:"需要你允許這個頁面讀 Google 試算表，請再按一次「更新報價」",
   server_unavailable:"Google 試算表暫時沒回應，稍後再試", tool_error:"Google 試算表回報錯誤（試算表可能被改名或刪除）"}[e?.code] || `抓取失敗（${e?.code||"未知錯誤"}）`);
+// 12/28 db_prices 前一盤收盤保護（NVDA 12/22 134.53≠134.93 根因）：新一盤開盤後 Google 的「現價」已是新一盤的價，但「交易時間」欄還停在上一盤 16:00／13:30，
+//   以前照舊日期存回去，把上一盤的正式收盤蓋成盤中價。規則：(1) 比當地今天舊的那一天，新一盤開盤（台股 09:00、美股 09:30，平日且非休市）之後不再用即時報價寫；
+//   (2) 那一天已有的列，若是收盤後 60 分鐘以後才寫的就算定案、不再覆蓋（盤中寫的、或收盤後 60 分鐘內寫的，仍可被收盤價蓋）。匯率沒有收盤概念，不受限。
+function zMs(day, hh, mm, tz){ let t = Date.parse(day+"T"+String(hh).padStart(2,"0")+":"+String(mm).padStart(2,"0")+":00Z"); const want = t;
+  for (let i=0;i<2;i++){ const p = Object.fromEntries(new Intl.DateTimeFormat("en-CA",{timeZone:tz,year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date(t)).map(x=>[x.type,x.value]));
+    t += want - Date.parse(`${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}:00Z`); } return t; }
+function pxWriteOk(s, day, cur, now, E){
+  if (s==="USDTWD") return true;
+  if (cur && cur.src==="收盤") return false;   // 12/28 資料服務 06:30 寫的定案列（價格歷史的正式收盤）：APP 不再覆蓋
+  now = now==null ? Date.now() : now; E = E || window.engineSt || {};
+  const tw = /^\d/.test(s), tz = tw ? "Asia/Taipei" : "America/New_York", mDay = new Intl.DateTimeFormat("en-CA",{timeZone:tz}).format(new Date(now));
+  if (day > mDay) return true;
+  if (day < mDay){ const wd = new Intl.DateTimeFormat("en-US",{timeZone:tz, weekday:"short"}).format(new Date(now)), hol = (E.holidays||{})[tw?"TW":"US"] || [];
+    const sessionToday = wd!=="Sat" && wd!=="Sun" && !hol.includes(mDay);
+    if (sessionToday && now >= zMs(mDay, 9, tw?0:30, tz)) return false; }
+  if (cur){ const cm = tw ? 13*60+30 : ((E.halfDays||{}).US||[]).includes(day) ? 13*60 : 16*60, settled = zMs(day, Math.floor(cm/60), cm%60, tz) + 60*60e3;
+    if (Date.parse(cur.updatedAt) > settled) return false; }   // 已有列而且是收盤後 60 分鐘以後才寫的＝定案；盤中寫的（APP 收盤前最後一次開）還可以被收盤價蓋
+  return true;
+}
 async function fetchLive(force){
   if (!mcpNS || liveBusy) return;
   liveBusy = true; $("liveBtn").disabled = true; $("liveMsg").textContent = "讀取報價中…";
@@ -5224,6 +5243,7 @@ async function fetchLive(force){
       const day = /^\d{4}-\d{2}-\d{2}/.test(tt) ? tt.slice(0,10) : today();
       let chg = gsNum(r[3]), prev = gsNum(r[4]);
       const id = `${s}_${day}`, cur = dbPrices.find(p=>p.id===id);   // 12/09：跟試算表裡的比，不跟即時價比（不然每次都會重寫）
+      if (!pxWriteOk(s, day, cur)){ n++; continue; }   // 12/28：新一盤開盤後、或那一盤已定案：不拿即時報價蓋上一盤的收盤
       // 12/21 根因：隔天（週一）開盤前 Google 會把「前收」換成上一盤的收盤、漲跌% 變 0，報價時間還是上一盤 → 以前直接蓋掉上一盤那列，
       //   12/18 那天的漲跌變成 0（今日損益開盤前看上一盤時全部 0、當天買的還算成虧）。上一盤（比當地今天舊）的列，漲跌 0 或前收＝現價就不採用這兩欄：
       //   有舊列→沿用舊列的前收；沒有→用再前一筆的收盤；都沒有→留空（畫面會往前找）。
