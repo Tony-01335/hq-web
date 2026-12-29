@@ -3876,6 +3876,9 @@ function stDivText(d, book){
   if (!d.split.length) return "（未設，進資金池）";
   return d.split.length===1 ? stDivTo(d.split[0].to, book) : d.split.map(x=>`${stPct(x.pct)} ${stDivTo(x.to, book)}`).join("、");
 }
+// Tony 12/29：個股可自己設「今買賣列出距離」（symbols.X.showWithinPct，大於 0、最多 50 的數字，2＝2%）；沒設、0 或不合格就用帳戶設定（和計算核心一致）。
+function showPctOk(v){ return typeof v==="number" && isFinite(v) && v>0 && v<=50; }
+function symShow(o, fb){ return showPctOk(o?.showWithinPct) ? o.showWithinPct/100 : fb; }
 function stModel(book, s, sym){
   const div = stDivParse(book, sym, s);
   s = s || {}; const us = book.id==="tony-us", b = s.buy || {}, sl = s.sell || {};
@@ -3895,6 +3898,7 @@ function stModel(book, s, sym){
   else if (us && s.takeProfit==="A") m.sell = {type:"tpA", stages:(s.tpCustom || (book.takeProfitA?.stages||[]).map(x=>({t:x.targetPct, r:x.resetBelowPct ?? null}))).map(x=>({...x})), n:s.takeProfitN ?? 1, minWeightPct:s.stopSellBelowPct ?? null};
   if (m.sell.type==="tpA" && !m.sell.stages.length) m.sell.stages = stClone(ST_TPA);
   m.rebuy = stRebuyModel(s.rebuy);
+  m.showPct = showPctOk(s.showWithinPct) ? s.showWithinPct : null;
   return m;
 }
 // ---- 賣後跌 X% 買回（Tony 12/23：可和原本的買法一起勾）----
@@ -3936,6 +3940,7 @@ function stProcText(list){ return list.length ? "處分資金 "+list.map(x=>x.to
 function stApply(book, s0, m, sym){
   const us = book.id==="tony-us", usd = us, n = stClone(s0) || {}, b = m.buy, sl = m.sell;
   if (m.role) n.role = m.role;
+  { const o = stModel(book, s0, sym).showPct ?? null, v = m.showPct ?? null; if (o!==v){ if (v==null) delete n.showWithinPct; else n.showWithinPct = v; } }   // 有改才寫；沒改就連不合格的舊值也原樣保留
   // Tony 12/10：停利階段也可手動調。12/23：有按才寫，並記設定時間（選回和上次一樣的數字，計算核心也認得出是新的一次）
   if (m.stageSet){ if (m.stage==null){ delete n.currentStage; delete n.stageAt; } else { n.currentStage = m.stage; n.stageAt = new Date().toISOString(); } }
   // 股息去處：有改才寫，並把顧問文字規則裡講股息的那幾條換成一條新的（保留原本括號裡的補充說明，例如信託配息先轉富邦）
@@ -4027,6 +4032,7 @@ function stApply(book, s0, m, sym){
 function stLines(m, usd){
   const L = [], b = m.buy, s = m.sell, nm = (list,k)=>(list.find(x=>x[0]===k)||[,k])[1];
   L.push(["角色", m.role||"（未設）"]);
+  L.push(["今買賣列出距離", m.showPct!=null ? stPct(m.showPct)+" 內" : "用帳戶設定"]);
   L.push(["買入方式", nm(ST_BUY,b.type)]);
   if (b.type==="dca"){ L.push(["扣款日", b.days.length ? b.days.join("、")+" 日" : "（未選）"]); L.push(["每期金額", stAmt(b.amount, usd)]); L.push(["佔比超過停扣", b.stopWeightPct!=null ? stPct(b.stopWeightPct) : "不設"]); }
   if (b.type==="dailyDrop"){ L.push(["跌幅超過", stPct(b.dropPct)]); L.push(["每次買", b.unit==="amount" ? stAmt(b.qty, usd) : (b.qty??"")+(b.unit==="lots"?" 張":" 股")]);
@@ -4052,6 +4058,7 @@ function stDiff(m0, m1, usd){
 }
 function stCheck(m){
   const e = [], b = m.buy, s = m.sell, pos = v => v!=null && v>0, asc = l => l.every((x,i)=>!i || x>l[i-1]);
+  if (m.showPct!=null && !showPctOk(m.showPct)) e.push("今買賣列出距離要大於 0、最多 50%");
   if (b.type==="dca"){ if (!b.days.length) e.push("買入：定期定額至少選一天"); if (!pos(b.amount)) e.push("買入：每期金額要大於 0"); }
   if (b.type==="dailyDrop"){ if (!pos(b.dropPct)) e.push("買入：跌幅要大於 0"); if (!pos(b.qty)) e.push("買入：每次買的數量要大於 0"); }
   if (b.type==="ladder"){ if (!b.drops.length || !asc(b.drops)) e.push("買入：回檔階梯要由小到大"); if (!(b.N>=1)) e.push("買入：每階股數至少 1"); }
@@ -4276,6 +4283,7 @@ function stDraw(){
   if (!m.role){ const o=document.createElement("option"); o.value=""; o.textContent="選一個"; o.selected = true; sel.append(o); }
   [...new Set([m.role, ...ST_ROLES].filter(Boolean))].forEach(r=>{ const o=document.createElement("option"); o.value=r; o.textContent=r; o.selected = r===m.role; sel.append(o); });
   sel.addEventListener("change", ()=>{ m.role = sel.value; }); rl.append(sel); card.append(rl);
+  { const sw = stStep("今買賣列出距離（這檔自己的，不設＝用帳戶設定）", ()=>m.showPct, v=>{ m.showPct = v; }, {unit:"%", step:0.5, min:0.5, max:50, optional:true, start:2}); card.append(sw); }
   // 買入／賣出／股息
   const seg = mk("div","st-seg"); [["buy","買入"],["sell","賣出"],["div","股息"]].forEach(([k,t])=>{ const b=mk("button",null,t); b.type="button"; b.setAttribute("aria-pressed", E.tab===k); b.addEventListener("click",()=>{ E.tab=k; stDraw(); }); seg.append(b); }); card.append(seg);
   if (E.tab==="div"){ stDrawDiv(card, book, mk); }
@@ -4932,12 +4940,13 @@ function idxRender(onlyFig){
 }
 // 賣後買回：直接顯示計算核心算好的結果（engineState 的 rebuy），APP 不另算一套
 function rebuyLines(sym, rule, close, line){
+  const within = symShow(usOf(sym) || (bookFor(bAcct)?.symbols||{})[sym], 0.06);
   if (!stRebuyModel(rule).on) return;
   const bk = window.engineSt?.[ENGINE_BOOK[bAcct]], e = bk?.symbols?.[sym]?.rebuy, asOf = String(bk?.asOf||"").slice(0,10);
   if (!e || e.pct!==rule.dropPct || e.since!==rule.since || !((Date.parse(today()) - Date.parse(asOf))/864e5 <= 10)){ line(`賣後跌 ${rule.dropPct}% 買回`, "等計算核心更新"); return; }
   if (!e.lots.length){ line(`賣後跌 ${e.pct}% 買回`, e.why||"沒有等著買回的賣出"); return; }
   e.lots.forEach((l,i)=>{ const dist = close>0 ? (close-l.price)/close : null, why = i ? "" : /停買|停利|停買線/.test(e.why||"") ? (/停利/.test(e.why) ? "・高於停利價取消" : "・停買") : "";
-    line(`賣後跌 ${e.pct}% 買回（${stMd(l.date)} 賣 @${l.px}，買 ${fmt(l.left, l.left%1?3:0)} 股）`, `${fmtPx(sym, l.price)}${dist!=null ? dist>0 ? `（距 −${(dist*100).toFixed(1)}%）` : "（已到）" : ""}${why}`, dist!=null && dist<=0.06 && !why, true); });
+    line(`賣後跌 ${e.pct}% 買回（${stMd(l.date)} 賣 @${l.px}，買 ${fmt(l.left, l.left%1?3:0)} 股）`, `${fmtPx(sym, l.price)}${dist!=null ? dist>0 ? `（距 −${(dist*100).toFixed(1)}%）` : "（已到）" : ""}${why}`, dist!=null && dist<=within && !why, true); });
 }
 function boardCard(r, totMV, usd){
   const tw = twOf(r.s);
@@ -4983,7 +4992,7 @@ function boardCard(r, totMV, usd){
     sellPrice = avg*(1+thr/100)*(1+FEE_B); if (usOf(r.s)) sellPrice = Math.ceil(sellPrice*100-1e-6)/100;
     const dist = (sellPrice-close)/close;
     const stopS = wt!=null && st.stopSell!=null && wt*100<st.stopSell;
-    line(`停利第 ${stage} 階（報酬 >${thr}%${stage===5?"，賣至最低風控佔比":`，賣 ${st.sellN||st.N||1} 股`}）`, `${fmtPx(r.s, sellPrice)}（距 ${pctS(dist)}）${stopS?"・停賣":""}`, dist<=0.06 && !stopS, true);
+    line(`停利第 ${stage} 階（報酬 >${thr}%${stage===5?"，賣至最低風控佔比":`，賣 ${st.sellN||st.N||1} 股`}）`, `${fmtPx(r.s, sellPrice)}（距 ${pctS(dist)}）${stopS?"・停賣":""}`, dist<=symShow(us,0.06) && !stopS, true);
   }
   // 買入階梯
   if (st.buy && (st.ladder||LADDER[st.buy])){
@@ -4997,7 +5006,7 @@ function boardCard(r, totMV, usd){
       line(`基準 P（${st.buy} 階梯）`, `${fmtPx(r.s, P)}・${from}`);
       if (next){
         const dist=(close-next.px)/close, cancel = sellPrice!=null && next.px>sellPrice, stopB = wt!=null && st.stopBuy!=null && wt*100>st.stopBuy;
-        line(`下個買點 第 ${next.i+1} 階 −${next.d}%（買 ${next.n} 股）`, `${fmtPx(r.s, next.px)}（距 −${(dist*100).toFixed(1)}%）${cancel?"・高於停利價取消":stopB?"・停買":""}`, dist<=0.06 && !cancel && !stopB, true);
+        line(`下個買點 第 ${next.i+1} 階 −${next.d}%（買 ${next.n} 股）`, `${fmtPx(r.s, next.px)}（距 −${(dist*100).toFixed(1)}%）${cancel?"・高於停利價取消":stopB?"・停買":""}`, dist<=symShow(us,0.06) && !cancel && !stopB, true);
       } else line("買入階梯", "已低於最後一階");
     } else line("基準 P", "需要收盤價紀錄");
   }
@@ -5040,7 +5049,7 @@ function twCard(r, totMV, usd, tw){
   const close = r.lc?.close, tot = twTotalMV(), wt = r.mv!=null && tot>0 ? r.mv/tot : null;
   const flag = t => { const f=document.createElement("span"); f.className="flagchip"; f.style.color="var(--warn)"; f.textContent=t; name && name.appendChild(f); };
   const B = tw.buy, S = tw.sell;
-  const within = twBook?.pricing?.sellShowWithin ?? 0.06;
+  const within = symShow(tw, twBook?.pricing?.sellShowWithin ?? 0.06);
   const stopBW = B?.stopBuyWeightPct!=null && wt!=null && wt*100>B.stopBuyWeightPct;
   const refBP = twRefPx(r.lc), stopBP = B?.stopBuyPrice!=null && refBP!=null && refBP>B.stopBuyPrice;   // 12/17 Tony 定：停買價拿昨收比（和計算核心同一個昨收）
   const stopB = stopBW || stopBP;
