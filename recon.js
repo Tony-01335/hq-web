@@ -23,7 +23,7 @@ const BUILTIN = [
 const bOn = id => !(RULES.off||[]).includes(id);
 const WINDOW = 30, MARGIN = 14, SHOW = 14, ASK_BIZ = 2;   // MARGIN：多算 14 天再只顯示 30 天，視窗起點不會切在還沒結清的幾筆中間（12/28 查到 1/5 會誤問 12/8）
    // 算 30 天、明細顯示 14 天、等 2 個營業日才問
-let rcHoldLog = {}, rcTx = [], usedAll = new Set(), rcEntries = [], rcAns = [], rcOv = [], rcLog = [], rcDb = null, rcReady = false, ruleStats = {};   // 記帳讀到前不顯示，避免薪資等先閃「?」
+let rcHoldLog = {}, rcLabelOff = [], rcTx = [], usedAll = new Set(), rcEntries = [], rcAns = [], rcOv = [], rcLog = [], rcDb = null, rcReady = false, ruleStats = {};   // 記帳讀到前不顯示，避免薪資等先閃「?」
 
 const addD = (s, n) => { const d = new Date(s+"T00:00:00Z"); d.setUTCDate(d.getUTCDate()+n); return d.toISOString().slice(0,10); };
 const dow = s => new Date(s+"T00:00:00Z").getUTCDay();
@@ -365,7 +365,7 @@ function nearEntries(u, q){
     const dd = Math.abs(Date.parse(e.date) - Date.parse(q.seen))/864e5; return dd <= 7; })
     .sort((a,b)=>Math.abs(Date.parse(a.date)-Date.parse(q.seen))-Math.abs(Date.parse(b.date)-Date.parse(q.seen)));
 }
-const POS = ["股息","利息","折讓","轉帳進來","其他收入"], NEG = ["信用卡費","房貸","轉帳出去","其他支出"];
+const POS = ["股息","利息","折讓","轉帳進來","其他收入"], NEG = ["信用卡費","房貸","保險費","轉帳出去","其他支出"];   // 沒列出的名稱可以自己輸入（見 customNames）
 // ATM 提款（Tony 12/13）：只會在 Tony 的中信、國泰世華提，金額是萬元整數（容許 15 元跨行手續費）。只當「我猜是」讓 Tony 確認，不自動判定、也不變成規則；
 // 這種減少不等 2 個營業日，看到就問。和別的帳戶（含還在等的）一進一出同金額時，照舊判成轉帳
 const ATM_ACCTS = ["ctbc-cash","cathay-cash"];
@@ -375,6 +375,15 @@ function choices(u, q){
   const c = q.amt>0 ? (u.owner!=="tony" ? ["本金投入"] : []).concat(POS) : (u.owner==="tony" ? ["轉到自己其他帳戶","轉給小C／小金庫"] : []).concat(u.owner==="tony" && u.ids.some(id=>ATM_ACCTS.includes(id)) ? ["ATM 提款"] : [], NEG);
   return c.concat(["餘額記錯"]);
 }
+// 自己輸入的名稱：回答時記了 custom:true（自己輸入或從這份清單選的）、不在內建選項裡的名稱，依最近用過排序，同方向（錢變多／變少）的才列，最多 6 個；被刪掉的（labeloff）不列。只存在 db_recon 的回答裡，沒有新資料表
+const BUILTIN_LABELS = new Set(POS.concat(NEG, ["本金投入","轉到自己其他帳戶","轉給小C／小金庫","ATM 提款","餘額記錯","晚點再說","折讓"]));
+const cleanName = t => String(t||"").replace(/[\u3000\s]+/g," ").replace(/[「」"<>]/g,"").trim().slice(0,12);
+function customNames(q){
+  const seen = new Map();
+  rcAns.filter(a=>a.custom && a.label && !a.entry && !BUILTIN_LABELS.has(a.label) && Math.sign(a.amt)===Math.sign(q.amt) && !rcLabelOff.includes(a.label)).sort((a,b)=>(b.at||"").localeCompare(a.at||"")).forEach(a=>{ if (!seen.has(a.label)) seen.set(a.label, 1); });
+  return [...seen.keys()].slice(0, 6);
+}
+function allCustomNames(){ const m = new Map(); rcAns.forEach(a=>{ if (a.custom && a.label && !a.entry && !BUILTIN_LABELS.has(a.label) && !rcLabelOff.includes(a.label)) m.set(a.label, (m.get(a.label)||0)+1); }); return [...m.entries()]; }
 const rng = (a, b) => { const x = Math.abs(a), y = Math.abs(b); return fmt(Math.min(x,y),0) + "～" + fmt(Math.max(x,y),0); };
 function rangeOf(a){ const x = Math.abs(a), lo = Math.floor(x*0.85/10)*10, hi = Math.ceil(x*1.15/10)*10; return a<0 ? [-hi, -lo] : [lo, hi]; }
 function rulesOfUnit(u){
@@ -446,7 +455,7 @@ function openDetail(uid){
         + (()=>{ const ne = nearEntries(u, q); return ne.length ? `<p class="rcguess">記帳裡有${ne.length>1?` ${ne.length} 筆`:""}同金額的：</p><div class="rcbtns">${ne.map(e=>`<button class="rcpri" data-q="${i}" data-e="${esc(e.id)}" data-l="${esc((e.note||e.category||"記帳")+"（記帳 "+md(e.date)+"）")}">是這筆：${md(e.date)}「${esc(e.note||e.category||"記帳")}」</button>`).join("")}</div>` : ""; })()
         + (g ? `<p class="rcguess">我猜是：<b>${esc(g)}</b></p><div class="rcbtns"><button class="rcpri" data-q="${i}" data-l="${esc(g)}">對</button><button data-more="${i}">不對，是…</button><button data-q="${i}" data-l="晚點再說">晚點再說</button></div>`
              : `<p class="rcguess"><b>這筆錢${q.amt>0?"從哪裡來":"去哪了"}？</b>${q.amt<0?"記帳裡沒有找到，是不是漏記了？":""}</p><div class="rcbtns"><button data-q="${i}" data-l="晚點再說">晚點再說</button></div>`)
-        + `<div class="rcbtns rcmore"${g?" hidden":""}>${choices(u,q).filter(c=>c!==g).map(c=>`<button data-q="${i}" data-l="${esc(c)}">${c==="股息"?"股息（記一筆）":esc(c)}</button>`).join("")}</div></div>`);
+        + `<div class="rcbtns rcmore"${g?" hidden":""}>${choices(u,q).filter(c=>c!==g).map(c=>`<button data-q="${i}" data-l="${esc(c)}">${c==="股息"?"股息（記一筆）":esc(c)}</button>`).join("")}${customNames(q).filter(c=>c!==g).map(c=>`<button data-q="${i}" data-l="${esc(c)}" data-cn="1">${esc(c)}</button>`).join("")}<button data-cust="${i}">其他…（自己輸入）</button></div></div>`);
     });
     x.missing.slice().sort((a,b)=>byNew(a.hi,b.hi)).forEach(f=>{
       h.push(`<div class="rcask"><p><b>${esc(f.label)} ${sgn(f.amt,dp)}</b><br><small>${f.nohit ? `${md(f.date)} 定期定額多扣的錢，到 ${md(f.hi)} 銀行還沒退回（可能退的金額不一樣，或銀行還沒更新）。確定不會退的話，按「不用再追」，這一筆就不再提醒。` : `交易頁 ${md(f.date)} 有記，但到 ${md(f.hi)} 銀行都沒看到這筆。日期或金額是不是記錯？`}</small></p>`
@@ -486,11 +495,8 @@ function openDetail(uid){
   box.innerHTML = h.join("");
   wireCommon(box, close, reopen);
   box.querySelectorAll("button[data-more]").forEach(btn=>btn.addEventListener("click", ()=>{ const m = btn.closest(".rcask").querySelector(".rcmore"); m.hidden = !m.hidden; }));
-  box.querySelectorAll("button[data-q]").forEach(btn=>btn.addEventListener("click", async ()=>{
-    const card = btn.closest(".rcask"), q = open[+btn.dataset.q], l = btn.dataset.l;
-    if (l==="股息"){ close(); openDiv(u, q); return; }
-    if (btn.dataset.e){ await saveAnswer(u, q, l, btn.dataset.e); reopen(); return; }   // 配到記帳那筆：只這次，不變規則
-    await saveAnswer(u, q, l);
+  const answerIt = async (card, q, l, custom)=>{
+    await saveAnswer(u, q, l, undefined, custom);
     if (NO_RULE.has(l)){ reopen(); return; }
     // 回答後多問一句：要不要記成規則
     const [lo, hi] = rangeOf(q.amt), day = +q.seen.slice(8);
@@ -502,6 +508,29 @@ function openDetail(uid){
       reopen();
     });
     card.querySelector("[data-no]").addEventListener("click", reopen);
+  };
+  box.querySelectorAll("button[data-q]").forEach(btn=>btn.addEventListener("click", async ()=>{
+    const card = btn.closest(".rcask"), q = open[+btn.dataset.q], l = btn.dataset.l;
+    if (l==="股息"){ close(); openDiv(u, q); return; }
+    if (btn.dataset.e){ await saveAnswer(u, q, l, btn.dataset.e); reopen(); return; }   // 配到記帳那筆：只這次，不變規則
+    await answerIt(card, q, l, !!btn.dataset.cn);
+  }));
+  // 自己輸入名稱。不寫進記帳，只是這筆錢的名稱；輸入過的下次直接出現在選項裡
+  box.querySelectorAll("button[data-cust]").forEach(btn=>btn.addEventListener("click", ()=>{
+    const card = btn.closest(".rcask"), q = open[+btn.dataset.cust], row = document.createElement("div");
+    btn.hidden = true; row.style.cssText = "display:flex;gap:6px;width:100%;margin-top:4px;align-items:center;flex-wrap:wrap";
+    row.innerHTML = `<input type="text" maxlength="12" enterkeyhint="done" placeholder="這筆錢的名稱（12 字內）" style="flex:1;min-width:0;font-size:16px;padding:7px 10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--fg)"><button class="rcpri" data-ok="1">確定</button><button data-cancel="1">取消</button><small class="rcd" style="width:100%" data-msg="1"></small>`;
+    btn.parentNode.appendChild(row);
+    const inp = row.querySelector("input"), msg = row.querySelector("[data-msg]");
+    const go = async ()=>{ const name = cleanName(inp.value); if (!name){ msg.textContent = "請先輸入名稱"; return; }
+      if (name==="股息"){ close(); openDiv(u, q); return; }
+      row.querySelectorAll("button").forEach(b=>b.disabled = true);
+      await clearLabelOff(name); await answerIt(card, q, name, !BUILTIN_LABELS.has(name)); };
+    row.querySelector("[data-ok]").addEventListener("click", go);
+    row.querySelector("[data-cancel]").addEventListener("click", ()=>{ row.remove(); btn.hidden = false; });
+    inp.addEventListener("keydown", e=>{ if (e.key==="Enter"){ e.preventDefault(); go(); } });
+    inp.addEventListener("focus", ()=>setTimeout(()=>{ try{ row.scrollIntoView({block:"center", behavior:"smooth"}); }catch(e){} }, 300));
+    inp.focus();
   }));
   box.querySelectorAll("button[data-ovf]").forEach(btn=>btn.addEventListener("click", async ()=>{ await override(u, {flow:btn.dataset.ovf}, `推翻：${u.name} 的「${btn.dataset.desc||"這筆"}」不是這個帳戶的進出`); reopen(); }));
   box.querySelectorAll("button[data-ovs]").forEach(btn=>btn.addEventListener("click", async ()=>{ await override(u, {seg:btn.dataset.ovs, rid:btn.dataset.rid}, `推翻：${u.name} ${md(btn.dataset.ovs)} 那段不是「${btn.dataset.desc}」`); reopen(); }));
@@ -516,10 +545,12 @@ function openCalib(){
   const all = (RULES.fixed||[]);
   h.push(`<div class="rclbl">你的規則（${all.length}）</div>` + (all.length ? all.map(f=>{ const uu = us.find(u=>u.ids.includes(f.acct)); return ruleRow({...f, label:(uu?uu.name+"・":"")+f.label}, false); }).join("") : `<div class="rcd">還沒有。</div>`));
   h.push(`<div class="rclbl">內建規則</div>` + BUILTIN.map(b=>ruleRow(b,true)).join(""));
+  const cn = allCustomNames(); h.push(`<div class="rclbl">自訂名稱（${cn.length}）</div>` + (cn.length ? cn.map(([n,c])=>`<div class="rcit"><span class="rcdot rc-ok">•</span><div>${esc(n)}<div class="rcd">回答過 ${c} 次・刪除只是不再出現在選項，過去的回答不變</div></div><span class="rcbtns rcmini"><button data-ln="${esc(n)}">刪除</button></span></div>`).join("") : `<div class="rcd">還沒有。在「待確認」按「其他…（自己輸入）」輸入的名稱會記在這裡。</div>`));
   h.push(`<div class="rclbl">校準紀錄</div>` + (rcLog.length ? logRows(rcLog) : `<div class="rcd">還沒有。</div>`));
   h.push(`<div class="rcfoot">規則存在試算表，不放公開程式。新規則一定要你按「要」才會生效。</div>`);
   box.innerHTML = h.join("");
   wireCommon(box, close, reopen);
+  box.querySelectorAll("button[data-ln]").forEach(btn=>btn.addEventListener("click", async ()=>{ await dropLabel(btn.dataset.ln); reopen(); }));
 }
 function openDiv(u, q){
   const sec = Object.keys(SETTLE).find(k=>u.ids.includes(SETTLE[k])); if (!sec) return;
@@ -529,11 +560,26 @@ function openDiv(u, q){
 // ---------- 寫入（只寫 db recon 與 db_settings reconRules）＋紀錄＋復原 ----------
 async function log(rec){ if (!rcDb) return; const id = "log-" + Date.now().toString(36) + Math.random().toString(36).slice(2,5);
   const d = {kind:"log", at:nowIso(), updatedAt:nowIso(), ...rec}; rcLog.unshift({id, ...d}); try { await rcDb.collection("recon").doc(id).set(d); } catch(e){} }
-async function saveAnswer(u, q, label, entry){
+// 自訂名稱的刪除（只是不再出現在選項裡，過去的回答不變）；用 db_recon 的 labeloff 文件，復原＝刪掉那份文件。再輸入同名稱會自動恢復
+const loId = name => "lo-" + [...name].map(c=>c.codePointAt(0).toString(36)).join("-");   // 名稱最多 12 字，編碼後不會撞號
+async function dropLabel(name){
+  if (!rcDb) return;
+  const id = loId(name), rec = {kind:"labeloff", name, off:true, at:nowIso(), updatedAt:nowIso()};
+  rcLabelOff = rcLabelOff.concat([name]);
+  try { await rcDb.collection("recon").doc(id).set(rec); } catch(e){}
+  await log({action:"label-del", doc:id, name, desc:`刪除自訂名稱：「${name}」（不再出現在選項，過去回答不變）`});
+}
+async function clearLabelOff(name){
+  if (!rcLabelOff.includes(name) || !rcDb) return; rcLabelOff = rcLabelOff.filter(n=>n!==name);
+  const id = loId(name);
+  try { await rcDb.collection("recon").doc(id).set({kind:"labeloff", name, off:false, at:nowIso(), updatedAt:nowIso()}); } catch(e){}
+}
+async function saveAnswer(u, q, label, entry, custom){
   if (!rcDb) return;
   const id = key(u, q.seen, q.amt).replace(/[|]/g,"_"), rec = {unit:u.id, seen:q.seen, amt:q.amt, label, at:nowIso(), updatedAt:nowIso()};
   const sT = q.seenT || q.toT; if (sT) rec.seenT = sT;   // 這筆差額是哪一次記餘額看到的（同一天記好幾次時，答案只套到那一次；明細拆開的小筆沒有 seenT 就用那段結束的時間）
   if (entry) rec.entry = entry;
+  if (custom) rec.custom = true;   // 自己輸入的名稱，之後會出現在選項裡
   if (label==="晚點再說") rec.until = addD(today(), 3);
   rcAns = rcAns.filter(a=>a.id!==id).concat([{id, ...rec}]);
   try { await rcDb.collection("recon").doc(id).set(rec); } catch(e){}
@@ -571,7 +617,7 @@ async function undo(logId){
     const p = JSON.parse(l.prev); RULES = {...RULES, ...p, updatedAt:nowIso()}; FIXED = (RULES.fixed||[]).filter(f=>f.on!==false);
     try { await rcDb.collection("settings").doc("reconRules").set(RULES); } catch(e){}
   } else if (l.doc){
-    rcAns = rcAns.filter(a=>a.id!==l.doc); rcOv = rcOv.filter(o=>o.id!==l.doc);
+    rcAns = rcAns.filter(a=>a.id!==l.doc); rcOv = rcOv.filter(o=>o.id!==l.doc); if (l.action==="label-del" && l.name) rcLabelOff = rcLabelOff.filter(n=>n!==l.name);
     try { await rcDb.collection("recon").doc(l.doc).delete(); } catch(e){}
   }
   l.undone = true; try { await rcDb.collection("recon").doc(l.id).update({undone:true, updatedAt:nowIso()}); } catch(e){}
@@ -595,7 +641,7 @@ window.claude?.use?.("db")?.then?.(d=>{ if (!d) return; rcDb = d;
   d.collection("settings").doc("reconRules").onSnapshot?.(x=>{ const o = x?.data?.() || null; RULES = o ? {...o, fixed:(o.fixed||[]).map((f,i)=>({...f, id:f.id||("f"+i)})), off:o.off||[]} : {fixed:[], off:[]};
     FIXED = RULES.fixed.filter(f=>f.on!==false); rcRulesReady = !!o; rer(); }, ()=>{});
   d.collection("recon").onSnapshot(s=>{ const all = s.docs.map(x=>({id:x.id, ...x.data()}));
-    rcAns = all.filter(x=>x.unit && !x.kind); rcOv = all.filter(x=>x.kind==="override"); rcLog = all.filter(x=>x.kind==="log").sort((a,b)=>(b.at||"").localeCompare(a.at||"")); rcTx = all.filter(x=>x.kind==="tx" && x.acct && Array.isArray(x.rows)); rer(); }, ()=>{});
+    rcAns = all.filter(x=>x.unit && !x.kind); rcOv = all.filter(x=>x.kind==="override"); rcLog = all.filter(x=>x.kind==="log").sort((a,b)=>(b.at||"").localeCompare(a.at||"")); rcTx = all.filter(x=>x.kind==="tx" && x.acct && Array.isArray(x.rows)); rcLabelOff = all.filter(x=>x.kind==="labeloff" && x.off===true && x.name).map(x=>x.name); rer(); }, ()=>{});
 });
 window.reconResult = result;   // 測試／除錯用
 window.reconGuess = guess; window.reconChoices = choices;   // 第二階段（LINE 通知）用同一套猜法與選項
