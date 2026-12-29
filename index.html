@@ -3001,6 +3001,7 @@ function liveDropOld(){   // 換日：各市場自己的日期過了，前一天
   let n = 0; Object.keys(livePx).forEach(s=>{ if (livePx[s].date < (/^\d/.test(s) ? tdTW : tdNY)){ delete livePx[s]; n++; } }); return n; }
 function sheetFinal(o, tw){
   if (!o || o.src==="即時") return false;
+  if (o.src==="收盤") return true;   // 12/29 資料服務 06:30 寫的定案列＝正式收盤（time 欄可能是 APP 先前存的盤中時間，不能拿來判斷）
   const hm = String(o.time||"").slice(11,16), half = !tw && (window.engineSt?.halfDays?.US||[]).includes(o.date);
   return /^\d\d:\d\d$/.test(hm) && hm >= (tw ? "13:30" : half ? "13:00" : "16:00");
 }
