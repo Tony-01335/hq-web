@@ -13,7 +13,7 @@ function ansFlows(u){ return rcAns.filter(a=>a.unit===u.id && !a.entry && a.seen
 const SETTLE = {"fubon-sec":"fubon-cash","cathay-us":"cathay-usd","ctbc-pocket":"ctbc-cash","c-sec":"c-cash","vault-sec":"vault-cash"};
 const REBATE = new Set(["fubon-cash","vault-cash","c-cash","ctbc-cash"]);   // 月初手續費折讓會入的帳戶
 // 固定扣款／固定轉入規則（12/11 隱私：不寫在公開程式裡，放試算表 db_settings 的 reconRules，格式 {fixed:[{acct, day, min, max, label}]}；
-// day＝每月幾號前後（前 2 天到後 5 天，跨月也算），min/max＝金額範圍（負數＝扣款）。讀不到 reconRules 就不顯示對帳。
+// day＝每月幾號前後（前 2 天到後 5 天，跨月也算），min/max＝金額範圍（負數＝扣款）。讀不到 reconRules 就不顯示對帳。 每年一次的規則放 reconRules.yearly（欄位同 fixed 再加 month，舊版程式不認得會整條忽略）。
 let FIXED = [], RULES = {fixed:[], off:[]}, rcRulesReady = false;
 // 內建規則（不含個人金額）：可以在校準清單停用，停用的 id 記在 reconRules.off
 const BUILTIN = [
@@ -130,6 +130,9 @@ function dcaHolds(from){
   return out;
 }
 // 規則：手續費折讓（月初、小額入帳）、國泰定存息、活存半年息
+// 每年一次的規則（reconRules.yearly：和 fixed 同欄位再加 month；放在另一個欄位，舊版程式不認得就整條忽略，不會被當成每月規則）：日期落在當年（含前後一年，跨年也算）month/day 的前 10 天到後 10 天（一年才一次、又有金額範圍，扣款日每年可能差幾天，所以比每月規則寬）
+const yearNear = (date, m, t) => { const y = +date.slice(0,4), x = Date.parse(date); return [y-1, y, y+1].some(yy=>{ const k = (x - Date.UTC(yy, m-1, t))/864e5; return k >= -10 && k <= 10; }); };
+const fixedOn = r => (r.yearly||[]).map(f=>({...f, yearly:true})).concat(r.fixed||[]).filter(f=>f.on!==false);   // 每年規則範圍窄（月份＋金額區間），排在每月規則前面，免得被範圍很寬的規則（例如卡費）先吃掉
 const dayNear = (d, t) => { const x = (d - t + 31) % 31; return x <= 5 || x >= 29; };   // 前 2 天到後 5 天（跨月也算）
 let lastRid = null;
 const ovSeg = (u, segTo, rid) => rcOv.some(o=>o.unit===u.id && o.seg===segTo && o.rid===rid);   // Tony 推翻過：這段不准再套這條規則
@@ -137,7 +140,7 @@ function rule(u, rem, segTo, bal){
   lastRid = null;
   if (Math.abs(rem) <= u.tol) return rem ? "四捨五入" : "";
   const day = +segTo.slice(8);
-  for (const f of FIXED) if (u.ids.includes(f.acct) && rem >= f.min && rem <= f.max && dayNear(day, f.day) && !ovSeg(u, segTo, f.id)){ lastRid = f.id; return f.label; }
+  for (const f of FIXED) if (u.ids.includes(f.acct) && rem >= f.min && rem <= f.max && (f.yearly ? yearNear(segTo, f.month, f.day) : dayNear(day, f.day)) && !ovSeg(u, segTo, f.id)){ lastRid = f.id; return f.label; }
   if (rem <= 0) return null;
   const ok = id => bOn(id) && !ovSeg(u, segTo, id) && (lastRid = id);
   if (u.cur==="TWD" && u.ids.some(id=>REBATE.has(id)) && rem <= 1500 && day <= 10 && ok("rebate")) return "手續費折讓";
@@ -387,13 +390,13 @@ function allCustomNames(){ const m = new Map(); rcAns.forEach(a=>{ if (a.custom 
 const rng = (a, b) => { const x = Math.abs(a), y = Math.abs(b); return fmt(Math.min(x,y),0) + "～" + fmt(Math.max(x,y),0); };
 function rangeOf(a){ const x = Math.abs(a), lo = Math.floor(x*0.85/10)*10, hi = Math.ceil(x*1.15/10)*10; return a<0 ? [-hi, -lo] : [lo, hi]; }
 function rulesOfUnit(u){
-  const fx = FIXED.concat((RULES.fixed||[]).filter(f=>f.on===false)).filter(f=>u.ids.includes(f.acct));
+  const fx = FIXED.concat((RULES.fixed||[]).concat((RULES.yearly||[]).map(f=>({...f, yearly:true}))).filter(f=>f.on===false)).filter(f=>u.ids.includes(f.acct));
   const bi = BUILTIN.filter(b=>(b.id==="rebate" && u.cur==="TWD" && u.ids.some(id=>REBATE.has(id))) || (b.id==="tdint" && u.accts.some(a=>a.type==="td")) || (b.id==="semi" && u.cur==="TWD"));
   return {fx, bi};
 }
 function ruleRow(f, isB){
   const st = ruleStats[f.id] || {n:0, last:""}, on = isB ? bOn(f.id) : f.on!==false;
-  const d = isB ? f.desc : `每月 ${f.day} 號前後・${rng(f.min,f.max)}${f.min<0?" 扣款":" 入帳"}`;
+  const d = isB ? f.desc : `${f.yearly ? "每年 "+f.month+" 月 " : "每月 "}${f.day} 號前後${f.yearly ? " 10 天內" : ""}・${rng(f.min,f.max)}${f.min<0?" 扣款":" 入帳"}`;
   return `<div class="rcit${on?"":" rcoff"}"><span class="rcdot ${on?"rc-ok":"rc-wait"}">${on?"✓":"–"}</span><div>${esc(f.label)}${isB?"<small>（內建）</small>":""}<div class="rcd">${esc(d)}・30 天內用過 ${st.n} 次${st.last?"・最後 "+md(st.last):""}</div></div>`
     + `<span class="rcbtns rcmini"><button data-ru="${esc(f.id)}" data-b="${isB?1:0}" data-a="${on?"off":"on"}">${on?"停用":"啟用"}</button>${isB?"":`<button data-ru="${esc(f.id)}" data-b="0" data-a="del">刪除</button>`}</span></div>`;
 }
@@ -500,13 +503,15 @@ function openDetail(uid){
     if (NO_RULE.has(l)){ reopen(); return; }
     // 回答後多問一句：要不要記成規則
     const [lo, hi] = rangeOf(q.amt), day = +q.seen.slice(8);
-    card.innerHTML = `<p>記下了：「${esc(l)}」。<br><b>以後同樣情況都這樣判斷嗎？</b><br><small>${esc(u.name)}・每月 ${day} 號前後・${rng(lo,hi)}${q.amt<0?" 扣款":" 入帳"}</small></p>`
-      + `<div class="rcbtns"><button class="rcpri" data-yes="1">要，記成規則</button><button data-no="1">只這次</button></div>`;
-    card.querySelector("[data-yes]").addEventListener("click", async ()=>{
-      const r = {id:rid(), acct:u.ids[0], day, min:lo, max:hi, label:l, on:true, src:"Tony 回答", createdAt:nowIso()};
-      await setRules({...RULES, fixed:(RULES.fixed||[]).concat([r])}, "rule-add", `新規則：${u.name} 每月 ${day} 號前後 ${rng(lo,hi)} → ${l}`, u.id);
+    const mon = +q.seen.slice(5,7);
+    card.innerHTML = `<p>記下了：「${esc(l)}」。<br><b>以後同樣情況都這樣判斷嗎？</b><br><small>${esc(u.name)}・${day} 號前後・${rng(lo,hi)}${q.amt<0?" 扣款":" 入帳"}</small></p>`
+      + `<div class="rcbtns"><button class="rcpri" data-yes="y">每年 ${mon} 月，記成規則</button><button data-yes="m">每月都這樣，記成規則</button><button data-no="1">只這次</button></div>`;
+    card.querySelectorAll("[data-yes]").forEach(b=>b.addEventListener("click", async ()=>{
+      const yr = b.dataset.yes==="y", r = {id:rid(), acct:u.ids[0], day, min:lo, max:hi, label:l, on:true, src:"Tony 回答", createdAt:nowIso(), ...(yr ? {month:mon} : {})};
+      if (yr) await setRules({...RULES, yearly:(RULES.yearly||[]).concat([r])}, "rule-add", `新規則：${u.name} 每年 ${mon} 月 ${day} 號前後 ${rng(lo,hi)} → ${l}`, u.id);
+      else await setRules({...RULES, fixed:(RULES.fixed||[]).concat([r])}, "rule-add", `新規則：${u.name} 每月 ${day} 號前後 ${rng(lo,hi)} → ${l}`, u.id);
       reopen();
-    });
+    }));
     card.querySelector("[data-no]").addEventListener("click", reopen);
   };
   box.querySelectorAll("button[data-q]").forEach(btn=>btn.addEventListener("click", async ()=>{
@@ -542,7 +547,7 @@ function openCalib(){
   const ws = weekSummary(), us = units(), h = [];
   h.push(`<div class="rchd"><b>對帳校準</b><button type="button" class="rcx" aria-label="關閉">✕</button></div>`);
   h.push(`<div class="rcsub">${esc(ws.text)}</div>`);
-  const all = (RULES.fixed||[]);
+  const all = (RULES.fixed||[]).concat((RULES.yearly||[]).map(f=>({...f, yearly:true})));
   h.push(`<div class="rclbl">你的規則（${all.length}）</div>` + (all.length ? all.map(f=>{ const uu = us.find(u=>u.ids.includes(f.acct)); return ruleRow({...f, label:(uu?uu.name+"・":"")+f.label}, false); }).join("") : `<div class="rcd">還沒有。</div>`));
   h.push(`<div class="rclbl">內建規則</div>` + BUILTIN.map(b=>ruleRow(b,true)).join(""));
   const cn = allCustomNames(); h.push(`<div class="rclbl">自訂名稱（${cn.length}）</div>` + (cn.length ? cn.map(([n,c])=>`<div class="rcit"><span class="rcdot rc-ok">•</span><div>${esc(n)}<div class="rcd">回答過 ${c} 次・刪除只是不再出現在選項，過去的回答不變</div></div><span class="rcbtns rcmini"><button data-ln="${esc(n)}">刪除</button></span></div>`).join("") : `<div class="rcd">還沒有。在「待確認」按「其他…（自己輸入）」輸入的名稱會記在這裡。</div>`));
@@ -594,17 +599,21 @@ async function override(u, what, desc){
 }
 async function setRules(next, action, desc, unit){
   if (!rcDb) return;
-  const prev = JSON.stringify({fixed:RULES.fixed||[], off:RULES.off||[]});
-  next = {...RULES, ...next, fixed:(next.fixed||[]).map((f,i)=>({...f, id:f.id||("f"+i)})), updatedAt:nowIso()};
-  RULES = next; FIXED = next.fixed.filter(f=>f.on!==false);
+  const snap = r => JSON.stringify({fixed:r.fixed||[], off:r.off||[], ...((r.yearly||[]).length ? {yearly:r.yearly} : {})});   // 沒有每年規則時格式和以前一樣，舊的復原紀錄照樣對得上
+  const prev = snap(RULES);
+  next = {...RULES, ...next, fixed:(next.fixed||[]).map((f,i)=>({...f, id:f.id||("f"+i)})), yearly:(next.yearly||RULES.yearly||[]).map((f,i)=>({...f, id:f.id||("y"+i)})), updatedAt:nowIso()};
+  RULES = next; FIXED = fixedOn(RULES);
   try { await rcDb.collection("settings").doc("reconRules").set(next); } catch(e){}
-  await log({action, unit:unit||"", desc, prev, next:JSON.stringify({fixed:next.fixed, off:next.off||[]})});
+  await log({action, unit:unit||"", desc, prev, next:snap(next)});
 }
 async function ruleAction(id, isB, a){
   if (isB){ const b = BUILTIN.find(x=>x.id===id); const off = new Set(RULES.off||[]); a==="off" ? off.add(id) : off.delete(id);
     return setRules({...RULES, off:[...off]}, "rule-"+a, `${a==="off"?"停用":"啟用"}內建規則：${b?b.label:id}`); }
-  const f = (RULES.fixed||[]).find(x=>x.id===id); if (!f) return;
+  const yf = (RULES.yearly||[]).find(x=>x.id===id), f = yf || (RULES.fixed||[]).find(x=>x.id===id); if (!f) return;
   const uu = units().find(u=>u.ids.includes(f.acct)), nm = (uu?uu.name+" ":"") + f.label;
+  if (yf){   // 每年規則（放在 reconRules.yearly）
+    if (a==="del"){ if (!confirmSoft()) return; return setRules({...RULES, yearly:RULES.yearly.filter(x=>x.id!==id)}, "rule-del", `刪除規則：${nm}（每年 ${f.month} 月）`, uu&&uu.id); }
+    return setRules({...RULES, yearly:RULES.yearly.map(x=>x.id===id?{...x, on:a==="on"}:x)}, "rule-"+a, `${a==="off"?"停用":"啟用"}規則：${nm}（每年 ${f.month} 月）`, uu&&uu.id); }
   if (a==="del"){ if (!confirmSoft(`刪除「${nm}」？（之後可在紀錄按復原）`)) return; return setRules({...RULES, fixed:RULES.fixed.filter(x=>x.id!==id)}, "rule-del", `刪除規則：${nm}`, uu&&uu.id); }
   return setRules({...RULES, fixed:RULES.fixed.map(x=>x.id===id?{...x, on:a==="on"}:x)}, "rule-"+a, `${a==="off"?"停用":"啟用"}規則：${nm}`, uu&&uu.id);
 }
@@ -612,9 +621,9 @@ function confirmSoft(){ return true; }   // 不用系統對話框（會卡住 iP
 async function undo(logId){
   const l = rcLog.find(x=>x.id===logId); if (!l || l.undone || !rcDb) return;
   if (l.prev!=null){
-    const cur = JSON.stringify({fixed:RULES.fixed||[], off:RULES.off||[]});
+    const cur = JSON.stringify({fixed:RULES.fixed||[], off:RULES.off||[], ...((RULES.yearly||[]).length ? {yearly:RULES.yearly} : {})});
     if (cur !== l.next){ alertSoft("這條之後又改過規則，請先復原比較新的那一筆。"); return; }
-    const p = JSON.parse(l.prev); RULES = {...RULES, ...p, updatedAt:nowIso()}; FIXED = (RULES.fixed||[]).filter(f=>f.on!==false);
+    const p = JSON.parse(l.prev); RULES = {...RULES, yearly:[], ...p, updatedAt:nowIso()}; FIXED = fixedOn(RULES);
     try { await rcDb.collection("settings").doc("reconRules").set(RULES); } catch(e){}
   } else if (l.doc){
     rcAns = rcAns.filter(a=>a.id!==l.doc); rcOv = rcOv.filter(o=>o.id!==l.doc); if (l.action==="label-del" && l.name) rcLabelOff = rcLabelOff.filter(n=>n!==l.name);
@@ -638,8 +647,8 @@ const rer = ()=>{ if (typeof page!=="undefined" && page==="acct" && !document.ac
 window.claude?.use?.("db")?.then?.(d=>{ if (!d) return; rcDb = d;
   d.collection("entries").onSnapshot(s=>{ rcEntries = s.docs.map(x=>({id:x.id, ...x.data()})).filter(x=>x.date && typeof x.amount==="number"); rcReady = true; rer(); }, ()=>{});
   d.collection("settings").doc("reconHolds").onSnapshot?.(x=>{ const o = x?.data?.() || null; rcHoldLog = (o && o.items) || {}; rer(); }, ()=>{});   // 各扣款日當天寫下的預扣設定（賈維斯寫、只讀）
-  d.collection("settings").doc("reconRules").onSnapshot?.(x=>{ const o = x?.data?.() || null; RULES = o ? {...o, fixed:(o.fixed||[]).map((f,i)=>({...f, id:f.id||("f"+i)})), off:o.off||[]} : {fixed:[], off:[]};
-    FIXED = RULES.fixed.filter(f=>f.on!==false); rcRulesReady = !!o; rer(); }, ()=>{});
+  d.collection("settings").doc("reconRules").onSnapshot?.(x=>{ const o = x?.data?.() || null; RULES = o ? {...o, fixed:(o.fixed||[]).map((f,i)=>({...f, id:f.id||("f"+i)})), yearly:(o.yearly||[]).filter(f=>f&&f.month>=1&&f.month<=12).map((f,i)=>({...f, id:f.id||("y"+i)})), off:o.off||[]} : {fixed:[], yearly:[], off:[]};
+    FIXED = fixedOn(RULES); rcRulesReady = !!o; rer(); }, ()=>{});
   d.collection("recon").onSnapshot(s=>{ const all = s.docs.map(x=>({id:x.id, ...x.data()}));
     rcAns = all.filter(x=>x.unit && !x.kind); rcOv = all.filter(x=>x.kind==="override"); rcLog = all.filter(x=>x.kind==="log").sort((a,b)=>(b.at||"").localeCompare(a.at||"")); rcTx = all.filter(x=>x.kind==="tx" && x.acct && Array.isArray(x.rows)); rcLabelOff = all.filter(x=>x.kind==="labeloff" && x.off===true && x.name).map(x=>x.name); rer(); }, ()=>{});
 });
