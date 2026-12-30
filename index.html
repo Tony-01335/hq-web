@@ -6020,7 +6020,10 @@ async function divCalLoad(){
   if (!window.hqDivCal || Date.now()-divCalAt < 30*60e3) return;   // 伺服器還沒裝日曆時回整包資料，所以一律 30 分鐘才問一次
   divCalAt = Date.now();
   try { const j = await window.hqDivCal(); if (!j){ divCalAt = Date.now()-25*60e3; return; }   // 連不上（還沒設定碼等）：5 分鐘後再試
-    if (j.cal){ const sg = JSON.stringify(j.cal); if (sg!==divCalSig){ divCalSig = sg; window.divCal = j.cal; homeSoon(); setTimeout(saveShownEst, 1500); } } }
+    if (j.cal){ const sg = JSON.stringify(j.cal); if (sg!==divCalSig){ divCalSig = sg;
+      // 12/30 Tony（VT 12/30 除息誤列）：發行商日程裡「有需要才加發」的備用日（備註含補充／備用／多半沒有），沒公告金額就整筆不用；真的公告加發（有金額）才出現。總覽、股息預估、除息比對共用這一道
+      Object.keys(j.cal).forEach(k=>{ const c = j.cal[k]; if (c && Array.isArray(c.events)) c.events = c.events.filter(e=>!(e.kind==="cash" && !(e.amt>0) && /補充|備用|多半沒有/.test(e.note||""))).map(e=>(e.amt>0 && /補充|備用|多半沒有/.test(e.note||"")) ? {...e, note:null} : e); });   // 有公告金額就清掉「多半沒有」這類備註
+      window.divCal = j.cal; homeSoon(); setTimeout(saveShownEst, 1500); } } }
   catch(e){}
 }
 setTimeout(divCalLoad, 5000); setInterval(divCalLoad, 60e3);
