@@ -6244,6 +6244,9 @@ function homeToday(o){
   const dRowsX = [], dTodo = [], dOpen = [], pushX = (r, d, sym) => { r.dataset.sk = (d||"9999")+"|"+sym; dRowsX.push(r); };
   hDivs().forEach(ev0=>{
     if (ev0.owner!==o) return; const ev = dcAmtFix(ev0);
+    // 12/30 Tony（VT 12/30 備用日）：留言說有除息、卻沒有每股金額，而且日曆（有這檔資料）前後 5 天找不到對應事件＝沒有公告的備用日，不顯示、不算件；日曆有、或這檔日曆沒資料時照常
+    if (ev.kind==="cash" && !ev.vote && (!ev.per || ev.per==="未公告")){ const c0 = window.divCal && window.divCal[ev.sym];
+      if (c0 && c0.status==="ok" && Array.isArray(c0.events) && !c0.events.some(e=>Math.abs(dcDays(e.ex, ev.ex))<=5)) return; }
     const md = d => d.slice(5).replace("-","/"), shift = (ds, n) => { const d = new Date(ds+"T12:00:00"); d.setDate(d.getDate()+n); return tdYmd(d); };
     const pTW = payTW(ev.pay, ev.acct), usdP = pTW!==ev.pay, usNote = usdP ? `美東 ${md(ev.pay)} 發放` : "";
     const end = pTW || ev.ex; if (end < shift(t,-7) || ev.ex > shift(t,120)) return;   // 發放（生效）後留 7 天；120 天內的才列
@@ -6279,6 +6282,7 @@ function homeToday(o){
     const lab = ev.kind==="split" ? "分割生效" : ev.kind==="stock" ? "除權" : "除息";
     const day = d => d===t ? "今天" : md(d);
     const cc = dcCompare(ev); let ccWn = false;
+    if (cc && cc.st==="ok") ev.tent = "";   // 12/30：日曆已確認同一天、同金額＝發行商已公告，不再標「預估」
     if (cc && cc.st==="ok") sub = sub ? sub+"・日曆✓" : "日曆✓";
     else if (cc){ sub = [sub, "⚠ "+cc.text].filter(Boolean).join("\n"); ccWn = true; }   // 兩邊對不上：照顧問顯示，日曆只提醒
     if (ev.vote) dRowsX.push(row("🗳️", `${symTx(ev.sym)} ${day(ev.ex)} 受益人會議表決分割`, sub, null, "wn"));
