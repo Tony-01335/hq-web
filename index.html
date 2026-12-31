@@ -1064,9 +1064,12 @@ body.rcopen{overflow:hidden}
 #hTrend text{fill:var(--muted);font-size:10px;font-family:var(--font-num)}
 .hm-empty{font-size:.85rem;color:var(--muted);text-align:center;padding:10px 0}
 .hm-trend{border-top:1px solid var(--line);margin-top:10px;padding-top:8px}
-#pg-home .hm-nav{grid-template-columns:repeat(3,1fr);gap:6px}
-#pg-home .hm-nav button{padding:7px 2px;border-radius:10px}
-#pg-home .hm-nav .ic{font-size:1.4rem}
+#pg-home .hm-nav,
+#pg-ret .hm-nav{grid-template-columns:repeat(3,1fr);gap:6px}
+#pg-home .hm-nav button,
+#pg-ret .hm-nav button{padding:7px 2px;border-radius:10px}
+#pg-home .hm-nav .ic,
+#pg-ret .hm-nav .ic{font-size:1.4rem}
 #pg-home{touch-action:pan-y}
 .hm-trend svg,#pg-ret svg,#x-trend svg,#trFig svg{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}   /* 12/14 長按看數值：iOS 不要選字／放大鏡 */
 .hm-own{will-change:transform}
@@ -1203,19 +1206,26 @@ body{-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
 .tday{border-radius:14px}
 
 /* ---- 帳戶圖示列／歸屬切換：凹槽＋浮起的選取塊 ---- */
-.accts.bt6,#pg-board .accts.bt6,#pg-trade .accts.bt6,#pg-home .hm-nav{position:relative;isolation:isolate;gap:2px;padding:4px}
+.accts.bt6,#pg-board .accts.bt6,#pg-trade .accts.bt6,#pg-home .hm-nav,
+#pg-ret .hm-nav{position:relative;isolation:isolate;gap:2px;padding:4px}
 #pg-board > #bAccts{position:sticky}
-#pg-home > .hm-nav{position:sticky;top:calc(var(--tabsH,41px) + 8px);z-index:8}   /* 總覽往下捲時，Tony／小C／小金庫那一列固定在分頁列下面（Tony 12/06） */
-#pg-home > .hm-nav::after{content:"";position:absolute;left:-2px;right:-2px;top:-14px;bottom:-6px;z-index:-2;background:var(--bg);pointer-events:none}
+#pg-home > .hm-nav,
+#pg-ret > .hm-nav{position:sticky;top:calc(var(--tabsH,41px) + 8px);z-index:8}   /* 總覽往下捲時，Tony／小C／小金庫那一列固定在分頁列下面（Tony 12/06） */
+#pg-home > .hm-nav::after,
+#pg-ret > .hm-nav::after{content:"";position:absolute;left:-2px;right:-2px;top:-14px;bottom:-6px;z-index:-2;background:var(--bg);pointer-events:none}
 .accts.bt6::before{content:"";position:absolute;inset:0;z-index:-1;border-radius:16px;background:var(--tray)}
-.accts.bt6 button,#pg-board .accts.bt6 button,#pg-trade .accts.bt6 button,#pg-home .hm-nav button{
+.accts.bt6 button,#pg-board .accts.bt6 button,#pg-trade .accts.bt6 button,#pg-home .hm-nav button,
+#pg-ret .hm-nav button{
   background:transparent;border:0;border-radius:12px;padding:6px 2px;color:var(--muted);transition:background .15s,box-shadow .15s}
 .accts.bt6 button .ic{filter:grayscale(.9);opacity:.55;transition:filter .15s,opacity .15s}
 .accts.bt6 button[aria-pressed="true"]{background:var(--panel);color:var(--fg);box-shadow:var(--lift)}
 .accts.bt6 button[aria-pressed="true"] .ic{filter:none;opacity:1}
-#pg-home .hm-nav button{flex-direction:row;justify-content:center;gap:6px;padding:7px 2px}
-#pg-home .hm-nav .ic{font-size:1.15rem}
-#pg-home .hm-nav b{font-size:.9rem;font-weight:700}
+#pg-home .hm-nav button,
+#pg-ret .hm-nav button{flex-direction:row;justify-content:center;gap:6px;padding:7px 2px}
+#pg-home .hm-nav .ic,
+#pg-ret .hm-nav .ic{font-size:1.15rem}
+#pg-home .hm-nav b,
+#pg-ret .hm-nav b{font-size:.9rem;font-weight:700}
 .btitle,#pg-board .btitle,#pg-trade .btitle{font-size:1.22rem;font-weight:800;letter-spacing:.01em}
 
 /* ---- 區塊標題、小標籤 ---- */
@@ -6812,7 +6822,7 @@ if (page==="home") homeSoon();
 // 狀態：當年底里程碑 達標（≥0）／落後（差距 ≤10%）／警示（>10%）。
 // 三種劇本只在計劃有 goal.scenarios（{conservative, base, optimistic}，數字或 {年: 金額}）時才畫，不自行推算。
 (function(){
-  let plan = null, tw = null, us = null, nets = [], timer = null;
+  let plan = null, tw = null, us = null, nets = [], timer = null, goals = null, rSel = "tony";   // rSel 不存：每次開啟都先看 Tony
   const $r = id => document.getElementById(id);
   let rProbe = null, rHold = false, rPending = false;   // 數值框停在哪個時間點；手指正在圖上橫滑時先不重畫（資料同步會打斷）
   const rHoldSet = on => { rHold = on ? Date.now() : 0; if (!on && rPending){ rPending = false; soon(); } };
@@ -6885,9 +6895,72 @@ if (page==="home") homeSoon();
   const histVal = (x, sd) => sd && x.byAcct ? (scoped(x.byAcct, sd, x.date)?.total ?? null) : x.total;
   const decYear = d => { const t=new Date(d+"T00:00:00"); return t.getFullYear() + (t.getMonth() + t.getDate()/31)/12; };
 
+  // ---------- 小C／小金庫目標（Tony 12/31 同意上線）：只點按切換、不做左右滑（避免跟路徑圖手指讀數衝突）；只讀 ----------
+  // 目標與里程碑＝收盤總結同一份 db settings/closeReportGoals；現值＝總覽同一套 ownerAssets；達標規則同 Tony
+  function ownerNav(){
+    const nav = el("nav","accts bt6 hm-nav"); nav.setAttribute("aria-label","目標歸屬");
+    H_OWNERS.forEach(({o,n,icon})=>{ const b = el("button"); b.type="button"; b.setAttribute("aria-pressed", o===rSel); b.setAttribute("aria-label", n);
+      const i = el("span","ic",icon); i.setAttribute("aria-hidden","true"); b.append(i, el("b","",n));
+      b.addEventListener("click", ()=>{ if (rSel===o) return; rSel = o; rProbe = null; render(); }); nav.append(b); });
+    return nav;
+  }
+  function renderGoal(pg, o){
+    const id = o+"-tw", goal = goals && goals[id], name = (H_OWNERS.find(x=>x.o===o)||{}).n;
+    if (!goal || !goal.yearEndMilestones){ const s=el("section","panel"); s.append(el("div","hm-empty", goals ? `${name} 還沒有設定目標。` : "正在讀取目標…")); pg.append(s); return; }
+    const me = ownerAssets(o, typeof usdRate==="function" ? usdRate() : null), now = me.total, nowY = decYear(today()), curYr = new Date().getFullYear();
+    const ms = milestones(goal), target = +goal.target||0, msCur = ms.find(m=>m.yr===curYr) || ms.find(m=>m.y>=nowY), msNext = msCur && ms[ms.indexOf(msCur)+1];
+    const gap = msCur && now>0 ? (now-msCur.v)/msCur.v : null;
+    const {y:ey, m:em} = ymOf(String(goal.by||"").slice(0,7)), t = new Date(), left = Math.max(0, (ey-t.getFullYear())*12 + (em-1-t.getMonth()));
+    const s1 = panel("🏁","目標進度", el("span","cchip","TWD"));
+    if (gap!=null) s1.querySelector(".sh").append(chip(gap));
+    s1.append(el("b","hm-big", now>0 ? M(now) : "—"), el("span","hm-sub", `目標 ${ey}/${String(em).padStart(2,"0")} ${M(target)}・還有 ${Math.floor(left/12)} 年 ${left%12} 個月`));
+    if (target && now>0){
+      const bar = el("div","rt-bar"), fill = el("i"); fill.style.width = Math.min(100, now/target*100)+"%"; bar.append(fill);
+      const bl = el("div","rt-bl"); bl.append(el("span","",`已完成 ${(now/target*100).toFixed(1)}%`));
+      if (msCur){ const k = el("s"); k.style.left = Math.min(99.5, msCur.v/target*100)+"%"; bar.append(k); bl.append(el("b","",`▏${msCur.label} 年底里程碑 ${(msCur.v/target*100).toFixed(1)}%`)); }
+      s1.append(bar, bl);
+    }
+    if (msCur && now>0){ const box = el("div"); box.style.marginTop="8px"; const d = now-msCur.v;
+      box.append(kv(`${msCur.label} 年底里程碑`, M(msCur.v)), kv(d>=0?"目前超前":"目前落後", `${d>=0?"+":"-"}$ ${N(Math.abs(d))}（${P(gap)}）`, d>=0?"up":"down"));
+      if (d<0) box.append(kv("距年底里程碑","還差 "+M(-d)));
+      else if (msNext) box.append(kv(`${msNext.label} 年底里程碑`, M(msNext.v)), kv("到那時要再增加", M(Math.max(0, msNext.v-now))));
+      s1.append(box); }
+    if (me.warn && me.warn.length) s1.append(el("div","hm-warn","⚠ "+me.warn.join("；")));
+    pg.append(s1);
+    const s2 = panel("📈","目標路徑"); s2.append(pathChart(ms, target, now, nowY, {}, o));
+    const lg = el("div","rt-lg"); lg.innerHTML = '<span><i style="width:16px;border-top:2px dashed var(--fg)"></i>年底里程碑</span><span><i style="width:16px;border-top:2px solid var(--accent)"></i>實際淨值</span>'; s2.append(lg); pg.append(s2);
+    const s3 = panel("🧩","計入範圍"), LAB = {stock:"股票", cash:"現金"}, COL = {stock:"var(--ret1)", cash:"var(--ret3)"}, keys = ["stock","cash"].filter(k=>me.g[k] && me.g[k].v>0);
+    const st = el("div","hm-stack"); keys.forEach(k=>{ const i=el("i"); i.style.flex=String(me.g[k].v); i.style.background=COL[k]; st.append(i); }); if (keys.length) s3.append(st);
+    keys.forEach(k=>{ const r=el("div","hm-row"); r.style.cursor="default"; const dot=el("span","dot"); dot.style.background=COL[k]; r.append(dot, el("span","lab",LAB[k]), el("span","amt",M(me.g[k].v)), el("span","pct", Math.round(me.g[k].v/now*100)+"%")); s3.append(r); });
+    pg.append(s3);
+    const s4 = panel("🗓","年底里程碑"), tb = el("table"); tb.innerHTML = "<tr><th>年底</th><th>里程碑</th><th>實際</th><th>差距</th><th></th></tr>";
+    const hist = nets.filter(x=>x.owner===o && x.total>0);
+    const far = (ms[0]?.yr||curYr)+5;   // 前幾年逐年列，之後每 5 年一列
+    ms.filter((m,i)=>i===ms.length-1 || m.yr<=Math.max(far, curYr+1) || (m.yr-far)%5===0).forEach(m=>{
+      let act = null;
+      if (m.yr===curYr) act = now>0 ? now : null;
+      else if (m.yr<curYr){ const last = hist.filter(x=>x.date.startsWith(String(m.yr))).sort((a,b)=>b.date.localeCompare(a.date))[0]; act = last ? last.total : null; }
+      const tr = el("tr", m.yr===curYr ? "cur" : m.yr>curYr ? "fut" : ""), gp = act!=null ? (act-m.v)/m.v : null;
+      [m.label, N(m.v), act!=null ? N(act) : "—"].forEach(x=>tr.append(el("td","",x)));
+      tr.append(el("td", gp==null?"":gp>=0?"up":"down", gp==null?"":P(gp)));
+      const c = el("td"); if (gp!=null) c.append(chip(gp)); tr.append(c); tb.append(tr);
+    });
+    const sd0 = goal.start?.date;
+    s4.append(tb, el("div","rt-note", "達標＝超過里程碑；落後＝差距 10% 以內；警示＝差距超過 10%。" + (sd0 ? `${sd0.slice(0,4)} 里程碑就是 ${+sd0.slice(5,7)}/${+sd0.slice(8)} 的起點金額。` : ""))); pg.append(s4);
+    const s5 = panel("🧮","目標假設");
+    if (goal.monthly) s5.append(kv("每月投入", M(+goal.monthly)));
+    if (goal.rate!=null) s5.append(kv("需要的年報酬", goal.rate+"%"));
+    const ins = insCfg((typeof books!=="undefined" ? books : []).find(b=>b.id===id));
+    if (ins && ins.untilYear>=ins.fromYear) s5.append(kv(`保險費（${ins.fromYear}～${ins.untilYear}）`, "每年 "+M(ins.aug+ins.sep-ins.topUpYearly)));
+    if (/房貸/.test(goal.note||"")) s5.append(kv("房貸扣款","照原本扣"));
+    s5.append(el("div","rt-note","和收盤總結用同一份目標；改目標或保險費假設，這一頁跟著變。")); pg.append(s5);
+  }
+
   function render(){
     const pg = $r("pg-ret"); if (!pg || pg.hidden) return;
     pg.textContent = "";
+    pg.appendChild(ownerNav());
+    if (rSel!=="tony"){ renderGoal(pg, rSel); return; }
     if (!plan){ const s=el("section","panel"); s.append(el("div","hm-empty", typeof db!=="undefined" && db ? "找不到退休計劃資料（playbooks／tony-retirement）。" : "正在讀取資料…")); pg.appendChild(s); return; }
     const g = plan.goal||{}, target = g.targetAt65||0, ms0 = milestones(g);
     // Tony 2026-12-04：里程碑從 2026 才有，2024、2025 用線性回推（沿 2026→2027 的增幅往前推），標「*」表示回推值、不是計劃原本的數字。
@@ -7136,18 +7209,18 @@ if (page==="home") homeSoon();
     const t = mk("text",{x:c,y:c+6,"text-anchor":"middle",class:"lb"}); t.style.fontSize="17px"; t.textContent=label; svg.append(t);
     return svg;
   }
-  function pathChart(ms, target, now, nowY, g){
+  function pathChart(ms, target, now, nowY, g, own){
     const NS="http://www.w3.org/2000/svg", mk=(n,a)=>{ const e=document.createElementNS(NS,n); for (const k in a) e.setAttribute(k,a[k]); return e; };
     const Wd=360, Hh=200, L=44, R=12, T=14, B=22;
-    const pts = nets.filter(x=>!x.owner && x.total>0 && x.date<today()).map(x=>[decYear(x.date), histVal(x, g.scopeDetail)]).filter(p=>p[1]>0); if (now>0) pts.push([nowY, now]); pts.sort((a,b)=>a[0]-b[0]);
+    const pts = nets.filter(x=>(x.owner||"tony")===(own||"tony") && x.total>0 && x.date<today()).map(x=>[decYear(x.date), histVal(x, g.scopeDetail)]).filter(p=>p[1]>0); if (now>0) pts.push([nowY, now]); pts.sort((a,b)=>a[0]-b[0]);
     const y0 = Math.floor(Math.min(nowY, ms[0]?.y ?? nowY, pts[0]?.[0] ?? nowY)), y1 = Math.max(...ms.map(m=>m.y), nowY+1);
     const sc = retSim() || g.scenarios, scEnd = scen(sc);
     const top = Math.max(target, ...ms.map(m=>m.v), scEnd?.optimistic||0, now)*1.08;
     const X = y => L + (y-y0)/(y1-y0)*(Wd-L-R), Y = v => T + (1-v/top)*(Hh-T-B);
     const svg = mk("svg",{viewBox:`0 0 ${Wd} ${Hh}`, role:"img", "aria-label":"退休路徑"});
-    const step = top>3e7 ? 1e7 : 5e6;
+    const step = top>3e7 ? 1e7 : own && top<2e7 ? 3e6 : 5e6;
     for (let v=0; v<=top; v+=step){ svg.append(mk("line",{x1:L,x2:Wd-R,y1:Y(v),y2:Y(v),stroke:"var(--line)","stroke-width":1})); if (v){ const t=mk("text",{x:L-4,y:Y(v)+3,"text-anchor":"end"}); t.textContent=WA(v); svg.append(t); } }
-    for (let y=Math.ceil(y0), st=(y1-y0)>12?3:4; y<=y1; y+=st){ const t=mk("text",{x:X(y),y:Hh-6,"text-anchor":"middle"}); t.textContent=y; svg.append(t); }
+    for (let y=Math.ceil(y0), st=(y1-y0)>24?9:(y1-y0)>12?3:4; y<=y1; y+=st){ const t=mk("text",{x:X(y),y:Hh-6,"text-anchor":"middle"}); t.textContent=y; svg.append(t); }
     let bandHi = null, bandLo = null;
     // 劇本帶（只有計劃提供時）
     if (sc && sc.conservative!=null && sc.optimistic!=null){
@@ -7198,6 +7271,7 @@ if (page==="home") homeSoon();
     d.collection("playbooks").onSnapshot(s=>{ const all = s.docs.map(x=>({id:x.id, ...x.data()})); plan = all.find(x=>x.id==="tony-retirement")||null; tw = all.find(x=>x.id==="tony-tw")||null; us = all.find(x=>x.id==="tony-us")||null; soon(); }, ()=>{});
     d.collection("networth").onSnapshot(s=>{ nets = s.docs.map(x=>({id:x.id, ...x.data()})).filter(x=>x.date && typeof x.total==="number"); soon(); }, ()=>{});
     d.collection("balances").onSnapshot(()=>soon(), ()=>{});
+    d.collection("settings").doc("closeReportGoals").onSnapshot?.(x=>{ goals = x?.data?.() || null; soon(); }, ()=>{});
   })();
   if (page==="ret") soon();
 })();
