@@ -6906,6 +6906,37 @@ if (page==="home") homeSoon();
       b.addEventListener("click", ()=>{ if (rSel===o) return; rSel = o; rProbe = null; render(); }); nav.append(b); });
     return nav;
   }
+  // 每月投入的一列（Tony／小C／小金庫共用）：total==null＝不判斷（虛線圈）
+  function mcRow(name, sub, amt, n, due, total){
+    const r = el("div","rt-mc"), ck = el("span","rt-ck");
+    if (total==null){ ck.classList.add("na"); ck.textContent=""; }
+    else if (n>=total || (due>0 && n>=due)){ ck.classList.add("d"); ck.textContent="✓"; }
+    else ck.textContent = n ? String(n) : "";
+    const nm = el("span"); nm.append(name); nm.append(el("small","", total==null ? sub : `${sub}・本月 ${n}／${total} 次`));
+    r.append(ck, nm, el("b","",amt)); return r;
+  }
+  // 小C／小金庫的每月投入（Tony 1/1）：定期定額、入帳、房貸都讀該帳戶策略 db playbooks，次數看交易紀錄；判定和排程跟 Tony 同一套（isDcaBuy／dcaPeriods）
+  function goalMonthly(book){
+    if (!book) return null;
+    const ym = today().slice(0,7), ids = new Set(book.accounts||[]), syms = book.symbols||{};
+    const list = Object.entries(syms).filter(([,v])=>v.dca && +v.dca.amount>0 && (v.dca.days||[]).length);
+    const f = book.funding||{}, mort = f.mortgage, mortOn = mort && +mort.monthly>0 && String(mort.endDate||"9999-12").slice(0,7)>=ym;
+    if (!list.length && !(+f.monthlyAmount>0)) return null;
+    const buys = (typeof allTrades!=="undefined"?allTrades:[]).filter(t=>t.type==="buy" && (t.date||"").startsWith(ym) && ids.has(acctOf(t)));
+    const s = panel("💰","每月投入", el("span","cchip", Number(ym.slice(5))+" 月"));
+    let sum = 0;
+    list.forEach(([sym,v])=>{ const c = v.dca, per = +c.amount, month = per*c.days.length; sum += month;
+      const L = dcaPeriods(c.days, "TW", ymdAdd(ym+"-01", -1), ym+"-31").filter(x=>x.e.startsWith(ym));
+      const n = buys.filter(t=>t.symbol===sym && isDcaBuy(t, c)).reduce((a,t)=>a+dcaUnits(t, c), 0);
+      s.append(mcRow(sym, `${c.days.join("、")} 日 各 ${N(per)}`, N(month), n, L.filter(x=>x.e<=today()).length, L.length||null)); });
+    const extra = buys.filter(t=>!isDcaBuy(t, syms[t.symbol]?.dca)), by = {}; extra.forEach(t=>{ by[t.symbol] = (by[t.symbol]||0)+(t.amount||0); });
+    const top = Object.entries(by).sort((a,b)=>b[1]-a[1]);
+    s.append(mcRow("加碼", top.length ? "本月："+top.slice(0,4).map(([k,v])=>`${k} ${N(v)}`).join("、")+(top.length>4?" 等":"") : "本月還沒有定期定額以外的買進", N(extra.reduce((a,t)=>a+(t.amount||0),0)), 0, 0, null));
+    if (+f.monthlyAmount>0) s.append(mcRow("新資金入帳", `每月 ${f.depositDay||1} 日`, N(+f.monthlyAmount), 0, 0, null));
+    if (mortOn) s.append(mcRow("房貸扣款", `每月 ${mort.debitDay||13} 日從本帳戶扣`, N(+mort.monthly), 0, 0, null));
+    s.append(el("div","rt-note", `定期定額每月合計 ${M(sum)}。圓圈打勾＝到今天該買的次數都已在交易紀錄裡；虛線圈不自動判斷。加碼＝本月定期定額以外的買進合計。`));
+    return s;
+  }
   function renderGoal(pg, o){
     const id = o+"-tw", goal = goals && goals[id], name = (H_OWNERS.find(x=>x.o===o)||{}).n;
     if (!goal || !goal.yearEndMilestones){ const s=el("section","panel"); s.append(el("div","hm-empty", goals ? `${name} 還沒有設定目標。` : "正在讀取目標…")); pg.append(s); return; }
@@ -6949,8 +6980,9 @@ if (page==="home") homeSoon();
     });
     const sd0 = goal.start?.date;
     s4.append(tb, el("div","rt-note", "達標＝超過里程碑；落後＝差距 10% 以內；警示＝差距超過 10%。" + (sd0 ? `${sd0.slice(0,4)} 里程碑就是 ${+sd0.slice(5,7)}/${+sd0.slice(8)} 的起點金額。` : ""))); pg.append(s4);
+    const sm = goalMonthly((typeof books!=="undefined" ? books : []).find(b=>b.id===id)); if (sm) pg.append(sm);
     const s5 = panel("🧮","目標假設");
-    if (goal.monthly) s5.append(kv("每月投入", M(+goal.monthly)));
+    if (goal.monthly) s5.append(kv("目標試算的每月投入", M(+goal.monthly)));
     if (goal.rate!=null) s5.append(kv("需要的年報酬", goal.rate+"%"));
     const ins = insCfg((typeof books!=="undefined" ? books : []).find(b=>b.id===id));
     if (ins && ins.untilYear>=ins.fromYear) s5.append(kv(`保險費（${ins.fromYear}～${ins.untilYear}）`, "每年 "+M(ins.aug+ins.sep-ins.topUpYearly)));
@@ -7103,14 +7135,7 @@ if (page==="home") homeSoon();
     const extraList = monthBuys.filter(t=>!isDca(t)).map(t=>({sym:t.symbol, v:(t.amount||0)*(usdAcct(acctOf(t)) ? (rate||0) : 1)}));
     const extraBy = {}; extraList.forEach(x=>{ extraBy[x.sym]=(extraBy[x.sym]||0)+x.v; });
     const extraSum = extraList.reduce((a,x)=>a+x.v,0);
-    const row = (name, sub, amt, n, due, total) => {
-      const r = el("div","rt-mc"), ck = el("span","rt-ck");
-      if (total==null){ ck.classList.add("na"); ck.textContent=""; }
-      else if (n>=total || (due>0 && n>=due)){ ck.classList.add("d"); ck.textContent="✓"; }
-      else ck.textContent = n ? String(n) : "";
-      const nm = el("span"); nm.append(name); nm.append(el("small","", total==null ? sub : `${sub}・本月 ${n}／${total} 次`));
-      r.append(ck, nm, el("b","",amt)); return r;
-    };
+    const row = mcRow;
     const dca = mc.dca||{};
     [["0050","0050"],["4545","4545 信託"]].forEach(([sym,name])=>{ if (dca[sym]==null) return; const ds=days(tw,sym); s5.append(row(name, ds.length?ds.join("、")+" 日":"", N(dca[sym]), buys(sym), sched(tw,sym).due, sched(tw,sym).total||null)); });
     const hd = ["0056","00878","00919"].filter(s=>dca[s]!=null);
