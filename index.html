@@ -1073,6 +1073,8 @@ body.rcopen{overflow:hidden}
 #pg-home{touch-action:pan-y}
 .hm-trend svg,#pg-ret svg,#x-trend svg,#trFig svg{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}   /* 12/14 長按看數值：iOS 不要選字／放大鏡 */
 .hm-own{will-change:transform}
+#pg-ret{touch-action:pan-y;overflow-x:clip}
+#pg-ret .hm-own{display:flex;flex-direction:column;gap:10px}
 .hm-own.pg-in-l{animation:pgInL .24s cubic-bezier(.2,.8,.2,1)} .hm-own.pg-in-r{animation:pgInR .24s cubic-bezier(.2,.8,.2,1)}
 @keyframes pgInL{from{opacity:0;transform:translateX(70%) rotate(3deg)}to{opacity:1;transform:none}}
 @keyframes pgInR{from{opacity:0;transform:translateX(-70%) rotate(-3deg)}to{opacity:1;transform:none}}
@@ -6895,7 +6897,7 @@ if (page==="home") homeSoon();
   const histVal = (x, sd) => sd && x.byAcct ? (scoped(x.byAcct, sd, x.date)?.total ?? null) : x.total;
   const decYear = d => { const t=new Date(d+"T00:00:00"); return t.getFullYear() + (t.getMonth() + t.getDate()/31)/12; };
 
-  // ---------- 小C／小金庫目標（Tony 12/31 同意上線）：只點按切換、不做左右滑（避免跟路徑圖手指讀數衝突）；只讀 ----------
+  // ---------- 小C／小金庫目標（Tony 12/31 同意上線）：只讀；點上方或左右滑切換（Tony 1/1） ----------
   // 目標與里程碑＝收盤總結同一份 db settings/closeReportGoals；現值＝總覽同一套 ownerAssets；達標規則同 Tony
   function ownerNav(){
     const nav = el("nav","accts bt6 hm-nav"); nav.setAttribute("aria-label","目標歸屬");
@@ -6956,8 +6958,41 @@ if (page==="home") homeSoon();
     s5.append(el("div","rt-note","和收盤總結用同一份目標；改目標或保險費假設，這一頁跟著變。")); pg.append(s5);
   }
 
+  // 左右滑切換（Tony 1/1）：手感和門檻同總覽（跟手指、水平 50px 且大於垂直 1.5 倍、不足彈回、三人循環）。
+  // 路徑圖上長按看數值時（rHold）不翻頁；滑動中借用 rHold 讓資料同步先不重畫。
+  let rSwipe = null;
+  { const host = $r("pg-ret"), reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let x0 = null, y0 = 0, card = null, dir = 0;
+    const back = c => { if (c){ c.style.transition = "transform .2s ease-out, opacity .2s"; c.style.transform = ""; c.style.opacity = ""; } };
+    const quit = () => { const c = card, mine = dir===1; x0 = null; card = null; dir = 0; back(c); if (mine) rHoldSet(false); };
+    host.addEventListener("touchstart", e=>{ if (x0!=null) quit(); if (e.touches.length!==1) return;
+      const t = e.touches[0]; x0 = t.clientX; y0 = t.clientY; card = host.querySelector(".hm-own"); if (card) card.style.transition = "none"; }, {passive:true});
+    host.addEventListener("touchmove", e=>{ if (x0==null || !card) return;
+      if (e.touches.length!==1 || (dir!==1 && rHold)){ quit(); return; }
+      const t = e.touches[0], dx = t.clientX-x0, dy = t.clientY-y0;
+      if (!dir){ if (Math.abs(dx)>8 && Math.abs(dx)>Math.abs(dy)*1.5){ dir = 1; rHoldSet(true); } else if (Math.abs(dy)>8) dir = -1; }
+      if (dir===1 && !reduce){ card.style.transform = `translateX(${dx}px) rotate(${dx/60}deg)`; card.style.opacity = String(1-Math.min(Math.abs(dx)/600,.4)); }
+    }, {passive:true});
+    host.addEventListener("touchend", e=>{ if (x0==null) return; const t = e.changedTouches[0], dx = t.clientX-x0, dy = t.clientY-y0;
+      if (dir!==1 || Math.abs(dx)<50 || Math.abs(dx)<Math.abs(dy)*1.5){ quit(); return; }
+      const c = card; x0 = null; card = null; dir = 0; rHold = 0; rPending = false; rProbe = null;
+      const ids = H_OWNERS.map(x=>x.o), i = ids.indexOf(rSel);
+      rSel = ids[dx<0 ? (i+1)%ids.length : (i-1+ids.length)%ids.length];
+      rSwipe = dx<0 ? "pg-in-l" : "pg-in-r";
+      if (typeof haptic==="function") haptic();
+      if (c && !reduce){ c.style.transition = "transform .16s ease-in, opacity .16s"; c.style.transform = `translateX(${dx<0?-110:110}%) rotate(${dx<0?-4:4}deg)`; c.style.opacity = "0"; setTimeout(render, 150); }
+      else render();
+    }, {passive:true});
+    host.addEventListener("touchcancel", quit, {passive:true});
+  }
+  // 上方切換列留在原位（固定不跟著滑），下面整疊卡片包成一張 .hm-own 來翻頁
   function render(){
     const pg = $r("pg-ret"); if (!pg || pg.hidden) return;
+    renderBody(pg);
+    const card = el("div","hm-own"); while (pg.children.length>1) card.append(pg.children[1]); pg.append(card);
+    if (rSwipe){ card.classList.add(rSwipe); rSwipe = null; }
+  }
+  function renderBody(pg){
     pg.textContent = "";
     pg.appendChild(ownerNav());
     if (rSel!=="tony"){ renderGoal(pg, rSel); return; }
