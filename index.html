@@ -7214,7 +7214,7 @@ if (page==="home") homeSoon();
     const Wd=360, Hh=200, L=44, R=12, T=14, B=22;
     const pts = nets.filter(x=>(x.owner||"tony")===(own||"tony") && x.total>0 && x.date<today()).map(x=>[decYear(x.date), histVal(x, g.scopeDetail)]).filter(p=>p[1]>0); if (now>0) pts.push([nowY, now]); pts.sort((a,b)=>a[0]-b[0]);
     const y0 = Math.floor(Math.min(nowY, ms[0]?.y ?? nowY, pts[0]?.[0] ?? nowY)), y1 = Math.max(...ms.map(m=>m.y), nowY+1);
-    const sc = retSim() || g.scenarios, scEnd = scen(sc);
+    const sc = own ? null : (retSim() || g.scenarios), scEnd = scen(sc);   // 65 歲劇本只屬於 Tony，不可畫到小C／小金庫
     const top = Math.max(target, ...ms.map(m=>m.v), scEnd?.optimistic||0, now)*1.08;
     const X = y => L + (y-y0)/(y1-y0)*(Wd-L-R), Y = v => T + (1-v/top)*(Hh-T-B);
     const svg = mk("svg",{viewBox:`0 0 ${Wd} ${Hh}`, role:"img", "aria-label":"退休路徑"});
@@ -7230,9 +7230,9 @@ if (page==="home") homeSoon();
     }
     svg.append(mk("polyline",{points:ms.map(m=>`${X(m.y)},${Y(m.v)}`).join(" "), fill:"none", stroke:"var(--fg)", "stroke-width":1.6, "stroke-dasharray":"4 3"}));
     const last = ms.at(-1);
-    if (last){ svg.append(mk("circle",{cx:X(last.y),cy:Y(last.v),r:4,fill:"var(--panel)",stroke:"var(--fg)","stroke-width":2})); const t=mk("text",{x:X(last.y)-8,y:Y(last.v)+16,"text-anchor":"end",class:"lb"}); t.textContent="目標 "+W(last.v); svg.append(t); }
+    if (last){ svg.append(mk("circle",{cx:X(last.y),cy:Y(last.v),r:4,fill:"var(--panel)",stroke:"var(--fg)","stroke-width":2})); const t=mk("text",{x:X(last.y)-8,y:Y(last.v)+(own?-7:16),"text-anchor":"end",class:"lb"}); t.textContent="目標 "+W(last.v); svg.append(t); }
     if (pts.length>1) svg.append(mk("polyline",{points:pts.map(([y,v])=>`${X(y)},${Y(v)}`).join(" "), fill:"none", stroke:"var(--accent)", "stroke-width":2.2}));
-    if (now>0){ svg.append(mk("circle",{cx:X(nowY),cy:Y(now),r:4.5,fill:"var(--buy)"})); const t=mk("text",{x:X(nowY)+8,y:Y(now)+4,class:"lb"}); t.textContent="今天 "+W(now); svg.append(t); }
+    if (now>0){ svg.append(mk("circle",{cx:X(nowY),cy:Y(now),r:4.5,fill:"var(--buy)"})); const t=mk("text",{x:X(nowY)+(own?0:8),y:Y(now)+(own?-10:4),class:"lb"}); t.textContent="今天 "+W(now); svg.append(t); }
     // 手指輕點／橫滑：浮出該時間點的實際、年底里程碑、保守～樂觀（沿用總覽走勢圖的觸控做法：只認輕點與橫滑、上下捲動交給瀏覽器、
     // 觸控中不重畫、重畫後還原、點圖外收起；Tony 12/05）
     { svg.style.touchAction = "pan-y"; svg.style.userSelect = "none"; svg.style.webkitUserSelect = "none"; svg.style.webkitTouchCallout = "none";
