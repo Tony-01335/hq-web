@@ -7241,7 +7241,7 @@ if (page==="home") homeSoon();
     if (c && c.total){ box2.append(kv(c.methodLabel && c.from===rs.asOf ? "基準比換假設前" : `基準比 ${mdOf(c.from)}`, D(c.total.base)));
       box2.append(el("div","rt-note", "變化來自："+[["時間",c.time],["資產",c.assets],["投入",c.contribution],[c.methodLabel||"算法差",c.method]].filter(x=>x[1]).map(([n,x])=>`${n} ${D(x.base)}`).join("、")+"。時間＝剩下的月數變少。"+(c.methodLabel ? `${c.methodLabel}＝股票假設換成年度檢討那套，不是資產變多。` : ""))); }
     if (rs.noExtra) box2.append(kv("如果之後都沒加碼", `${W(rs.noExtra.base)}・${Math.round(rs.noExtra.probTarget)}%`));
-    const t = new Date(today()+"T00:00:00"), pm = new Date(t.getFullYear(), t.getMonth()-1, 1), ym = pm.getFullYear()+"-"+String(pm.getMonth()+1).padStart(2,"0"), exP = plan.monthlyContribution?.extraStock;
+    const t = new Date(today()+"T00:00:00"), pm = new Date(t.getFullYear(), t.getMonth()-1, 1), ym = pm.getFullYear()+"-"+String(pm.getMonth()+1).padStart(2,"0"), exP = ym<="2026-12" && plan.monthlyContribution?.extraStock!=null ? 35936 : plan.monthlyContribution?.extraStock;   // 比上個月要用那個月的計畫：2026/12 是 35,936，2027/1 起 26,957（計畫檔只存現在的數字）
     if (exP!=null && ym>="2026-12"){ const ids = new Set(scopeIds(g.scopeDetail, today())?.stock||[]), fx = typeof usdRate==="function" ? usdRate()||0 : 0;   // 加碼 2026/12 起執行，之前不列
       const ex = allTrades.filter(x=>x.type==="buy" && (x.date||"").startsWith(ym) && ids.has(acctOf(x)) && !isDcaBuy(x, tw?.symbols?.[x.symbol]?.dca || us?.symbols?.[x.symbol]?.dca)).reduce((a,x)=>a+(x.amount||0)*(acctById(acctOf(x))?.currency==="USD"?fx:1),0);
       box2.append(kv(`${pm.getMonth()+1} 月實際加碼`, `${N(ex)}／計畫 ${N(exP)}`)); }
